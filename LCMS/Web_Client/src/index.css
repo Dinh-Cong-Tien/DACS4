@@ -1,0 +1,132 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* =====================================================================
+   Design tokens — giá trị RGB để dùng được với độ trong suốt của Tailwind
+   ===================================================================== */
+:root,
+[data-theme='dark'] {
+  --bg: 9 13 23;
+  --surface: 15 21 35;
+  --surface-2: 21 29 46;
+  --surface-3: 29 39 60;
+  --line: 34 46 70;
+  --line-strong: 52 68 99;
+  --ink: 230 236 245;
+  --muted: 137 152 178;
+  --accent: 96 139 255;
+  --accent-strong: 125 162 255;
+  --accent-ink: 255 255 255;
+  --ok: 52 211 153;
+  --warn: 251 191 36;
+  --crit: 251 113 133;
+  --info: 56 189 248;
+  --shadow: 0 0 0;
+  color-scheme: dark;
+}
+[data-theme='light'] {
+  --bg: 244 246 250;
+  --surface: 255 255 255;
+  --surface-2: 247 249 252;
+  --surface-3: 238 242 248;
+  --line: 226 232 241;
+  --line-strong: 203 213 228;
+  --ink: 17 24 39;
+  --muted: 100 112 134;
+  --accent: 55 101 235;
+  --accent-strong: 37 78 214;
+  --accent-ink: 255 255 255;
+  --ok: 5 150 105;
+  --warn: 217 119 6;
+  --crit: 225 29 72;
+  --info: 2 132 199;
+  --shadow: 30 41 59;
+  color-scheme: light;
+}
+
+/* ===== Base ===== */
+html, body, #root { height: 100%; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  @apply bg-bg text-ink font-sans antialiased;
+  font-feature-settings: 'cv11', 'ss01', 'ss03';
+  background-image:
+    radial-gradient(900px 420px at 85% -10%, rgb(var(--accent) / 0.10), transparent 60%),
+    radial-gradient(700px 360px at -10% 100%, rgb(var(--info) / 0.06), transparent 60%);
+  background-attachment: fixed;
+}
+[data-theme='light'] body {
+  background-image:
+    radial-gradient(900px 420px at 85% -10%, rgb(var(--accent) / 0.08), transparent 60%),
+    radial-gradient(700px 360px at -10% 100%, rgb(var(--info) / 0.05), transparent 60%);
+}
+
+* { scrollbar-width: thin; scrollbar-color: rgb(var(--line-strong)) transparent; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-thumb { background: rgb(var(--line-strong)); border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; }
+*::-webkit-scrollbar-thumb:hover { background: rgb(var(--muted)); border: 3px solid transparent; background-clip: padding-box; }
+::selection { background: rgb(var(--accent) / 0.28); }
+
+h1, h2, h3, h4 { @apply tracking-tight; text-wrap: balance; }
+:focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 2px; border-radius: 4px; }
+button, [role='button'] { -webkit-tap-highlight-color: transparent; }
+
+input[type='checkbox'], input[type='radio'] {
+  @apply h-4 w-4 cursor-pointer rounded border-line-strong bg-surface2 text-accent;
+  accent-color: rgb(var(--accent));
+}
+input[type='number']::-webkit-inner-spin-button { opacity: 0.6; }
+img { user-select: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* ===== Components ===== */
+@layer components {
+  .card {
+    @apply rounded-2xl border border-line bg-surface shadow-card;
+  }
+  .card-hover {
+    @apply transition duration-200 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-raised;
+  }
+  .glass {
+    @apply border-line bg-surface/80 backdrop-blur-xl;
+  }
+  .input {
+    @apply w-full rounded-xl border border-line bg-surface2 px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/70
+           shadow-[inset_0_1px_0_rgb(0_0_0/0.04)] outline-none transition
+           hover:border-line-strong focus:border-accent focus:bg-surface focus:ring-4 focus:ring-accent/15
+           disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-line;
+  }
+  select.input {
+    @apply cursor-pointer appearance-none bg-no-repeat pr-10;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238998b2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 0.75rem center;
+    background-size: 16px;
+  }
+  .label { @apply mb-1.5 block text-xs font-semibold text-muted; }
+  .eyebrow { @apply text-2xs font-semibold uppercase tracking-[0.12em] text-muted; }
+  .th { @apply whitespace-nowrap px-4 py-3 text-left text-2xs font-semibold uppercase tracking-[0.08em] text-muted; }
+  .td { @apply px-4 py-3 align-middle text-sm; }
+  .num { @apply font-mono tabular-nums; }
+  .link { @apply font-medium text-accent underline-offset-4 transition hover:text-accent-strong hover:underline; }
+  .kbd { @apply num inline-flex h-5 min-w-[20px] items-center justify-center rounded-md border border-line bg-surface2 px-1.5 text-2xs text-muted; }
+  .surface-grid {
+    background-image:
+      linear-gradient(rgb(var(--line) / 0.35) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(var(--line) / 0.35) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+  .skeleton {
+    @apply animate-shimmer rounded-lg;
+    background: linear-gradient(90deg, rgb(var(--surface-2)) 25%, rgb(var(--surface-3)) 50%, rgb(var(--surface-2)) 75%);
+    background-size: 200% 100%;
+  }
+  .page-enter { @apply animate-fadeUp; }
+}
+
+/* ===== Recharts tinh chỉnh theo theme ===== */
+.recharts-default-tooltip { box-shadow: 0 8px 24px -12px rgb(var(--shadow) / 0.35); }
+.recharts-cartesian-axis-tick text { fill: rgb(var(--muted)); }

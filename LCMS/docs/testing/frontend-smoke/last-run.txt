@@ -1,0 +1,68 @@
+mock on 5199
+PASS anon  /login
+PASS anon  /forgot-password
+PASS anon  /reset-password?token=abc
+PASS admin /admin
+PASS admin /admin/devices
+PASS admin /admin/devices/1
+PASS admin /admin/devices/1/monitoring
+PASS admin /admin/devices/1/processes
+PASS admin /admin/devices/1/view
+PASS admin /admin/devices/1/control
+PASS admin /admin/devices/1/lockdown
+PASS admin /admin/devices/4/view
+PASS admin /admin/grid
+PASS admin /admin/rooms
+PASS admin /admin/users
+PASS admin /admin/agents
+PASS admin /admin/alerts
+PASS admin /admin/alerts/1
+PASS admin /admin/alert-rules
+PASS admin /admin/broadcast
+PASS admin /admin/sessions
+PASS admin /admin/audit
+PASS admin /admin/settings
+PASS admin /admin/notifications
+PASS admin /admin/profile
+PASS admin /admin/profile/password
+PASS admin /admin/profile/preferences
+PASS admin /admin/nonexistent
+PASS user  /dashboard
+PASS user  /devices
+PASS user  /devices/1
+PASS user  /devices/1/view
+PASS user  /alerts
+PASS user  /alerts/1
+PASS user  /notifications
+PASS user  /activity
+PASS user  /profile
+PASS user  /profile/password
+PASS user  /profile/preferences
+PASS guard user /admin/users -> /dashboard
+PASS guard admin /dashboard -> /admin
+PASS guard admin / -> /admin
+PASS guard user / -> /dashboard
+PASS guard anon /admin/devices -> /login
+PASS login flow -> /admin
+PASS websocket opened after login
+PASS toast + unread badge on NOTIFICATION_CREATED
+PASS lock dialog + group result
+PASS no errors in lock flow
+PASS SUBSCRIBE_SCREEN sent
+PASS frame rendered + live badge
+PASS UNSUBSCRIBE_SCREEN on leave
+PASS no errors in view flow
+PASS CONTROL_START sent
+PASS control active state
+PASS control surface focusable
+PASS MOUSE/KEY events forwarded
+PASS CONTROL_STOP sent
+PASS no errors in control flow
+PASS user without screen permission: button disabled
+PASS no errors user device detail
+PASS theme toggle
+MOCK 404 POST /api/auth/logout
+PASS logout -> /login & token cleared
+PASS no errors theme/logout
+
+ALL PASSED

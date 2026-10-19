@@ -1,0 +1,33 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: lcms-server
+  datasource:
+    url: ${LCMS_DB_URL:jdbc:postgresql://localhost:5432/lcms}
+    username: ${LCMS_DB_USER:postgres}
+    password: ${LCMS_DB_PASSWORD:v01215335600}
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+  servlet:
+    multipart:
+      max-file-size: 1MB
+
+lcms:
+  tcp-port: ${LCMS_TCP_PORT:9090}
+  # dev-mode=true: API quên mật khẩu trả luôn token reset (vì chưa có SMTP). Triển khai thật: đặt false.
+  dev-mode: ${LCMS_DEV_MODE:true}
+  cors-origins: ${LCMS_CORS_ORIGINS:*}
+  jwt:
+    # ĐỔI giá trị này khi triển khai thật (tối thiểu 32 ký tự)
+    secret: ${LCMS_JWT_SECRET:lcms-dev-secret-change-me-please-0123456789}
+    token-hours: 8
+  seed:
+    admin-password: ${LCMS_ADMIN_PASSWORD:Admin@123}
+    user-password: ${LCMS_USER_PASSWORD:User@123}
+
+logging:
+  level:
+    com.lcms: INFO

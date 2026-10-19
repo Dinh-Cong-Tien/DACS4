@@ -1,0 +1,6 @@
+{ "$schema": "https://json-schema.org/draft/2020-12/schema", "title": "Dashboard WebSocket event", "type": "object",
+  "required": ["event", "data"],
+  "properties": {
+    "event": { "enum": ["DEVICE_ONLINE", "DEVICE_OFFLINE", "DEVICE_UPDATED", "METRIC_UPDATED", "ALERT_CREATED",
+                        "NOTIFICATION_CREATED", "COMMAND_RESULT", "SCREEN_FRAME", "BROADCAST_STATE", "SESSION_UPDATED"] },
+    "data": { "type": "object" } } }
