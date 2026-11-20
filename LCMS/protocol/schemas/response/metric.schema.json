@@ -1,8 +1,0 @@
-{ "$schema": "https://json-schema.org/draft/2020-12/schema", "title": "METRIC payload", "type": "object",
-  "required": ["cpuUsage", "memoryUsage", "diskUsage"],
-  "properties": {
-    "cpuUsage": { "type": "number", "minimum": 0, "maximum": 100 },
-    "memoryUsage": { "type": "number", "minimum": 0, "maximum": 100 },
-    "diskUsage": { "type": "number", "minimum": 0, "maximum": 100 },
-    "networkUpload": { "type": "integer", "minimum": 0 },
-    "networkDownload": { "type": "integer", "minimum": 0 } } }

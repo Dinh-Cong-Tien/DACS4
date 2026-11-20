@@ -1,0 +1,38 @@
+# Đọc biến từ file .env cùng thư mục (tạo bằng: copy .env.example .env)
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: labmaster-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-hybrid_labmaster}
+      POSTGRES_USER: ${DB_USER:-labmaster}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-labmaster_secret}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # File SQL thật (KHÔNG mount file .md). Chỉ chạy khi volume pgdata còn trống.
+      # Khởi tạo lại DB: docker compose down -v && docker compose up -d postgres
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-labmaster} -d ${DB_NAME:-hybrid_labmaster}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  pgadmin:
+    image: dpage/pgadmin4:8.12
+    container_name: labmaster-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@vku.udn.vn
+      PGADMIN_DEFAULT_PASSWORD: admin
+    ports:
+      - "5050:80"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:

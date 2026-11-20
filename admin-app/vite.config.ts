@@ -1,0 +1,37 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import electron from 'vite-plugin-electron';
+
+// Preload chạy với sandbox: true → bắt buộc build ra 1 file CommonJS (docs/06 Mục 0).
+export default defineConfig(({ mode }) => ({
+  base: './',
+  plugins: [
+    react(),
+    mode !== 'test' &&
+      electron([
+        {
+          entry: 'electron/main.ts',
+          vite: { build: { outDir: 'dist-electron', rollupOptions: { external: ['electron'] } } },
+        },
+        {
+          entry: 'electron/preload.ts',
+          onstart({ reload }) {
+            reload();
+          },
+          vite: {
+            build: {
+              outDir: 'dist-electron',
+              // package.json "type": "module" khiến plugin mặc định build ESM → phải ép lib CommonJS.
+              lib: { entry: 'electron/preload.ts', formats: ['cjs'], fileName: () => 'preload.cjs' },
+              rollupOptions: {
+                external: ['electron'],
+                output: { inlineDynamicImports: true },
+              },
+            },
+          },
+        },
+      ]),
+  ],
+  server: { port: 5173, strictPort: true },
+  test: { environment: 'node', include: ['src/**/*.test.ts', 'electron/**/*.test.ts'] },
+}));

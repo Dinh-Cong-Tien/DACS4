@@ -1,0 +1,170 @@
+// Xuất báo cáo buổi học ra .xlsx thật (v1.6 F4) bằng exceljs – nhiều sheet, tiêu đề in đậm, độ rộng cột,
+// ngày giờ dd/MM/yyyy HH:mm. Phần dữ liệu → hàng (`buildReportSheets`) là hàm thuần để kiểm thử;
+// `buildWorkbook` nhận module ExcelJS làm tham số (renderer: bản trình duyệt nạp động; kiểm thử: bản Node).
+import type ExcelJSNs from 'exceljs';
+import type { SessionReport } from '../api/types';
+import { ATTENDANCE_LABEL } from './attendance';
+import { fmtAuditDetails } from './auditDetails';
+import { slug } from './csv';
+import { getTerms } from '../store/termsStore';
+import { AUDIT_ACTION_LABEL, METRIC_LABEL, VIOLATION_LABEL } from './format';
+
+export type CellValue = string | number | boolean | Date | null;
+export interface SheetSpec {
+  name: string;
+  headers: string[];
+  /** Độ rộng từng cột (ký tự). */
+  widths: number[];
+  rows: CellValue[][];
+  /** Cột (0-based) là ngày giờ → định dạng dd/MM/yyyy HH:mm. */
+  dateCols: number[];
+}
+
+export const SHEET_NAMES = ['Tổng quan', 'Điểm danh', 'Cảnh báo', 'Vi phạm thi', 'Ứng dụng bị chặn', 'Lệnh điều khiển'] as const;
+export const DATE_FORMAT = 'dd/mm/yyyy hh:mm';
+
+/**
+ * ISO không múi giờ của Server (giờ địa phương) → Date mang đúng "giờ đồng hồ" dưới dạng UTC.
+ * ExcelJS ghi Date theo thành phần UTC, nên làm vậy Excel hiện đúng 08:15 chứ không lệch +7 giờ.
+ */
+export function excelDate(iso: string | null | undefined): Date | null {
+  if (!iso) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/.exec(iso);
+  if (!m) return null;
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] ?? 0)));
+}
+
+const label = (map: Record<string, string>, k: string | null | undefined) => (k ? map[k] ?? k : '');
+
+export function buildReportSheets(r: SessionReport): SheetSpec[] {
+  const s = r.session;
+  const sum = r.summary;
+  const t = getTerms();
+  const overview: SheetSpec = {
+    name: SHEET_NAMES[0],
+    headers: ['Mục', 'Giá trị'],
+    widths: [28, 48],
+    dateCols: [],
+    rows: [
+      ['Phòng máy', s.roomName ?? `#${s.roomId}`],
+      [t.Session, s.title],
+      ['Bắt đầu', excelDate(s.startedAt)],
+      ['Kết thúc', excelDate(s.endedAt) ?? 'Đang diễn ra'],
+      ['Thời lượng (phút)', s.durationMinutes ?? null],
+      ['Người bắt đầu', s.startedByUsername ?? ''],
+      ['Người kết thúc', s.endedByUsername ?? ''],
+      ['Tổng số máy', sum.totalComputers],
+      ['Có mặt (gồm đi trễ)', sum.present],
+      ['Đi trễ', sum.late],
+      ['Vắng', sum.absent],
+      ['Cảnh báo tài nguyên', sum.alerts],
+      ['Vi phạm thi', sum.violations],
+      ['Ứng dụng bị chặn', sum.appBlocks],
+      [`Lệnh ${t.manager}`, sum.commands],
+    ],
+  };
+  // Cột ngày giờ ở sheet Tổng quan nằm ở cột "Giá trị" của 2 dòng → định dạng theo từng ô (xem buildWorkbook).
+  const attendance: SheetSpec = {
+    name: SHEET_NAMES[1],
+    headers: ['STT', 'Máy', 'Chỗ ngồi', 'IP', 'Tài khoản Windows', 'Trạng thái', 'Vào lần đầu', 'Lần cuối', 'Thời gian trực tuyến (phút)', 'Đang trực tuyến'],
+    widths: [6, 18, 10, 16, 22, 12, 18, 18, 14, 12],
+    dateCols: [6, 7],
+    rows: r.attendance.map((a, i) => [
+      i + 1,
+      a.computerName,
+      a.seat ?? '',
+      a.ipAddress ?? '',
+      a.windowsUser ?? '',
+      ATTENDANCE_LABEL[a.status] ?? a.status,
+      excelDate(a.firstSeen),
+      excelDate(a.lastSeen),
+      a.onlineMinutes ?? 0,
+      a.online ? 'Có' : 'Không',
+    ]),
+  };
+  const alerts: SheetSpec = {
+    name: SHEET_NAMES[2],
+    headers: ['Thời điểm', 'Máy', 'Chỉ số', 'Giá trị (%)', 'Trạng thái'],
+    widths: [18, 18, 10, 12, 16],
+    dateCols: [0],
+    rows: r.alerts.map((a) => [
+      excelDate(a.time),
+      a.computerName,
+      label(METRIC_LABEL, a.metric),
+      a.value,
+      a.status === 'OPEN' ? 'Đang mở' : a.status === 'RESOLVED' ? 'Đã bình thường' : a.status,
+    ]),
+  };
+  const violations: SheetSpec = {
+    name: SHEET_NAMES[3],
+    headers: ['Thời điểm', 'Máy', t.Exam, 'Loại vi phạm', 'Chi tiết'],
+    widths: [18, 18, 28, 22, 40],
+    dateCols: [0],
+    rows: r.violations.map((v) => [excelDate(v.time), v.computerName, v.examTitle ?? '', label(VIOLATION_LABEL, v.type), v.detail ?? '']),
+  };
+  const blocks: SheetSpec = {
+    name: SHEET_NAMES[4],
+    headers: ['Thời điểm', 'Máy', 'Ứng dụng', 'Tiêu đề cửa sổ', 'Kết quả'],
+    widths: [18, 18, 24, 40, 14],
+    dateCols: [0],
+    rows: r.appBlocks.map((b) => [excelDate(b.time), b.computerName, b.processName, b.windowTitle ?? '', b.action === 'KILLED' ? 'Đã tắt' : 'Không tắt được']),
+  };
+  const commands: SheetSpec = {
+    name: SHEET_NAMES[5],
+    headers: ['Thời điểm', 'Người thực hiện', 'Lệnh', 'Đối tượng', 'Chi tiết'],
+    widths: [18, 18, 24, 20, 48],
+    dateCols: [0],
+    rows: r.commands.map((c) => [excelDate(c.time), c.username ?? '', label(AUDIT_ACTION_LABEL, c.action), c.target ?? '', fmtAuditDetails(c.action, c.details) ?? '']),
+  };
+  return [overview, attendance, alerts, violations, blocks, commands];
+}
+
+type ExcelModule = typeof ExcelJSNs;
+
+export function buildWorkbook(Excel: ExcelModule, r: SessionReport): ExcelJSNs.Workbook {
+  const wb = new Excel.Workbook();
+  wb.creator = 'Hybrid LabMaster';
+  wb.created = new Date();
+  for (const spec of buildReportSheets(r)) {
+    const ws = wb.addWorksheet(spec.name, { views: [{ state: 'frozen', ySplit: 1 }] });
+    ws.columns = spec.headers.map((h, i) => ({ header: h, width: spec.widths[i] ?? 16 }));
+    const head = ws.getRow(1);
+    head.font = { bold: true };
+    head.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8EEF9' } };
+    head.alignment = { vertical: 'middle' };
+    for (const row of spec.rows) ws.addRow(row);
+    for (const c of spec.dateCols) ws.getColumn(c + 1).numFmt = DATE_FORMAT;
+    // Ô ngày giờ lẻ (sheet Tổng quan)
+    ws.eachRow((row, n) => {
+      if (n === 1) return;
+      row.eachCell((cell) => {
+        if (cell.value instanceof Date) cell.numFmt = DATE_FORMAT;
+      });
+    });
+    if (spec.rows.length) ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: spec.headers.length } };
+  }
+  return wb;
+}
+
+export function reportFileName(r: SessionReport, ext: 'xlsx' | 'pdf'): string {
+  const d = excelDate(r.session.startedAt);
+  const ymd = d ? `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}` : 'buoi';
+  return `BaoCao_${slug(r.session.roomName ?? 'phong')}_${ymd}_${slug(r.session.title)}.${ext}`;
+}
+
+/** Renderer: nạp exceljs (bản trình duyệt) khi cần, dựng workbook, tải về qua <a download>. */
+export async function downloadReportXlsx(r: SessionReport): Promise<void> {
+  const mod = (await import('exceljs')) as unknown as { default?: ExcelModule } & ExcelModule;
+  const Excel = (mod.default ?? mod) as ExcelModule;
+  const wb = buildWorkbook(Excel, r);
+  const buf = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = reportFileName(r, 'xlsx');
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

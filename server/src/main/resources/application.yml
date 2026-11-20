@@ -1,0 +1,39 @@
+spring:
+  application:
+    name: labmaster-server
+  config:
+    import: optional:file:../.env[.properties]   # Spring KHÔNG tự đọc .env → phải chạy từ thư mục server/
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:hybrid_labmaster}
+    username: ${DB_USER:labmaster}
+    password: ${DB_PASSWORD:labmaster_secret}
+  jpa:
+    hibernate.ddl-auto: validate
+    open-in-view: false
+  sql.init.mode: never
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+server:
+  port: ${SERVER_HTTP_PORT:8080}
+  error:
+    include-message: always
+labmaster:
+  tcp:
+    port: ${SERVER_TCP_PORT:8888}
+    max-clients: ${TCP_MAX_CLIENTS:100}
+    max-payload-bytes: ${TCP_MAX_PAYLOAD_BYTES:8388608}
+  agent-secret: ${AGENT_HANDSHAKE_SECRET}
+  discovery-port: ${SERVER_DISCOVERY_PORT:8889}   # UDP tự tìm Server (v1.3 – docs/01 Mục 8)
+  default-room-id: ${DEFAULT_ROOM_ID:1}
+  multicast:
+    group: ${MULTICAST_GROUP_IP:239.255.42.99}
+    port: ${MULTICAST_PORT:5005}
+  exam:
+    shuffle: ${EXAM_SHUFFLE:true}   # xáo câu hỏi/phương án riêng cho từng máy
+  jwt:
+    secret: ${JWT_SECRET}
+    expiration-hours: ${JWT_EXPIRATION_HOURS:24}
+logging:
+  level:
+    vn.edu.vku.labmaster: INFO

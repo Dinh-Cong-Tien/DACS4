@@ -1,0 +1,335 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* =====================================================================
+   Design tokens — giá trị RGB để dùng được độ trong suốt của Tailwind.
+   Phong cách: công cụ quản trị trung tính (graphite), 1 màu nhấn, màu trạng thái
+   chỉ dùng cho trạng thái. Mặc định giao diện tối; data-theme đặt trên <html> bởi
+   public/theme-init.js (chạy trước khi vẽ lần đầu) và lib/theme.ts.
+   ===================================================================== */
+:root,
+[data-theme='dark'] {
+  /* Tông navy trầm của công cụ giám sát/vận hành: nền phẳng, 1 màu nhấn xanh dịu, màu trạng thái chỉ cho trạng thái */
+  --bg: 11 15 21;
+  --surface: 17 22 30;
+  --surface-2: 21 27 36;
+  --surface-3: 29 36 47;
+  --line: 36 44 57;
+  --line-strong: 52 62 78;
+  --ink: 225 231 239;
+  --muted: 139 150 167;
+  --accent: 56 170 230;
+  --accent-strong: 110 196 240;
+  --accent-ink: 255 255 255;
+  --ok: 52 190 120;
+  --warn: 232 170 50;
+  --crit: 235 87 100;
+  --info: 130 140 240;
+  --shadow: 0 0 0;
+  --glow: 0;
+  --grid: 0;
+  --series-1: 56 170 230;
+  --series-2: 240 130 70;
+  --series-3: 52 190 120;
+  color-scheme: dark;
+}
+[data-theme='light'] {
+  --bg: 242 246 249;
+  --surface: 255 255 255;
+  --surface-2: 247 250 252;
+  --surface-3: 236 242 246;
+  --line: 222 230 236;
+  --line-strong: 200 212 222;
+  --ink: 14 24 32;
+  --muted: 88 106 122;
+  --accent: 14 116 184;
+  --accent-strong: 10 94 152;
+  --accent-ink: 255 255 255;
+  --ok: 0 145 90;
+  --warn: 196 120 10;
+  --crit: 214 40 70;
+  --info: 80 90 220;
+  --shadow: 17 24 39;
+  --glow: 0;
+  --grid: 0.05;
+  --series-1: 0 130 200;
+  --series-2: 235 104 52;
+  --series-3: 0 160 100;
+  color-scheme: light;
+}
+
+/* ===== Base ===== */
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  @apply bg-bg font-sans text-sm text-ink antialiased;
+  font-feature-settings: 'cv11', 'ss03';
+  user-select: none;
+}
+input,
+textarea,
+select,
+td,
+.selectable {
+  user-select: text;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--line-strong)) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgb(var(--line-strong));
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--muted));
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+::selection {
+  background: rgb(var(--accent) / 0.3);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  @apply tracking-tight;
+  text-wrap: balance;
+}
+:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+input[type='checkbox'],
+input[type='radio'] {
+  @apply h-4 w-4 shrink-0 cursor-pointer;
+  accent-color: rgb(var(--accent));
+}
+img {
+  user-select: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ===== Components ===== */
+@layer components {
+  .card {
+    @apply relative rounded-xl border border-line bg-surface shadow-card;
+  }
+  .card-hover {
+    @apply transition-colors duration-100 hover:border-line-strong hover:bg-surface2;
+  }
+  .glass {
+    @apply border-line bg-surface;
+  }
+  /* Ô nhập liệu – .input (cao 36px, form) và .field (cao 32px, thanh công cụ, hộp thoại) */
+  .input,
+  .field {
+    @apply w-full rounded-lg border border-line-strong/70 bg-surface px-3 text-sm text-ink placeholder:text-muted/70
+      outline-none transition-colors
+      hover:border-line-strong focus:border-accent focus:ring-2 focus:ring-accent/25
+      disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-line;
+  }
+  [data-theme='dark'] .input,
+  [data-theme='dark'] .field {
+    @apply bg-bg/60;
+  }
+  .input {
+    @apply h-9;
+  }
+  .field {
+    @apply h-8 px-2.5;
+  }
+  textarea.input,
+  textarea.field {
+    @apply h-auto py-2 leading-relaxed;
+  }
+  select.input,
+  select.field {
+    @apply cursor-pointer appearance-none bg-no-repeat pr-8;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238b96a7' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 0.6rem center;
+    background-size: 14px;
+  }
+  select option {
+    @apply bg-surface text-ink;
+  }
+  .label {
+    @apply mb-1.5 block text-xs font-medium text-ink/80;
+  }
+  /* Nhãn nhóm nhỏ */
+  .eyebrow {
+    @apply text-xs font-medium text-muted;
+  }
+  /* Số liệu: chữ số đều cột (font thường, không dùng font terminal) */
+  .num,
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+  .mono {
+    @apply font-mono text-[0.92em];
+  }
+  .link {
+    @apply font-medium text-accent underline-offset-4 transition hover:text-accent-strong hover:underline;
+  }
+  .kbd {
+    @apply inline-flex h-5 min-w-[20px] items-center justify-center rounded border border-line bg-surface2 px-1.5 font-mono text-2xs text-muted;
+  }
+  .surface-grid {
+    background-image:
+      linear-gradient(rgb(var(--line) / 0.3) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(var(--line) / 0.3) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+  .skeleton {
+    @apply animate-shimmer rounded-lg;
+    background: linear-gradient(90deg, rgb(var(--surface-2)) 25%, rgb(var(--surface-3)) 50%, rgb(var(--surface-2)) 75%);
+    background-size: 200% 100%;
+  }
+  .page-enter {
+    @apply animate-fadeIn;
+  }
+
+  /* Bảng dữ liệu: tiêu đề chữ thường, hàng mảnh */
+  .table-base {
+    @apply w-full border-collapse text-left text-sm;
+  }
+  .table-base thead th {
+    @apply sticky top-0 z-[1] whitespace-nowrap border-b border-line bg-surface2 px-4 py-2 text-xs font-medium text-muted;
+  }
+  .table-base td {
+    @apply border-b border-line/70 px-4 py-2.5 align-middle;
+  }
+  .table-base tbody tr {
+    @apply transition-colors;
+  }
+  .table-base tbody tr:hover td {
+    @apply bg-surface2;
+  }
+  .table-base tbody tr:last-child td {
+    @apply border-b-0;
+  }
+}
+
+/* ---------- v1.6 F4: bản in A4 của báo cáo buổi học (pages/SessionReport.tsx → portal .print-root) ----------
+   Electron webContents.printToPDF và window.print() đều dùng media print: ẩn toàn bộ app, chỉ in .print-root. */
+.print-root {
+  display: none;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm 12mm;
+  }
+  /* Bản in luôn nền trắng: bỏ color-scheme tối (làm lề trang PDF bị đen) */
+  :root,
+  [data-theme] {
+    color-scheme: light !important;
+  }
+  html,
+  body {
+    background: #fff !important;
+    color: #111 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  body > *:not(.print-root) {
+    display: none !important;
+  }
+  .print-root {
+    display: block;
+    font-family: 'Segoe UI', Arial, sans-serif;
+    font-size: 10.5pt;
+    line-height: 1.4;
+    color: #111;
+  }
+  .print-root h1 {
+    margin: 10px 0 8px;
+    text-align: center;
+    font-size: 16pt;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+  .print-root h2 {
+    margin: 14px 0 6px;
+    font-size: 11.5pt;
+    font-weight: 700;
+    border-bottom: 1.5px solid #333;
+    padding-bottom: 2px;
+  }
+  .print-root .pr-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    border-bottom: 2px solid #1d3a8a;
+    padding-bottom: 6px;
+  }
+  .print-root .pr-school {
+    font-weight: 700;
+    color: #1d3a8a;
+    font-size: 10pt;
+  }
+  .print-root .pr-sub,
+  .print-root .pr-right,
+  .print-root .pr-muted {
+    color: #555;
+    font-size: 9pt;
+  }
+  .print-root table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 9pt;
+  }
+  .print-root th,
+  .print-root td {
+    border: 1px solid #bbb;
+    padding: 3px 5px;
+    text-align: left;
+    vertical-align: top;
+  }
+  .print-root thead th,
+  .print-root .pr-info th {
+    background: #eef2f9;
+    font-weight: 700;
+  }
+  .print-root .pr-info th {
+    width: 14%;
+  }
+  .print-root thead {
+    display: table-header-group;
+  }
+  .print-root tr {
+    break-inside: avoid;
+  }
+  .print-root .pr-summary {
+    margin: 8px 0;
+    padding: 6px 8px;
+    border: 1px solid #bbb;
+    background: #f7f9fc;
+  }
+  .print-root .pr-foot {
+    margin-top: 28px;
+    text-align: right;
+    font-style: italic;
+  }
+}

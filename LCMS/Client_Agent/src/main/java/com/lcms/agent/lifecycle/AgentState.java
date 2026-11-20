@@ -1,3 +1,0 @@
-package com.lcms.agent.lifecycle;
-
-public enum AgentState { STARTING, CONNECTING, AUTHENTICATING, REGISTERING, READY, RUNNING, ERROR, RECONNECTING, STOPPED }

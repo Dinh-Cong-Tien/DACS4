@@ -1,0 +1,182 @@
+import { create } from 'zustand';
+import type { AlertEvent, ResourceAlert, ResourceAlertEvent } from '../api/types';
+import { onBeforeLogout } from './authStore';
+
+export interface ActiveAlert extends AlertEvent {
+  key: string;
+  receivedAt: number;
+}
+
+/** Cảnh báo tài nguyên (v1.3, /topic/alerts) trong chuông thông báo. */
+export interface ResourceFeedItem {
+  key: string;
+  alert: ResourceAlert;
+  receivedAt: number;
+}
+
+/** Mục trong chuông: vi phạm ca thi hoặc cảnh báo tài nguyên. */
+export type FeedItem = ({ kind: 'exam' } & ActiveAlert) | ({ kind: 'resource' } & ResourceFeedItem);
+
+const FEED_MAX = 50;
+
+/**
+ * Áp 1 sự kiện /topic/alerts lên danh sách chuông (hàm thuần).
+ * OPENED mới → thêm đầu danh sách, +1 chưa đọc; OPENED trùng id (kết nối lại) → chỉ cập nhật.
+ * RESOLVED / ACKED → cập nhật trạng thái mục đã có, không tăng chưa đọc, không thêm mục mới.
+ */
+export function applyResourceEvent(
+  list: ResourceFeedItem[],
+  unread: number,
+  ev: ResourceAlertEvent,
+  now = Date.now(),
+): { list: ResourceFeedItem[]; unread: number } {
+  const key = `res:${ev.alert.id}`;
+  const i = list.findIndex((x) => x.key === key);
+  if (i >= 0) {
+    const next = list.slice();
+    next[i] = { ...next[i], alert: ev.alert };
+    return { list: next, unread };
+  }
+  if (ev.event !== 'OPENED') return { list, unread };
+  return { list: [{ key, alert: ev.alert, receivedAt: now }, ...list].slice(0, FEED_MAX), unread: unread + 1 };
+}
+
+const ts = (iso: string) => {
+  const t = new Date(iso).getTime();
+  return Number.isFinite(t) ? t : 0;
+};
+
+/**
+ * Nạp cảnh báo tài nguyên ĐANG MỞ từ REST (`GET /alerts?status=OPEN`) khi đăng nhập / STOMP kết nối lại,
+ * để chuông không trống sau khi mở lại app (hàm thuần).
+ * - Chỉ thêm cảnh báo chưa có trong chuông (khử trùng với sự kiện `/topic/alerts` theo id) và chưa nhận RESOLVED
+ *   trong lúc chờ phản hồi (`closed`). Thời điểm hiển thị = `startedAt`.
+ * - Số chưa xem: + số cảnh báo mới thêm mà **chưa ai xác nhận** (đã xác nhận = đã có người xem).
+ * - `complete` (danh sách không bị cắt bởi `limit`): mục đang OPEN trong chuông mà không còn trong danh sách
+ *   → đã đóng lúc mất kết nối → đánh dấu RESOLVED.
+ */
+export function seedResourceAlerts(
+  list: ResourceFeedItem[],
+  unread: number,
+  open: ResourceAlert[],
+  opts: { closed?: ReadonlySet<number>; complete?: boolean; now?: number } = {},
+): { list: ResourceFeedItem[]; unread: number } {
+  const openIds = new Set(open.map((a) => a.id));
+  let changed = false;
+  let next = list.map((x) => {
+    if (opts.complete && x.alert.status === 'OPEN' && !openIds.has(x.alert.id)) {
+      changed = true;
+      return { ...x, alert: { ...x.alert, status: 'RESOLVED' as const } };
+    }
+    return x;
+  });
+  const have = new Set(list.map((x) => x.alert.id));
+  const add = open.filter((a) => a.status === 'OPEN' && !have.has(a.id) && !opts.closed?.has(a.id));
+  if (!add.length && !changed) return { list, unread };
+  next = [...next, ...add.map((a) => ({ key: `res:${a.id}`, alert: a, receivedAt: ts(a.startedAt) || (opts.now ?? Date.now()) }))]
+    .sort((a, b) => b.receivedAt - a.receivedAt)
+    .slice(0, FEED_MAX);
+  return { list: next, unread: unread + add.filter((a) => !a.acknowledgedBy).length };
+}
+
+/** Gộp vi phạm ca thi + cảnh báo tài nguyên, mới nhất trước. */
+export function mergeFeed(exam: ActiveAlert[], resource: ResourceFeedItem[], limit = FEED_MAX): FeedItem[] {
+  const all: FeedItem[] = [
+    ...exam.map((a) => ({ kind: 'exam' as const, ...a })),
+    ...resource.map((r) => ({ kind: 'resource' as const, ...r })),
+  ];
+  return all.sort((a, b) => b.receivedAt - a.receivedAt).slice(0, limit);
+}
+
+interface AlertState {
+  /** Popup đỏ đang hiện (tối đa 6). */
+  alerts: ActiveAlert[];
+  /** Lịch sử cảnh báo trong phiên đăng nhập (chuông thông báo, trang Tổng quan) – tối đa 50, mới nhất trước. */
+  history: ActiveAlert[];
+  /** Cảnh báo tài nguyên (CPU/RAM/Đĩa vượt ngưỡng) nhận trong phiên – tối đa 50, mới nhất trước. */
+  resource: ResourceFeedItem[];
+  /**
+   * Số mục chưa xem trong chuông: vi phạm ca thi mới + cảnh báo tài nguyên mới mở (live `OPENED`, hoặc nạp từ REST
+   * mà chưa ai xác nhận). Mở chuông → về 0.
+   */
+  unread: number;
+  /** computerId → thời điểm vi phạm gần nhất (ms) – thẻ nhấp nháy đỏ 60s. */
+  flashing: Record<number, number>;
+  push: (a: AlertEvent) => void;
+  pushResource: (e: ResourceAlertEvent) => void;
+  /** Nạp cảnh báo đang mở từ REST (xem `seedResourceAlerts`). */
+  seedResource: (open: ResourceAlert[], complete: boolean) => void;
+  dismiss: (key: string) => void;
+  dismissAll: () => void;
+  markRead: () => void;
+}
+
+const FLASH_MS = 60_000;
+const seen = new Set<string>();
+/** id cảnh báo tài nguyên đã nhận RESOLVED trong phiên – phản hồi REST đến muộn không được mở lại chúng. */
+const closedResource = new Set<number>();
+let audio: HTMLAudioElement | null = null;
+let lastSound = 0;
+
+function playAlarm() {
+  // Đang mở cả Dashboard watcher lẫn trang ca thi → chỉ phát 1 lần (khử trùng theo key + chặn 1.5s).
+  const now = Date.now();
+  if (now - lastSound < 1500) return;
+  lastSound = now;
+  try {
+    audio ??= new Audio(new URL('../assets/alert.wav', import.meta.url).href);
+    audio.currentTime = 0;
+    void audio.play().catch(() => {});
+  } catch {
+    /* thiết bị âm thanh không sẵn sàng */
+  }
+}
+
+export const useAlerts = create<AlertState>((set) => ({
+  alerts: [],
+  history: [],
+  resource: [],
+  unread: 0,
+  flashing: {},
+  pushResource: (e) =>
+    set((s) => {
+      if (e.event === 'RESOLVED') closedResource.add(e.alert.id);
+      const r = applyResourceEvent(s.resource, s.unread, e);
+      return r.list === s.resource ? s : { resource: r.list, unread: r.unread };
+    }),
+  seedResource: (open, complete) =>
+    set((s) => {
+      const r = seedResourceAlerts(s.resource, s.unread, open, { closed: closedResource, complete });
+      return r.list === s.resource ? s : { resource: r.list, unread: r.unread };
+    }),
+  push: (a) => {
+    const key = `${a.examId}:${a.computerId}:${a.violationType}:${a.detectedAt}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    playAlarm();
+    const item = { ...a, key, receivedAt: Date.now() };
+    set((s) => ({
+      alerts: [item, ...s.alerts].slice(0, 6),
+      history: [item, ...s.history].slice(0, FEED_MAX),
+      unread: s.unread + 1,
+      flashing: { ...s.flashing, [a.computerId]: Date.now() },
+    }));
+    setTimeout(() => {
+      set((s) => {
+        const t = s.flashing[a.computerId];
+        if (!t || Date.now() - t < FLASH_MS - 50) return s;
+        const { [a.computerId]: _, ...rest } = s.flashing;
+        return { flashing: rest };
+      });
+    }, FLASH_MS);
+  },
+  dismiss: (key) => set((s) => ({ alerts: s.alerts.filter((x) => x.key !== key) })),
+  dismissAll: () => set({ alerts: [] }),
+  markRead: () => set({ unread: 0 }),
+}));
+
+// Đăng xuất → không để cảnh báo/thẻ nhấp nháy của phiên trước hiện lại cho người đăng nhập sau.
+onBeforeLogout(() => {
+  closedResource.clear();
+  useAlerts.setState({ alerts: [], history: [], resource: [], unread: 0, flashing: {} });
+});

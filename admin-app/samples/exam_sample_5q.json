@@ -1,0 +1,34 @@
+{
+  "questions": [
+    {
+      "id": 1,
+      "question": "Giao thức nào cung cấp kết nối tin cậy ở tầng Transport?",
+      "options": ["A. UDP", "B. TCP", "C. IP", "D. ICMP"],
+      "correctAnswer": "B"
+    },
+    {
+      "id": 2,
+      "question": "Cổng mặc định của giao thức HTTP là?",
+      "options": ["A. 21", "B. 25", "C. 80", "D. 443"],
+      "correctAnswer": "C"
+    },
+    {
+      "id": 3,
+      "question": "Địa chỉ 192.168.1.0/24 có tối đa bao nhiêu địa chỉ host sử dụng được?",
+      "options": ["A. 254", "B. 255", "C. 256", "D. 128"],
+      "correctAnswer": "A"
+    },
+    {
+      "id": 4,
+      "question": "Thiết bị nào hoạt động ở tầng 3 (Network) của mô hình OSI?",
+      "options": ["A. Hub", "B. Switch lớp 2", "C. Router", "D. Repeater"],
+      "correctAnswer": "C"
+    },
+    {
+      "id": 5,
+      "question": "Dải địa chỉ Multicast IPv4 thuộc lớp nào?",
+      "options": ["A. Lớp A", "B. Lớp B", "C. Lớp C", "D. Lớp D"],
+      "correctAnswer": "D"
+    }
+  ]
+}

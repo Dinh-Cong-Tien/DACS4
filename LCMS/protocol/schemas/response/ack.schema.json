@@ -1,6 +1,0 @@
-{ "$schema": "https://json-schema.org/draft/2020-12/schema", "title": "ACK payload", "type": "object",
-  "required": ["status"],
-  "properties": {
-    "status": { "enum": ["RECEIVED", "EXECUTING", "SUCCESS", "FAILED"] },
-    "message": { "type": "string" },
-    "errorCode": { "type": "string" } } }

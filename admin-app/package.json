@@ -1,0 +1,71 @@
+{
+  "name": "labmaster-admin",
+  "productName": "Hybrid LabMaster Admin",
+  "version": "1.3.0",
+  "private": true,
+  "description": "Ứng dụng quản lý phòng máy dành cho giảng viên và quản trị viên – Hybrid LabMaster",
+  "author": "VKU DACS4",
+  "main": "dist-electron/main.js",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "electron:dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "electron:build": "tsc --noEmit && vite build && electron-builder",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "5.2.5",
+    "@fontsource-variable/jetbrains-mono": "5.2.5",
+    "@stomp/stompjs": "^7.0.0",
+    "axios": "^1.7.7",
+    "exceljs": "4.4.0",
+    "lucide-react": "^0.454.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.27.0",
+    "zustand": "^4.5.5"
+  },
+  "devDependencies": {
+    "@types/node": "^20.16.0",
+    "@types/react": "^18.3.11",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.3",
+    "autoprefixer": "^10.4.20",
+    "electron": "^32.2.0",
+    "electron-builder": "^25.1.8",
+    "postcss": "^8.4.47",
+    "tailwindcss": "^3.4.14",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.10",
+    "vite-plugin-electron": "^0.28.8",
+    "vitest": "^2.1.4"
+  },
+  "build": {
+    "appId": "vn.edu.vku.labmaster.admin",
+    "productName": "Hybrid LabMaster Admin",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist",
+      "dist-electron"
+    ],
+    "win": {
+      "target": "nsis",
+      "artifactName": "AdminApp-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "LabMaster Admin"
+    },
+    "extraResources": [
+      {
+        "from": "samples",
+        "to": "samples"
+      }
+    ]
+  }
+}

@@ -1,0 +1,376 @@
+﻿using System.Diagnostics;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using LabAgent.Logging;
+
+namespace LabAgent.Remote;
+
+/// <summary>
+/// Remote-desktop capture (docs/04 §5, task 3.1): primary screen → 1280×720 bilinear → change detection
+/// (<see cref="FrameChangeDetector"/>: unchanged frames are not encoded/sent, keyframe 1 s) → JPEG (quality 55, adaptive
+/// 35–60 to keep frames ≤ 80 KB) at ≤ 15 fps on ONE dedicated thread. Bitmaps / Graphics / MemoryStream are reused.
+/// The sink returns false when the frame was dropped (socket write lock busy) — frames are never queued.
+/// Secure desktop / capture failure / pure-black screen (debounced, <see cref="ScreenAvailabilityTracker"/>) → a
+/// same-size "screen unavailable" placeholder JPEG (<see cref="PlaceholderRenderer"/>) at most once per second instead
+/// of a black or frozen image; real frames resume (as a keyframe) on the first non-black capture.
+/// </summary>
+public sealed class ScreenCapturer : IDisposable
+{
+    public const int Width = 1280;
+    public const int Height = 720;
+    public const int FrameIntervalMs = 66;
+    public const int InitialQuality = 55;
+    public const int MinQuality = 35;
+    public const int MaxQuality = 60;
+    public const int HighWaterBytes = 80 * 1024;
+    public const int LowWaterBytes = 40 * 1024;
+
+    private readonly object _gate = new();
+    private Thread? _thread;
+    private RunToken? _run;
+
+    /// <summary>Per-loop stop flag: an old loop that has not exited yet can never be revived by a later Start().</summary>
+    private sealed class RunToken
+    {
+        public volatile bool Running = true;
+    }
+
+    public bool IsRunning => _run?.Running == true;
+
+    /// <summary>
+    /// Starts capturing; ignored when already running. Refused (returns false) while the thread of a previous
+    /// session is still alive (e.g. blocked in a socket write) — two capture loops must never run at once.
+    /// </summary>
+    public bool Start(Func<ReadOnlyMemory<byte>, bool> sink, string reason)
+    {
+        ArgumentNullException.ThrowIfNull(sink);
+        lock (_gate)
+        {
+            if (_run is { Running: true })
+            {
+                return true;
+            }
+
+            if (_thread is { IsAlive: true } old && old != Thread.CurrentThread && !old.Join(TimeSpan.FromSeconds(2)))
+            {
+                Log.Warn($"Screen capture not started ({reason}): previous capture thread is still running");
+                return false;
+            }
+
+            var run = new RunToken();
+            _run = run;
+            _thread = new Thread(() => Run(sink, run)) { IsBackground = true, Name = "ScreenCapturer", Priority = ThreadPriority.BelowNormal };
+            _thread.Start();
+            Log.Info($"Screen capture started ({reason})");
+            return true;
+        }
+    }
+
+    public void Stop(string reason)
+    {
+        Thread? thread;
+        lock (_gate)
+        {
+            if (_run is not { Running: true } run)
+            {
+                return;
+            }
+
+            run.Running = false;
+            thread = _thread; // kept: Start() checks it is gone before starting a new loop
+        }
+
+        if (thread != null && thread != Thread.CurrentThread)
+        {
+            thread.Join(TimeSpan.FromSeconds(2));
+        }
+
+        Log.Info($"Screen capture stopped ({reason})");
+    }
+
+    public void Dispose() => Stop("dispose");
+
+    /// <summary>Adaptive JPEG quality: &gt; 80 KB → −5 (min 35), &lt; 40 KB → +5 (max 60).</summary>
+    public static int AdaptQuality(int quality, int frameBytes)
+    {
+        if (frameBytes > HighWaterBytes)
+        {
+            return Math.Max(MinQuality, quality - 5);
+        }
+
+        if (frameBytes < LowWaterBytes)
+        {
+            return Math.Min(MaxQuality, quality + 5);
+        }
+
+        return quality;
+    }
+
+    /// <summary>Capture interval while the screen is unavailable (secure desktop / black): cheaper polling for recovery.</summary>
+    public const int UnavailablePollMs = 250;
+
+    /// <summary>Expected capture failures (secure desktop, display change): handled, never counted as a crash.</summary>
+    internal static bool IsTransientCaptureError(Exception ex)
+        => ex is System.ComponentModel.Win32Exception or ExternalException or ArgumentException or InvalidOperationException;
+
+    /// <summary>Consecutive unexpected (non-transient) capture failures tolerated before the loop gives up.</summary>
+    public const int MaxConsecutiveFailures = 5;
+
+    /// <summary>
+    /// Thread entry: nothing may escape (an unhandled exception on a background thread terminates the agent, and with
+    /// it the fail-safe), and <see cref="RunToken.Running"/> always ends false so a later Start() can restart capture.
+    /// </summary>
+    private void Run(Func<ReadOnlyMemory<byte>, bool> sink, RunToken run)
+    {
+        try
+        {
+            RunCore(sink, run);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Screen capture loop crashed; capture stopped", ex);
+        }
+        finally
+        {
+            run.Running = false;
+        }
+    }
+
+    private void RunCore(Func<ReadOnlyMemory<byte>, bool> sink, RunToken run)
+    {
+        ImageCodecInfo? jpeg = ImageCodecInfo.GetImageEncoders().FirstOrDefault(c => c.FormatID == ImageFormat.Jpeg.Guid);
+        if (jpeg == null)
+        {
+            Log.Error("No JPEG encoder available; screen capture disabled");
+            run.Running = false;
+            return;
+        }
+
+        int quality = InitialQuality;
+        Bitmap? full = null;
+        Graphics? fullGraphics = null;
+        // v1.7: output size follows the screen's aspect ratio (fit inside 1280×720) – a 16:10 / 4:3 screen is no longer
+        // stretched to 16:9. Rebuilt when the resolution changes.
+        Bitmap scaled = null!;
+        Graphics scaledGraphics = null!;
+        void EnsureScaled(Size size)
+        {
+            if (scaled != null && scaled.Width == size.Width && scaled.Height == size.Height)
+            {
+                return;
+            }
+
+            scaledGraphics?.Dispose();
+            scaled?.Dispose();
+            scaled = new Bitmap(size.Width, size.Height, PixelFormat.Format24bppRgb);
+            scaledGraphics = Graphics.FromImage(scaled);
+            scaledGraphics.InterpolationMode = InterpolationMode.Bilinear;
+            scaledGraphics.PixelOffsetMode = PixelOffsetMode.HighSpeed;
+            scaledGraphics.CompositingQuality = CompositingQuality.HighSpeed;
+            scaledGraphics.SmoothingMode = SmoothingMode.None;
+        }
+
+        EnsureScaled(FitSize(Screen.PrimaryScreen?.Bounds.Size ?? new Size(Width, Height)));
+        using var buffer = new MemoryStream(128 * 1024);
+        using var encoderParams = new EncoderParameters(1);
+
+        var stats = Stopwatch.StartNew();
+        int sent = 0, dropped = 0;
+        var changes = new FrameChangeDetector();
+        var availability = new ScreenAvailabilityTracker();
+        ScreenState shownLogged = ScreenState.Available;
+        long bytesTotal = 0, bytesMax = 0;
+        var clock = Stopwatch.StartNew();
+        int consecutiveFailures = 0;
+
+        ImageCodecInfo codec = jpeg;
+        int Encode(Bitmap image, int q)
+        {
+            buffer.SetLength(0);
+            using var qualityParam = new EncoderParameter(Encoder.Quality, (long)q);
+            encoderParams.Param[0] = qualityParam;
+            image.Save(buffer, codec, encoderParams);
+            return (int)buffer.Length;
+        }
+
+        try
+        {
+            while (run.Running)
+            {
+                long frameStart = clock.ElapsedMilliseconds;
+                int frameInterval = FrameIntervalMs;
+                try
+                {
+                    Rectangle bounds = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
+                    Size target = FitSize(bounds.Size);
+                    if (scaled.Width != target.Width || scaled.Height != target.Height)
+                    {
+                        EnsureScaled(target);
+                        changes.ForceKeyframe(); // new resolution: send the next frame even if the picture is unchanged
+                    }
+
+                    if (full == null || full.Width != bounds.Width || full.Height != bounds.Height)
+                    {
+                        fullGraphics?.Dispose();
+                        full?.Dispose();
+                        fullGraphics = null;
+                        full = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb);
+                        fullGraphics = Graphics.FromImage(full);
+                    }
+
+                    // docs/04 §5: secure desktop / black screen → "unavailable" placeholder instead of black/frozen video.
+                    byte[]? luma = null;
+                    bool captureFailed = false;
+                    InputDesktopKind desktop = ScreenAvailability.ProbeInputDesktop();
+                    if (desktop != InputDesktopKind.Secure)
+                    {
+                        try
+                        {
+                            fullGraphics!.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bounds.Size, CopyPixelOperation.SourceCopy);
+                            scaledGraphics.DrawImage(full, new Rectangle(0, 0, scaled.Width, scaled.Height));
+                            luma = FrameChangeDetector.SampleLuma(scaled);
+                        }
+                        catch (Exception ex) when (IsTransientCaptureError(ex))
+                        {
+                            // e.g. secure desktop (UAC / Ctrl+Alt+Del) — CopyFromScreen fails.
+                            Log.Debug("Capture failed: " + ex.Message);
+                            captureFailed = true;
+                        }
+                    }
+
+                    ScreenState observed = ScreenAvailability.Classify(captureFailed,
+                        luma != null && ScreenAvailability.IsEffectivelyBlack(luma), desktop);
+                    long now = clock.ElapsedMilliseconds;
+                    FrameAction action = availability.Observe(observed, now);
+                    if (observed != ScreenState.Available)
+                    {
+                        frameInterval = UnavailablePollMs; // poll slower until the screen comes back
+                    }
+
+                    if (availability.Shown != shownLogged)
+                    {
+                        Log.Info(availability.Shown == ScreenState.Available
+                            ? "Screen available again: real frames resumed"
+                            : $"Screen unavailable ({availability.Shown}): sending placeholder frames");
+                        shownLogged = availability.Shown;
+                    }
+
+                    if (action == FrameAction.Skip)
+                    {
+                        goto pace;
+                    }
+
+                    if (action == FrameAction.SendPlaceholder)
+                    {
+                        PlaceholderRenderer.Render(scaled, availability.Shown, DateTime.Now);
+                        int placeholderLength = Encode(scaled, quality);
+                        if (sink(new ReadOnlyMemory<byte>(buffer.GetBuffer(), 0, placeholderLength)))
+                        {
+                            availability.MarkPlaceholderSent(now);
+                            sent++;
+                        }
+                        else
+                        {
+                            dropped++;
+                        }
+
+                        consecutiveFailures = 0;
+                        goto pace;
+                    }
+
+                    if (availability.TakeRecovered())
+                    {
+                        changes.ForceKeyframe(); // replace the placeholder at once, even if the screen equals the last real frame
+                    }
+
+                    // Screen unchanged → skip JPEG encode + send (keyframe every 1 s keeps the viewer alive)
+                    if (!changes.ShouldSend(luma!, now))
+                    {
+                        goto pace;
+                    }
+
+                    int length = Encode(scaled, quality);
+                    if (sink(new ReadOnlyMemory<byte>(buffer.GetBuffer(), 0, length)))
+                    {
+                        sent++;
+                        changes.MarkSent(luma!, now);
+                        bytesTotal += length;
+                        bytesMax = Math.Max(bytesMax, length);
+                    }
+                    else
+                    {
+                        dropped++;
+                    }
+
+                    quality = AdaptQuality(quality, length);
+                    consecutiveFailures = 0;
+                }
+                catch (Exception ex) when (IsTransientCaptureError(ex))
+                {
+                    Log.Debug("Capture setup failed: " + ex.Message);
+                    Thread.Sleep(250);
+                }
+                catch (Exception ex)
+                {
+                    // Unexpected (e.g. GDI+ OutOfMemoryException): drop the cached full-size bitmap, back off, retry;
+                    // give up after a few in a row (Run() logs and resets Running).
+                    if (++consecutiveFailures >= MaxConsecutiveFailures)
+                    {
+                        throw;
+                    }
+
+                    Log.Warn($"Capture error ({consecutiveFailures}/{MaxConsecutiveFailures}), backing off", ex);
+                    fullGraphics?.Dispose();
+                    full?.Dispose();
+                    fullGraphics = null;
+                    full = null;
+                    Thread.Sleep(1000);
+                }
+
+            pace:
+                if (stats.ElapsedMilliseconds >= 5000)
+                {
+                    double secs = stats.Elapsed.TotalSeconds;
+                    Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "Capture stats: {0:0.0} fps sent, {1} dropped, {5} unchanged skipped, avg {2:0.0} KB, max {3:0.0} KB, quality {4}",
+                        sent / secs, dropped, sent == 0 ? 0 : bytesTotal / 1024.0 / sent, bytesMax / 1024.0, quality, changes.Skipped));
+                    sent = dropped = 0;
+                    changes.ResetCounters();
+                    bytesTotal = bytesMax = 0;
+                    stats.Restart();
+                }
+
+                int wait = frameInterval - (int)(clock.ElapsedMilliseconds - frameStart);
+                if (wait > 0)
+                {
+                    Thread.Sleep(wait);
+                }
+            }
+        }
+        finally
+        {
+            fullGraphics?.Dispose();
+            full?.Dispose();
+            scaledGraphics?.Dispose();
+            scaled?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Pure (unit-tested): largest even-sized frame with the screen's aspect ratio that fits in
+    /// <see cref="Width"/>×<see cref="Height"/>; never upscales (a 1024×768 screen stays 1024×768).
+    /// </summary>
+    public static Size FitSize(Size screen)
+    {
+        if (screen.Width <= 0 || screen.Height <= 0)
+        {
+            return new Size(Width, Height);
+        }
+
+        double scale = Math.Min(1.0, Math.Min((double)Width / screen.Width, (double)Height / screen.Height));
+        int w = Math.Max(2, (int)Math.Round(screen.Width * scale) & ~1);
+        int h = Math.Max(2, (int)Math.Round(screen.Height * scale) & ~1);
+        return new Size(Math.Min(w, Width), Math.Min(h, Height));
+    }
+}

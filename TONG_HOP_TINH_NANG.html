@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hybrid LabMaster – Thống kê tính năng</title>
+<style>
+  body { margin: 24px; font: 13.5px/1.5 "Segoe UI", Arial, sans-serif; color: #111; background: #fff; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 18px 0 6px; }
+  p { margin: 0 0 10px; color: #444; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+  th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #f0f0f0; }
+  td.c { text-align: center; white-space: nowrap; }
+  td ul { margin: 0; padding-left: 16px; }
+  tr.g td { background: #f7f7f7; font-weight: bold; }
+  .small { font-size: 12px; color: #555; }
+  .legend { width: auto; }
+</style>
+</head>
+<body>
+<h1>Hybrid LabMaster – Thống kê tính năng đã hoàn thiện</h1>
+<p>Cập nhật 20/11/2026 · Phiên bản v1.7 · Tiến (Developer) &amp; Vũ (Tester/PM). Các dòng ghi <b>(v1.7)</b> là các tính năng vừa được nâng cấp chiều sâu. Từ ngữ "giảng viên / sinh viên" trong bảng là ví dụ của môi trường Giáo dục – hệ thống dùng chung được cho doanh nghiệp, trung tâm… (dòng 36) – ý có chữ <b>v1.7:</b> là phần mới.</p>
+
+<h2>Tóm tắt</h2>
+<table class="legend">
+  <tr><th>Tổng số tính năng</th><td>39</td></tr>
+  <tr><th>Mức độ hoàn thiện trung bình</th><td><b>≈ 94%</b></td></tr>
+  <tr><th>Hoàn thiện 100%</th><td>21 tính năng</td></tr>
+  <tr><th>90%</th><td>13 tính năng</td></tr>
+  <tr><th>85%</th><td>3 tính năng</td></tr>
+  <tr><th>70–75%</th><td>2 tính năng</td></tr>
+  <tr><th>Test tự động</th><td>Server 194 test (không tính 3 test CSDL) · Agent 528/528 · Admin App 224/224 – 0 lỗi</td></tr>
+  <tr><th>Kiểm thử thật v1.7</th><td>Server thật + 9 máy giả lập + giao diện thật: 25/27 mục đạt, 2 mục còn lại do bài test (đã đối chiếu ảnh chụp) · Môi trường sử dụng 17/17</td></tr>
+</table>
+
+<h2>Cách tính mức độ hoàn thiện</h2>
+<table class="legend">
+  <tr><th>100%</th><td>Code xong, test tự động đạt, đã chạy thử với Server thật + máy giả lập + giao diện thật. Không còn việc gì.</td></tr>
+  <tr><th>90%</th><td>Code xong, test tự động đạt. Còn nghiệm thu bằng Agent thật trên máy Windows ở phòng lab (test case ghi ở cột cuối).</td></tr>
+  <tr><th>85%</th><td>Như 90%, nhưng còn phải đo hiệu năng (độ trễ, băng thông) hoặc cần 2 máy thật trở lên.</td></tr>
+  <tr><th>70–75%</th><td>Code / script / tài liệu đã có nhưng chưa chạy trọn vẹn lần nào.</td></tr>
+</table>
+
+<h2>Bảng tính năng</h2>
+<table>
+  <thead>
+    <tr>
+      <th>STT</th>
+      <th style="width:14%">Tính năng</th>
+      <th style="width:24%">Hoạt động thế nào (ý chính)</th>
+      <th style="width:34%">Chiều sâu (bên trong làm gì)</th>
+      <th>Ai dùng</th>
+      <th>Hoàn thiện</th>
+      <th style="width:12%">Còn lại</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr class="g"><td colspan="7">1. Nền tảng &amp; kết nối</td></tr>
+    <tr><td class="c">1</td><td>Giao thức TCP riêng</td><td>Mọi gói tin Server ↔ Agent có header 8 byte (Magic + Opcode + Length) rồi tới nội dung JSON.</td>
+      <td><ul><li>Big-Endian, luôn đọc đủ 8 + N byte (không dùng readLine)</li><li>Sai Magic / gói &gt; 8 MB → ngắt trước khi cấp phát bộ nhớ; opcode lạ → bỏ qua</li><li>Mỗi socket 1 khóa ghi: PING, METRICS, ảnh màn hình không chen lẫn</li><li>Vượt số máy tối đa → trả SERVER_FULL; đã thử 50 máy giả lập</li></ul></td>
+      <td>Hệ thống</td><td class="c">100%</td><td class="small">—</td></tr>
+    <tr><td class="c">2</td><td>Bắt tay &amp; tự đăng ký máy</td><td>Agent gửi mã bí mật, tên máy, MAC, cấu hình; máy mới tự vào phòng.</td>
+      <td><ul><li>Hạn chót bắt tay 5 giây (tính tổng, chống gửi nhỏ giọt)</li><li>Nhận diện máy theo MAC; ghi thêm tài khoản Windows đang đăng nhập</li><li>Kết nối lại → Server áp lại lệnh khóa, ca thi, chính sách chặn, trình chiếu đang chờ</li></ul></td>
+      <td>Hệ thống</td><td class="c">100%</td><td class="small">—</td></tr>
+    <tr><td class="c">3</td><td>Phát hiện ngoại tuyến &amp; tự kết nối lại</td><td>PING 3 giây; im lặng 10 giây → Ngoại tuyến; Agent tự kết nối lại.</td>
+      <td><ul><li>Bộ quét ngoại tuyến chạy nền trên Server, đẩy trạng thái qua STOMP</li><li>Phát hiện kết nối "chết im lặng" khi rút dây mạng</li><li>Kết nối lại sau 3 giây + độ trễ ngẫu nhiên (jitter) để 50 máy không cùng ập vào</li></ul></td>
+      <td>Hệ thống</td><td class="c">100%</td><td class="small">—</td></tr>
+    <tr><td class="c">4</td><td>Tự tìm Server</td><td>Agent dò Server trong LAN qua UDP 8889, không cần nhập IP.</td>
+      <td><ul><li>Server trả lời kèm mã HMAC → chống Server giả mạo</li><li>Ưu tiên IP LAN hơn loopback; có tùy chọn --server khi khác subnet</li><li>Đã chạy với Agent C# thật trên laptop (12/11)</li></ul></td>
+      <td>Hệ thống</td><td class="c">100%</td><td class="small">—</td></tr>
+    <tr><td class="c">5</td><td>Fail-safe 15 giây <b>(v1.7)</b></td><td>Mất Server ≥ 15 giây → máy tự mở khóa, thoát Kiosk / trình chiếu; kết nối lại → báo cho giảng viên.</td>
+      <td><ul><li>Đồng hồ đơn điệu, chạy ngoài luồng giao diện; gỡ hook, bật lại Task Manager</li><li><b>v1.7:</b> ghi lại lần kích hoạt (thời điểm, số giây mất kết nối, đang khóa/thi/chiếu) → gửi kèm gói bắt tay kế tiếp → Server ghi nhật ký FAILSAFE_UNLOCK + giảng viên nhận thông báo vàng (đã khóa lại tự động hay chưa)</li><li><b>v1.7:</b> sinh viên thấy bong bóng giải thích vì sao màn hình mở</li><li><b>v1.7:</b> hook bàn phím được thay mới mỗi 30 s khi đang khóa (Windows có thể gỡ hook âm thầm)</li><li><b>v1.7:</b> Agent lỗi đột ngột → khôi phục Task Manager ngay, không chờ lần đăng nhập sau</li></ul></td>
+      <td>Hệ thống</td><td class="c">90%</td><td class="small">TC04 trên máy thật</td></tr>
+
+    <tr class="g"><td colspan="7">2. Tài khoản &amp; phân quyền</td></tr>
+    <tr><td class="c">6</td><td>Đăng nhập &amp; 2 vai trò</td><td>Đăng nhập nhận JWT; vai trò Giảng viên và Quản trị viên.</td>
+      <td><ul><li>Mật khẩu băm BCrypt (kiểm giới hạn 72 byte)</li><li>Chống dò mật khẩu bằng cửa sổ trượt → trả 429</li><li>Tên đăng nhập không phân biệt hoa/thường; hạ quyền có hiệu lực ngay</li></ul></td>
+      <td>Tất cả</td><td class="c">100%</td><td class="small">—</td></tr>
+    <tr><td class="c">7</td><td>Phân quyền theo phòng</td><td>Giảng viên chỉ thấy và điều khiển phòng được phân công.</td>
+      <td><ul><li>Kiểm quyền phòng ở mọi API → 403 ROOM_FORBIDDEN; lệnh nhiều máy có 1 máy sai phòng → từ chối cả yêu cầu</li><li>Kênh realtime: danh sách trắng khi SUBSCRIBE/SEND + lọc dữ liệu gửi ra theo phòng</li><li>Thu hồi quyền → dừng ngay điều khiển từ xa, lưới màn hình, trình chiếu</li><li>Kiểm thử thật 45/45</li></ul></td>
+      <td>Quản trị phân công</td><td class="c">100%</td><td class="small">—</td></tr>
+    <tr><td class="c">8</td><td>Đổi mật khẩu</td><td>Menu tài khoản → Đổi mật khẩu.</td>
+      <td><ul><li>Kiểm tra mật khẩu cũ trên Server; mới 8–72 ký tự, nhập lại phải khớp; báo lỗi từng ô</li></ul></td>
+      <td>Tất cả</td><td class="c">100%</td><td class="small">—</td></tr>
+
+    <tr class="g"><td colspan="7">3. Giám sát</td></tr>
+    <tr><td class="c">9</td><td>Trang Tổng quan</td><td>Số máy theo trạng thái, top CPU/RAM, thao tác nhanh cả phòng.</td>
+      <td><ul><li>8 ô số liệu bấm được → mở trang Giám sát đã lọc đúng trạng thái</li><li>Top 5 máy CPU / RAM cao nhất, vi phạm theo loại, danh sách các phòng</li></ul></td>
+      <td>Tất cả</td><td class="c">100%</td><td class="small">—</td></tr>
+    <tr><td class="c">10</td><td>Giám sát phòng máy</td><td>Mỗi máy 1 thẻ: CPU/RAM/ổ đĩa cập nhật 2 giây; chọn nhiều máy để ra lệnh hàng loạt.</td>
+      <td><ul><li>Dữ liệu đẩy qua WebSocket STOMP, giao diện cập nhật ≤ 3 giây</li><li>Lọc trạng thái, tìm theo tên/IP, giữ Shift để chọn một dải máy</li><li>Chỉ vẽ lại thẻ thay đổi (không render lại cả lưới)</li><li>Đồng bộ lại toàn bộ khi kết nối realtime phục hồi</li></ul></td>
+      <td>Tất cả</td><td class="c">100%</td><td class="small">—</td></tr>
+    <tr><td class="c">11</td><td>Lưới màn hình thu nhỏ <b>(v1.7)</b></td><td>Ảnh màn hình từng máy, cập nhật 1,5–3 giây tùy số máy.</td>
+      <td><ul><li>Chỉ chụp khi có người xem; màn hình không đổi thì không gửi lại; không chụp được thì gửi ảnh báo lý do</li><li><b>v1.7:</b> nhịp chụp & cỡ ảnh thích ứng theo số máy online (≤10: 1,5 s/360 px · 11–30: 2 s/320 px · &gt;30: 3 s/288 px), đổi bậc → gửi lại cả phòng</li><li><b>v1.7:</b> cửa sổ Admin bị ẩn &gt; 10 s → tạm dừng (máy trạm ngừng chụp), hiện lại → chạy tiếp</li><li><b>v1.7:</b> hiển thị băng thông KB/s; nút lưu ảnh bằng chứng (tên máy + giờ chụp)</li></ul></td>
+      <td>Tất cả</td><td class="c">90%</td><td class="small">Chụp màn hình trên Agent thật</td></tr>
+    <tr><td class="c">12</td><td>Chi tiết máy &amp; biểu đồ</td><td>Biểu đồ CPU/RAM/ổ đĩa 1 giờ – 7 ngày + thông tin phần cứng.</td>
+      <td><ul><li>Server lưu mẫu chỉ số mỗi 30 giây, gộp theo khoảng thời gian</li><li>Vạch ngưỡng cảnh báo trên biểu đồ; trung bình / cao nhất 1 giờ</li><li>Tab cảnh báo và lịch sử lệnh riêng của máy</li></ul></td>
+      <td>Tất cả</td><td class="c">100%</td><td class="small">—</td></tr>
+    <tr><td class="c">13</td><td>Cảnh báo vượt ngưỡng</td><td>Máy quá tải liên tục → mở cảnh báo, báo lên chuông.</td>
+      <td><ul><li>Ngưỡng % + thời gian vượt liên tục cho CPU / RAM / ổ đĩa (Quản trị chỉnh)</li><li>Không mở lại cảnh báo cho máy đã ngoại tuyến (chống số liệu đến trễ)</li><li>Đẩy realtime /topic/alerts; giảng viên xác nhận (ack); xem lại 30 ngày</li></ul></td>
+      <td>Tất cả</td><td class="c">100%</td><td class="small">—</td></tr>
+
+    <tr class="g"><td colspan="7">4. Điều khiển máy trạm</td></tr>
+    <tr><td class="c">14</td><td>Khóa / Mở khóa <b>(v1.7)</b></td><td>Che màn hình, chặn phím và chuột; có thể khóa có thời hạn (tự mở sau N phút).</td>
+      <td><ul><li>Phủ mọi màn hình (kể cả cắm thêm), hook chặn phím tắt, tắt Task Manager; máy offline được khóa khi kết nối lại</li><li><b>v1.7:</b> khóa có thời hạn 5–90 phút: Server hẹn giờ và tự mở khóa; khóa/mở tay trước hạn sẽ hủy hẹn</li><li><b>v1.7:</b> màn hình khóa ghi "Khóa bởi … lúc … · Tự mở khóa sau mm:ss"; thẻ máy hiện "Mở lúc HH:mm"</li><li><b>v1.7:</b> hộp lệnh không đóng được khi đang gửi (tránh tưởng đã hủy)</li></ul></td>
+      <td>Tất cả</td><td class="c">90%</td><td class="small">TC01, TC04</td></tr>
+    <tr><td class="c">15</td><td>Gửi tin nhắn <b>(v1.7)</b></td><td>Popup trên máy sinh viên, 3 mức độ; sinh viên bấm "Đã hiểu" để xác nhận.</td>
+      <td><ul><li>Popup không chiếm bàn phím; tối đa 500 ký tự; có mẫu soạn sẵn</li><li><b>v1.7:</b> 3 mức Thông báo (xanh) / Nhắc nhở (vàng) / Khẩn (đỏ – không tự đóng tới khi bấm Đã hiểu)</li><li><b>v1.7:</b> opcode mới MESSAGE_ACK: sinh viên bấm "Đã hiểu" → giảng viên thấy "Đã xem x/N" và danh sách máy chưa xem, cập nhật trực tiếp</li></ul></td>
+      <td>Tất cả</td><td class="c">90%</td><td class="small">Popup trên Agent thật</td></tr>
+    <tr><td class="c">16</td><td>Bật máy (Wake-on-LAN) <b>(v1.7)</b></td><td>Gửi magic packet tới máy đang tắt và theo dõi máy nào thật sự bật.</td>
+      <td><ul><li>Gửi tới broadcast chung, của phòng và của từng card mạng Server; cổng 9 và 7</li><li><b>v1.7:</b> gửi lặp 3 lượt cách 400 ms (card mạng đang ngủ có thể bỏ lỡ gói đầu)</li><li><b>v1.7:</b> bảng theo dõi "Đang chờ máy khởi động x/N" 4 phút; hết giờ nêu máy chưa lên + gợi ý kiểm tra BIOS / nguồn / dây mạng</li></ul></td>
+      <td>Tất cả</td><td class="c">85%</td><td class="small">Cần máy thật bật WoL trong BIOS</td></tr>
+    <tr><td class="c">17</td><td>Khởi động lại / Tắt máy <b>(v1.7)</b></td><td>Có đếm ngược để sinh viên lưu bài và hủy được trong lúc đếm.</td>
+      <td><ul><li>Bỏ qua máy đang thi; chỉ Quản trị</li><li><b>v1.7:</b> chọn đếm ngược 5 s – 5 phút; máy sinh viên hiện hộp đỏ "Máy sắp tắt · 00:59 – lưu bài ngay" (không chiếm bàn phím)</li><li><b>v1.7:</b> opcode mới CANCEL_POWER: nút "Hủy lệnh" trên thông báo và trong menu máy → Agent chạy shutdown /a</li><li><b>v1.7:</b> thẻ máy hiện "Tắt / Khởi động lại HH:mm"</li></ul></td>
+      <td>Quản trị</td><td class="c">90%</td><td class="small">TC12 trên máy thật</td></tr>
+    <tr><td class="c">18</td><td>Task Manager từ xa <b>(v1.7)</b></td><td>Xem tiến trình kèm % CPU, cửa sổ đang mở; Quản trị kết thúc tiến trình.</td>
+      <td><ul><li><b>v1.7:</b> % CPU từng tiến trình (đo 2 lần cách 0,5 s), tiêu đề cửa sổ chính</li><li><b>v1.7:</b> top 30 theo RAM + mọi tiến trình ≥ 5 % CPU (không bỏ sót tiến trình ngốn CPU)</li><li><b>v1.7:</b> danh sách bảo vệ dùng chung 36 tên với Kiểm soát ứng dụng (trước chỉ 11 – có thể lỡ tắt bộ gõ tiếng Việt); nút Kết thúc bị khóa với tiến trình được bảo vệ</li><li><b>v1.7:</b> sắp xếp CPU / RAM / tên, lọc theo tên – cửa sổ – PID, tự làm mới 5 s</li></ul></td>
+      <td>Xem: tất cả · Tắt: Quản trị</td><td class="c">90%</td><td class="small">TC11 trên máy thật</td></tr>
+    <tr><td class="c">19</td><td>Lịch sử lệnh</td><td>Ghi mọi lệnh: ai, lúc nào, máy nào, kết quả.</td>
+      <td><ul><li>Lọc theo loại lệnh / máy, tìm kiếm, tự làm mới 15 giây</li><li>Chi tiết kỹ thuật được dịch thành câu tiếng Việt</li></ul></td>
+      <td>Tất cả</td><td class="c">100%</td><td class="small">—</td></tr>
+
+    <tr class="g"><td colspan="7">5. Điều khiển từ xa &amp; trình chiếu</td></tr>
+    <tr><td class="c">20</td><td>Điều khiển từ xa 1-1 <b>(v1.7)</b></td><td>Xem màn hình 1 máy và điều khiển chuột/phím, gửi được cả đoạn văn bản.</td>
+      <td><ul><li>JPEG tối đa 15 khung/giây, bỏ khung không đổi (lưới 160×90), SendInput chuột/phím, giữ màn hình sáng khi xem</li><li><b>v1.7:</b> khung hình giữ đúng tỉ lệ màn hình (16:10, 4:3, siêu rộng không bị méo)</li><li><b>v1.7:</b> hiện fps · KB/s · độ phân giải thật</li><li><b>v1.7:</b> "Gửi văn bản": gõ Unicode (tiếng Việt) bằng KEYEVENTF_UNICODE, không phụ thuộc bộ gõ của máy sinh viên</li></ul></td>
+      <td>Tất cả</td><td class="c">90%</td><td class="small">TC06 (độ trễ &lt; 300 ms)</td></tr>
+    <tr><td class="c">21</td><td>Trình chiếu màn hình giảng viên <b>(v1.7)</b></td><td>Phát màn hình giảng viên tới cả phòng / máy chọn; tạm dừng được; biết máy nào không nhận được hình.</td>
+      <td><ul><li>UDP Multicast, mảnh ≤ 1200 byte + sửa lỗi XOR (FEC), không qua Server; máy nhận bị khóa thao tác</li><li><b>v1.7:</b> nút Tạm dừng hình – sinh viên thấy khung cuối kèm dải "Giảng viên đang tạm dừng", vẫn bị khóa</li><li><b>v1.7:</b> mỗi máy báo chất lượng nhận hình (fps, % mất gói, OK / chập chờn / không có tín hiệu) → ô "Nhận hình x/N" + danh sách máy không có hình và nguyên nhân thường gặp</li></ul></td>
+      <td>Tất cả</td><td class="c">85%</td><td class="small">TC07 + đo Benchmark 1</td></tr>
+    <tr><td class="c">22</td><td>Trình chiếu màn hình sinh viên <b>(v1.7)</b></td><td>Chiếu bài làm của 1 sinh viên cho cả lớp; đổi máy nguồn mà không dừng phiên.</td>
+      <td><ul><li>Máy nguồn gửi hình (cờ showcase), Admin phát lại qua Multicast; máy nguồn không bị khóa</li><li><b>v1.7:</b> đổi nguồn tại chỗ: máy A → máy B, sinh viên ↔ giảng viên ("Chiếu màn hình của tôi") – máy nguồn cũ tự trở lại nhận hình</li><li><b>v1.7:</b> dùng chung "Nhận hình x/N" và Tạm dừng hình của trình chiếu</li></ul></td>
+      <td>Tất cả</td><td class="c">85%</td><td class="small">TC23 với nhiều máy thật</td></tr>
+
+    <tr class="g"><td colspan="7">6. Ca thi</td></tr>
+    <tr><td class="c">23</td><td>Tạo &amp; điều hành ca thi</td><td>Tải đề JSON / đề mẫu → bắt đầu → thu bài → bảng điểm.</td>
+      <td><ul><li>Kiểm tra lỗi từng câu của file đề ngay khi tải lên</li><li>Kết thúc sớm: trạng thái "Đang thu bài" 10 giây; hết giờ: tự thu, thêm 30 giây dự phòng</li><li>Server khởi động lại giữa ca → ca vẫn kết thúc đúng hạn</li></ul></td>
+      <td>Tất cả</td><td class="c">100%</td><td class="small">—</td></tr>
+    <tr><td class="c">24</td><td>Đề không lộ đáp án</td><td>Đề gửi xuống máy không có đáp án; Server chấm điểm.</td>
+      <td><ul><li>Gói đề tạo theo danh sách trắng (id, câu hỏi, lựa chọn) – không bao giờ có correctAnswer</li><li>Xáo câu bằng Fisher–Yates tất định theo máy: máy bên cạnh khác thứ tự, vào lại vẫn giữ thứ tự cũ</li><li>Chấm thang 10 trên Server</li></ul></td>
+      <td>Hệ thống</td><td class="c">90%</td><td class="small">TC14 (soi gói bằng Wireshark)</td></tr>
+    <tr><td class="c">25</td><td>Kiosk &amp; chống gian lận</td><td>Thi toàn màn hình, chặn phím tắt, ghi vi phạm, còi báo.</td>
+      <td><ul><li>Low-Level Keyboard Hook chặn Alt+Tab, Alt+Esc, Alt+F4, Win, Ctrl+Esc</li><li>Anti-VM qua WMI (VMware, VirtualBox, Hyper-V, QEMU/KVM) → không hiện đề</li><li>Nhiều màn hình → che đề; mất focus / rớt mạng → ghi vi phạm, hàng đợi gửi lại khi có mạng</li><li>Mỗi vi phạm phát còi đỏ trên máy giảng viên</li></ul></td>
+      <td>Hệ thống</td><td class="c">90%</td><td class="small">TC08, TC09, TC10, TC15, TC16</td></tr>
+    <tr><td class="c">26</td><td>Bảng điểm &amp; xuất CSV</td><td>Bài nộp hiện ngay; xuất CSV.</td>
+      <td><ul><li>Bài nộp qua STOMP được gộp với dữ liệu REST (không bị dữ liệu cũ ghi đè)</li><li>Sắp xếp theo giờ / điểm / tên; CSV có BOM UTF-8 → Excel đúng tiếng Việt</li></ul></td>
+      <td>Tất cả</td><td class="c">100%</td><td class="small">—</td></tr>
+    <tr><td class="c">27</td><td>Khôi phục ca thi khi rớt mạng</td><td>Máy kết nối lại tự vào lại bài.</td>
+      <td><ul><li>Server gửi lại đề kèm thời gian còn lại; Agent giữ đáp án đã chọn</li><li>Máy ảo khởi động lại giữa ca vẫn bị chặn hiện đề</li></ul></td>
+      <td>Hệ thống</td><td class="c">90%</td><td class="small">TC04 lần 2 trên máy thật</td></tr>
+
+    <tr class="g"><td colspan="7">7. Tiện ích lớp học (v1.6)</td></tr>
+    <tr><td class="c">28</td><td>Sơ đồ phòng máy</td><td>Đặt máy theo chỗ ngồi thật, xem trạng thái trên sơ đồ.</td>
+      <td><ul><li>Lưới hàng × cột, kéo thả máy vào ô; Server chặn 2 máy 1 ô và ô ngoài lưới (400)</li><li>Lớp phủ Trạng thái / CPU / Cảnh báo; bấm ô → menu thao tác</li><li>Sơ đồ mới đẩy realtime tới mọi người đang xem</li></ul></td>
+      <td>Tất cả</td><td class="c">90%</td><td class="small">TC24 (kéo thả bằng chuột)</td></tr>
+    <tr><td class="c">29</td><td>Hẹn giờ tự động</td><td>Server tự chạy lệnh cho cả phòng đúng giờ.</td>
+      <td><ul><li>9 loại hành động: bật/tắt máy, khóa/mở, bắt đầu/kết thúc ca thi và buổi học, bật/tắt chặn ứng dụng</li><li>Lặp theo tuần hoặc 1 lần; lịch 1 lần chạy xong tự tắt</li><li>Server tắt lỡ giờ &gt; 5 phút → bỏ qua và ghi lý do; có "Chạy ngay"</li><li>Giảng viên tạo lịch Tắt máy → 403</li></ul></td>
+      <td>Tất cả (Tắt máy: Quản trị)</td><td class="c">100%</td><td class="small">—</td></tr>
+    <tr><td class="c">30</td><td>Điểm danh &amp; báo cáo buổi học</td><td>Tự điểm danh khi bắt đầu buổi; báo cáo + xuất file khi kết thúc.</td>
+      <td><ul><li>Điểm danh theo máy + tài khoản Windows; đổi tài khoản giữa buổi → 2 dòng</li><li>Đúng giờ / Đi trễ (sau 15 phút) / Vắng; thời gian trực tuyến trừ phần rớt mạng</li><li>Báo cáo gồm điểm danh, cảnh báo, vi phạm, ứng dụng bị chặn, lệnh giảng viên</li><li>Excel 6 sheet; PDF A4 có đánh số "Trang x/y"</li></ul></td>
+      <td>Tất cả</td><td class="c">90%</td><td class="small">TC26 (PDF qua Electron)</td></tr>
+    <tr><td class="c">31</td><td>Kiểm soát ứng dụng</td><td>Tự tắt ứng dụng không cho phép trong giờ học.</td>
+      <td><ul><li>2 chế độ: chặn theo danh sách / chỉ cho phép theo danh sách; có bộ mẫu (chat, game, trình duyệt, lập trình)</li><li>Chuẩn hóa tên ("Zalo" → zalo.exe); Agent kiểm mỗi 2 giây, luôn bảo vệ tiến trình hệ thống</li><li>Báo về Server (APP_BLOCKED) → lưu DB + nhật ký chặn realtime</li><li>Máy kết nối lại nhận lại chính sách ngay</li></ul></td>
+      <td>Tất cả</td><td class="c">90%</td><td class="small">TC25, TC27 (Agent thật tắt ứng dụng)</td></tr>
+
+    <tr class="g"><td colspan="7">8. Quản trị</td></tr>
+    <tr><td class="c">32</td><td>Quản lý tài khoản</td><td>Thêm, sửa, đặt lại mật khẩu, phân công phòng, xóa.</td>
+      <td><ul><li>Kiểm tra tên 3–50 ký tự không dấu, báo trùng tên</li><li>Tài khoản đã có nhật ký không xóa được (giữ lịch sử) → đặt lại mật khẩu để vô hiệu</li></ul></td>
+      <td>Quản trị</td><td class="c">100%</td><td class="small">—</td></tr>
+    <tr><td class="c">33</td><td>Quản lý phòng &amp; máy</td><td>Thêm/sửa/xóa phòng; chuyển máy sang phòng khác.</td>
+      <td><ul><li>Kiểm tra dải IP dạng 192.168.3.0/24; danh sách phòng cập nhật ngay</li><li>Chuyển phòng → áp lại trạng thái của phòng mới; chỉ xóa được máy ngoại tuyến</li></ul></td>
+      <td>Quản trị</td><td class="c">100%</td><td class="small">—</td></tr>
+    <tr><td class="c">34</td><td>Nhật ký hoạt động</td><td>Ghi mọi thao tác quan trọng của mọi tài khoản.</td>
+      <td><ul><li>Đăng nhập, lệnh, ca thi, buổi học, phân công, truy cập bị từ chối (tối đa 1 dòng/người/phút)</li><li>Chi tiết hiển thị tiếng Việt, bấm tên máy để mở chi tiết, tìm kiếm</li></ul></td>
+      <td>Quản trị</td><td class="c">100%</td><td class="small">—</td></tr>
+    <tr><td class="c">35</td><td>Giao diện Admin App</td><td>Phần mềm desktop Electron, giao diện tối/sáng.</td>
+      <td><ul><li>Báo mất kết nối, tự kết nối lại và đồng bộ lại dữ liệu</li><li>Hộp thoại có xác nhận, phím Esc, giữ focus; trạng thái tải / trống / lỗi rõ ràng</li><li>Đã test trực tiếp mọi trang dưới 2 vai trò (20/11)</li></ul></td>
+      <td>Tất cả</td><td class="c">100%</td><td class="small">—</td></tr>
+    <tr><td class="c">36</td><td>Môi trường sử dụng <b>(v1.7)</b></td><td>Hệ thống vận hành chung cho mọi nơi; chỉ cách gọi vai trò / hoạt động đổi theo nơi dùng (Cài đặt → Môi trường sử dụng).</td>
+      <td><ul><li>4 lựa chọn: <b>Chung</b> (mặc định: người quản lý / người dùng / phiên làm việc / bài kiểm tra), <b>Giáo dục</b> (giảng viên / sinh viên / buổi học / ca thi), <b>Doanh nghiệp</b> (quản lý / nhân viên / ca làm việc), <b>Tùy chỉnh</b> (tự đặt 5 tên)</li><li>Chỉ quản trị viên được đổi; lưu CSDL (<code>system_settings</code>), ghi nhật ký</li><li>Đổi xong áp dụng ngay: Admin App, thông báo của Server và mọi máy trạm (opcode mới <code>0x0070 SET_TERMS</code>, máy nhớ bộ từ cả khi mất mạng)</li><li>Chỉ đổi chữ hiển thị – mã nguồn, API, CSDL, vai trò tài khoản giữ nguyên</li><li>Kiểm thử thật 17/17 mục</li></ul></td>
+      <td>Quản trị</td><td class="c">100%</td><td class="small">—</td></tr>
+
+    <tr class="g"><td colspan="7">9. Triển khai</td></tr>
+    <tr><td class="c">37</td><td>Script chạy &amp; cài đặt</td><td>Chạy Server / Agent, cài Agent, mở tường lửa, tạo DB, đóng gói.</td>
+      <td><ul><li>run_server / run_agent chạy được với đường dẫn có dấu tiếng Việt</li><li>install_agent: cài vào Program Files, mở UDP 5005, tự chạy khi đăng nhập</li><li>build_release: gom Agent / Server / Admin App vào thư mục release</li></ul></td>
+      <td>Người triển khai</td><td class="c">70%</td><td class="small">Chưa đóng gói release trọn vẹn (Task 6.1)</td></tr>
+    <tr><td class="c">38</td><td>Chạy khác mạng (ZeroTier)</td><td>Kết nối 2 nhà khác mạng qua LAN ảo.</td>
+      <td><ul><li>Tài liệu docs/09 + ma trận tính năng dùng được khi khác mạng</li><li>check_connection.bat kiểm tra đường mạng tới Server (đã chạy trên máy dev)</li></ul></td>
+      <td>Người triển khai</td><td class="c">75%</td><td class="small">TC18–TC21 qua 2 mạng thật</td></tr>
+    <tr><td class="c">39</td><td>Mock Agent (test)</td><td>Giả lập 1–50 máy sinh viên bằng Python.</td>
+      <td><ul><li>CPU/RAM thay đổi, vẽ màn hình giả, trả tiến trình</li><li>Tự tìm Server (--discover), tự làm bài (--exam), chạy nhiều bộ không trùng MAC</li></ul></td>
+      <td>Tester</td><td class="c">100%</td><td class="small">—</td></tr>
+  </tbody>
+</table>
+</body>
+</html>

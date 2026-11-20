@@ -1,0 +1,304 @@
+﻿using System.ComponentModel;
+using LabAgent.Config;
+using LabAgent.UI.Controls;
+
+namespace LabAgent.UI;
+
+/// <summary>
+/// Hidden agent: tray icon only. The menu has a single "Thông tin" item — there is deliberately no
+/// Exit item for students.
+/// </summary>
+internal sealed class TrayContext : ApplicationContext
+{
+    private const int NotifyTextMax = 63;
+
+    private readonly AgentSettings _settings;
+    private readonly ContextMenuStrip _menu;
+    private readonly NotifyIcon _notifyIcon;
+    private readonly Icon _icon;
+    private readonly IntPtr _iconHandle;
+    private AboutForm? _about;
+    private string _connectionStatus = "Đang kết nối tới máy chủ...";
+    private bool _remoteControlActive;
+    private string _remoteText = RemoteIndicatorForm.IndicatorText;
+
+    public TrayContext(AgentSettings settings)
+    {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        (_icon, _iconHandle) = CreateTrayIcon();
+
+        _menu = new ContextMenuStrip { ShowImageMargin = false, Font = Theme.Body };
+        _menu.Items.Add("Thông tin", null, (_, _) => ShowAbout());
+
+        _notifyIcon = new NotifyIcon
+        {
+            Icon = _icon,
+            ContextMenuStrip = _menu,
+            Text = BuildNotifyText(),
+            Visible = true,
+        };
+        _notifyIcon.DoubleClick += (_, _) => ShowAbout();
+    }
+
+    /// <summary>Connection status shown in the tooltip and the About box. UI thread only.</summary>
+    public string ConnectionStatus
+    {
+        get => _connectionStatus;
+        set
+        {
+            _connectionStatus = string.IsNullOrWhiteSpace(value) ? "Không xác định" : value;
+            _notifyIcon.Text = BuildNotifyText();
+            if (_about is { IsDisposed: false })
+            {
+                _about.SetStatus(_connectionStatus);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Remote Desktop transparency (docs/04 §5.2): while true the tooltip says the teacher is watching instead of the
+    /// connection status. UI thread only.
+    /// </summary>
+    public bool RemoteControlActive
+    {
+        get => _remoteControlActive;
+        set
+        {
+            if (_remoteControlActive == value)
+            {
+                return;
+            }
+
+            _remoteControlActive = value;
+            _notifyIcon.Text = BuildNotifyText();
+        }
+    }
+
+    /// <summary>
+    /// Text used by the tooltip / balloon while <see cref="RemoteControlActive"/>: normal remote or Student Showcase
+    /// (v1.6, from <c>RemoteIndicatorState.Text</c>). UI thread only.
+    /// </summary>
+    public string RemoteControlText
+    {
+        get => _remoteText;
+        set
+        {
+            string text = string.IsNullOrWhiteSpace(value) ? RemoteIndicatorForm.IndicatorText : value;
+            if (text == _remoteText)
+            {
+                return;
+            }
+
+            _remoteText = text;
+            if (_remoteControlActive)
+            {
+                _notifyIcon.Text = BuildNotifyText();
+            }
+        }
+    }
+
+    /// <summary>One balloon per remote session (decided by <c>RemoteIndicatorState</c>). Never takes focus. UI thread only.</summary>
+    public void ShowRemoteBalloon()
+    {
+        _notifyIcon.ShowBalloonTip(5000, "Hybrid LabMaster", _remoteText + ".", ToolTipIcon.Info);
+    }
+
+    /// <summary>
+    /// Focus mode (docs/04 §13): an application was closed. Already rate-limited by <c>AppPolicyEnforcer</c>.
+    /// Never takes focus. UI thread only.
+    /// </summary>
+    public void ShowAppBlockedBalloon(string text)
+    {
+        _notifyIcon.ShowBalloonTip(6000, "Hybrid LabMaster – Kiểm soát ứng dụng", text, ToolTipIcon.Warning);
+    }
+
+    /// <summary>
+    /// v1.7 (docs/07 §1c): the 15 s fail-safe just unlocked the machine – tell the student why the screen opened and
+    /// that the teacher may lock it again once the server is back. Never throws (runs on the fail-safe path).
+    /// </summary>
+    public void ShowFailSafeBalloon(IReadOnlyList<string> states)
+    {
+        try
+        {
+            _notifyIcon.ShowBalloonTip(8000, "Hybrid LabMaster – Mất kết nối máy chủ", Core.FailSafeJournal.BalloonText(states), ToolTipIcon.Warning);
+        }
+        catch (Exception ex)
+        {
+            Logging.Log.Warn("Fail-safe balloon failed", ex);
+        }
+    }
+
+    private string BuildNotifyText()
+    {
+        string text = $"Hybrid LabMaster – {(_remoteControlActive ? _remoteText : _connectionStatus)}";
+        return text.Length <= NotifyTextMax ? text : text[..NotifyTextMax];
+    }
+
+    private void ShowAbout()
+    {
+        if (_about is { IsDisposed: false })
+        {
+            _about.Activate();
+            return;
+        }
+
+        _about = new AboutForm(_settings, _connectionStatus);
+        _about.FormClosed += (_, _) => _about = null;
+        _about.Show();
+        _about.Activate();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _notifyIcon.Visible = false;
+            _notifyIcon.Dispose();
+            _menu.Dispose();
+            _about?.Dispose();
+            _icon.Dispose();
+            NativeMethods.DestroyIcon(_iconHandle);
+        }
+
+        base.Dispose(disposing);
+    }
+
+    /// <summary>Monitor glyph drawn at runtime (no icon file). The HICON must be freed with DestroyIcon.</summary>
+    private static (Icon Icon, IntPtr Handle) CreateTrayIcon()
+    {
+        using var bitmap = new Bitmap(32, 32);
+        using (Graphics g = Graphics.FromImage(bitmap))
+        {
+            g.Clear(Color.Transparent);
+            using var blue = new SolidBrush(Theme.Primary);
+            using var white = new SolidBrush(Color.White);
+            g.FillRectangle(blue, 1, 3, 30, 21);   // monitor
+            g.FillRectangle(white, 4, 6, 24, 15);  // screen
+            g.FillRectangle(blue, 7, 9, 10, 3);    // "content" lines
+            g.FillRectangle(blue, 7, 14, 16, 3);
+            g.FillRectangle(blue, 13, 24, 6, 4);   // neck
+            g.FillRectangle(blue, 8, 28, 16, 3);   // base
+        }
+
+        IntPtr handle = bitmap.GetHicon();
+        return (Icon.FromHandle(handle), handle);
+    }
+}
+
+/// <summary>Small information window opened from the tray ("Thông tin").</summary>
+[DesignerCategory("Code")]
+internal sealed class AboutForm : Form
+{
+    private readonly Label _statusValue;
+
+    public AboutForm(AgentSettings settings, string connectionStatus)
+    {
+        SuspendLayout();
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        Text = "Thông tin – Hybrid LabMaster Agent";
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        ShowIcon = false;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.CenterScreen;
+        BackColor = Theme.Surface;
+        ForeColor = Theme.Text;
+        Font = Theme.Body;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+
+        var root = new TableLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            Location = Point.Empty,
+            Margin = Padding.Empty,
+            MinimumSize = new Size(420, 0),
+        };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+
+        var body = new TableLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            Padding = new Padding(24, 20, 24, 20),
+            Margin = Padding.Empty,
+            Dock = DockStyle.Fill,
+        };
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        Theme.AddRow(body, Theme.MakeLabel("Hybrid LabMaster Agent", Theme.Heading2, Theme.Text));
+        Label subtitle = Theme.MakeLabel("Phần mềm quản lý phòng máy – máy trạm", Theme.Body, Theme.TextSecondary);
+        subtitle.Margin = new Padding(0, 2, 0, 16);
+        Theme.AddRow(body, subtitle);
+
+        var grid = new TableLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2,
+            Margin = Padding.Empty,
+            Anchor = AnchorStyles.Left | AnchorStyles.Right,
+        };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+
+        _statusValue = Theme.MakeLabel(connectionStatus, Theme.BodySemibold, Theme.Text);
+        AddInfoRow(grid, "Phiên bản", Theme.MakeLabel(GetVersion(), Theme.Body, Theme.Text));
+        AddInfoRow(grid, "Tên máy", Theme.MakeLabel(MachineInfo.MachineName, Theme.Body, Theme.Text));
+        AddInfoRow(grid, "Địa chỉ IP", Theme.MakeLabel(MachineInfo.GetLocalIPv4() ?? "không xác định", Theme.Mono, Theme.Text));
+        AddInfoRow(grid, "Máy chủ", Theme.MakeLabel(AgentSettings.IsAutoHost(settings.ServerHost) ? "Tự động dò tìm trong mạng LAN" : $"{settings.ServerHost}:{settings.ServerPort}", Theme.Mono, Theme.Text));
+        AddInfoRow(grid, "Mã phòng", Theme.MakeLabel(settings.RoomId.ToString(System.Globalization.CultureInfo.InvariantCulture), Theme.Body, Theme.Text));
+        AddInfoRow(grid, "Kết nối", _statusValue);
+        Theme.AddRow(body, grid);
+
+        var footer = new BorderedTable(BorderSides.Top, Theme.Border)
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            BackColor = Theme.SurfaceAlt,
+            Padding = new Padding(24, 12, 24, 12),
+            Margin = Padding.Empty,
+            Dock = DockStyle.Fill,
+        };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        Button close = Theme.MakeButton("Đóng", ButtonKind.Secondary);
+        close.Anchor = AnchorStyles.Right;
+        close.Click += (_, _) => Close();
+        Theme.AddRow(footer, close);
+
+        Theme.AddRow(root, body);
+        Theme.AddRow(root, footer);
+        Controls.Add(root);
+        AcceptButton = close;
+        CancelButton = close;
+
+        ResumeLayout(false);
+        PerformLayout();
+    }
+
+    public void SetStatus(string status) => _statusValue.Text = status;
+
+    private static void AddInfoRow(TableLayoutPanel grid, string caption, Label value)
+    {
+        int row = grid.RowCount;
+        grid.RowCount = row + 1;
+        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        Label c = Theme.MakeLabel(caption, Theme.Body, Theme.TextSecondary);
+        c.Margin = new Padding(0, 4, 24, 4);
+        value.Margin = new Padding(0, 4, 0, 4);
+        grid.Controls.Add(c, 0, row);
+        grid.Controls.Add(value, 1, row);
+    }
+
+    private static string GetVersion()
+    {
+        string version = Application.ProductVersion;
+        int plus = version.IndexOf('+');
+        return plus >= 0 ? version[..plus] : version;
+    }
+}

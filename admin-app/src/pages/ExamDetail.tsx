@@ -1,0 +1,581 @@
+import { ArrowDown, ArrowLeft, ArrowUp, CheckCircle2, ClipboardList, Clock, Download, FileQuestion, Play, ShieldAlert, Square, Trophy, UserX } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { api } from '../api/endpoints';
+import { apiError, errorMessage } from '../api/http';
+import { realtime } from '../api/realtime';
+import type { AlertEvent, ExamDetail as Exam, ExamResults, ExamStatusEvent, Submission, SubmissionEvent } from '../api/types';
+
+/** Gộp bài nộp realtime vào bảng điểm (theo computerId, idempotent). */
+function mergeSubs(r: ExamResults, subs: Iterable<Submission>): ExamResults {
+  const byId = new Map(r.submissions.map((s) => [s.computerId, s]));
+  for (const s of subs) byId.set(s.computerId, s);
+  return { ...r, submissions: [...byId.values()], notSubmitted: r.notSubmitted.filter((x) => !byId.has(x.computerId)) };
+}
+import { ExamStatusPill } from '../components/StatusPill';
+import { Badge, Button, Callout, ConfirmDialog, Empty, ErrorState, Loading, Page, PageHeader, Spinner, StatCard, Tabs, cx, toast } from '../components/ui';
+import { useExamWatch } from '../hooks/useRoomFeed';
+import { downloadCsv, slug, toCsv } from '../lib/csv';
+import { fmtCountdown, fmtDateTime, fmtTime, VIOLATION_LABEL } from '../lib/format';
+import { useAlerts } from '../store/alertStore';
+import { useComputers } from '../store/computerStore';
+import { useTerms } from '../store/termsStore';
+
+type Tab = 'scores' | 'violations' | 'missing' | 'questions';
+
+export default function ExamDetail() {
+  const tm = useTerms();
+  const raw = useParams().id ?? '';
+  // Mã trong đường dẫn không phải số (gõ tay / link hỏng) → "Không tìm thấy", không gọi API / đăng ký kênh với NaN
+  const id = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  const validId = Number.isFinite(id);
+  const [exam, setExam] = useState<Exam | null>(null);
+  const [results, setResults] = useState<ExamResults | null>(null);
+  const [error, setError] = useState<{ status: number; message: string } | null>(null);
+  const [tab, setTab] = useState<Tab>('scores');
+  const [confirm, setConfirm] = useState<'start' | 'end' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [dispatchInfo, setDispatchInfo] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const [endingAt, setEndingAt] = useState<number | null>(null);
+  const [sort, setSort] = useState<'time' | 'score' | 'name'>('time');
+  const computers = useComputers((s) => s.computers);
+  // Bài nộp nhận qua STOMP được giữ lại để không bị snapshot REST cũ hơn (đang chạy song song) ghi đè.
+  const liveSubs = useRef(new Map<number, Submission>());
+  const tabsRef = useRef<HTMLDivElement>(null);
+
+  // Chỉ kết quả của lần sync mới nhất được ghi (đổi id giữa chừng → bỏ dữ liệu của ca thi cũ).
+  const syncSeq = useRef(0);
+  const sync = useCallback(async () => {
+    const my = ++syncSeq.current;
+    if (!validId) {
+      setError({ status: 404, message: '' });
+      return;
+    }
+    try {
+      const [e, r] = await Promise.all([api.exam(id), api.examResults(id)]);
+      if (my !== syncSeq.current) return;
+      setExam(e);
+      setResults(mergeSubs(r, liveSubs.current.values()));
+      setError(null);
+    } catch (e) {
+      if (my === syncSeq.current) {
+        const a = apiError(e);
+        setError({ status: a.status, message: a.message || errorMessage(e) });
+      }
+    }
+  }, [id, validId]);
+
+  // Mỗi lần STOMP kết nối lại → GET exam + GET results (không phụ thuộc sự kiện đã lỡ).
+  useEffect(() => {
+    syncSeq.current++;
+    setExam(null);
+    setError(null);
+    setResults(null);
+    setTab('scores');
+    liveSubs.current = new Map();
+    setDispatchInfo(null);
+    setEndingAt(null);
+    const off = realtime.onConnected(sync);
+    if (!realtime.isConnected) void sync();
+    return off;
+  }, [sync]);
+
+  useEffect(() => {
+    if (!validId) return;
+    const u1 = realtime.subscribe(`/topic/exams/${id}/submissions`, ({ examId: _e, ...s }: SubmissionEvent) => {
+      liveSubs.current.set(s.computerId, s);
+      setResults((r) => (r ? mergeSubs(r, [s]) : r));
+    });
+    const u2 = realtime.subscribe(`/topic/exams/${id}/alerts`, (a: AlertEvent) => {
+      useAlerts.getState().push(a);
+      setResults((r) => (r ? { ...r, violations: [...r.violations, a] } : r));
+    });
+    const u3 = realtime.subscribe(`/topic/exams/${id}/status`, (s: ExamStatusEvent) => {
+      setExam((e) => (e ? { ...e, status: s.status } : e));
+      if (s.status === 'ENDING') setEndingAt(Date.now());
+      if (s.status === 'FINISHED' || s.status === 'ACTIVE') void sync();
+    });
+    return () => {
+      u1();
+      u2();
+      u3();
+    };
+  }, [id, sync]);
+
+  useEffect(() => {
+    if (exam?.status !== 'ACTIVE' && exam?.status !== 'ENDING') return;
+    const t = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(t);
+  }, [exam?.status]);
+
+  const remaining = useMemo(() => {
+    if (!exam?.startedAt) return null;
+    return (new Date(exam.startedAt).getTime() + exam.durationMinutes * 60_000 - now) / 1000;
+  }, [exam, now]);
+
+  const doStart = async () => {
+    setBusy(true);
+    try {
+      const r = await api.startExam(id);
+      setDispatchInfo(
+        `Đã gửi đề tới ${r.dispatched} máy.` +
+          (r.skippedOffline.length ? ` ${r.skippedOffline.length} máy ngoại tuyến sẽ nhận đề khi kết nối lại.` : ''),
+      );
+      useExamWatch.getState().refresh();
+      await sync();
+    } catch (e) {
+      const a = apiError(e);
+      toast('error', `Không bắt đầu được ${tm.exam}`, a.error === 'EXAM_ALREADY_ACTIVE' ? `Phòng này đang có một ${tm.exam} khác diễn ra.` : a.message);
+    } finally {
+      setBusy(false);
+      setConfirm(null);
+    }
+  };
+
+  const doEnd = async () => {
+    setBusy(true);
+    try {
+      await api.endExam(id);
+      setExam((e) => (e ? { ...e, status: 'ENDING' } : e));
+      setEndingAt(Date.now());
+    } catch (e) {
+      toast('error', `Không kết thúc được ${tm.exam}`, errorMessage(e));
+    } finally {
+      setBusy(false);
+      setConfirm(null);
+    }
+  };
+
+  const exportCsv = () => {
+    if (!exam || !results) return;
+    const rows = [...results.submissions]
+      .sort((a, b) => a.computerName.localeCompare(b.computerName, 'vi', { numeric: true }))
+      .map((s, i) => [
+        i + 1,
+        s.computerName,
+        s.studentCode,
+        s.studentName,
+        s.correctCount,
+        s.totalQuestions,
+        s.score.toFixed(2),
+        s.autoSubmitted ? 'Tự nộp' : `${tm.User} nộp`,
+        `${fmtDateTime(s.submittedAt)}:${s.submittedAt.slice(17, 19)}`,
+      ]);
+    for (const m of results.notSubmitted) rows.push(['', m.computerName, '', '', '', '', '', 'Chưa nộp', '']);
+    const csv = toCsv(['STT', 'Máy', tm.UserCode, 'Họ tên', 'Số câu đúng', 'Tổng số câu', 'Điểm', 'Hình thức', 'Thời gian nộp'], rows);
+    downloadCsv(`BangDiem_${slug(exam.title)}_${exam.id}.csv`, csv);
+  };
+
+  if (error && !exam) {
+    return (
+      <Page>
+        <PageHeader crumbs={<Back />} title={`Chi tiết ${tm.exam}`} />
+        <div className="card">
+          {error.status === 404 ? (
+            <Empty icon={<ClipboardList />} title={`Không tìm thấy ${tm.exam}`}>
+              {tm.Exam} #{raw} không tồn tại hoặc đã bị xóa cùng phòng máy.
+            </Empty>
+          ) : (
+            <ErrorState title={`Không tải được ${tm.exam}`} message={error.message} onRetry={() => void sync()} />
+          )}
+        </div>
+      </Page>
+    );
+  }
+  if (!exam || !results) {
+    return (
+      <Page>
+        <PageHeader crumbs={<Back />} title={`Chi tiết ${tm.exam}`} />
+        <Loading text={`Đang tải ${tm.exam}...`} />
+      </Page>
+    );
+  }
+
+  const subs = results.submissions;
+  const participants = subs.length + results.notSubmitted.length;
+  const avg = subs.length ? subs.reduce((a, s) => a + s.score, 0) / subs.length : null;
+  const live = exam.status === 'ACTIVE' || exam.status === 'ENDING';
+  const violatorCount = new Set(results.violations.map((v) => v.computerId)).size;
+  const endingLeft = endingAt ? Math.max(0, 10 - Math.floor((now - endingAt) / 1000)) : 10;
+
+  const openTab = (t: Tab) => {
+    setTab(t);
+    requestAnimationFrame(() => tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+
+  const sortedSubs = [...subs].sort((a, b) =>
+    sort === 'score' ? b.score - a.score : sort === 'name' ? a.computerName.localeCompare(b.computerName, 'vi', { numeric: true }) : b.submittedAt.localeCompare(a.submittedAt),
+  );
+
+  return (
+    <Page>
+      <PageHeader
+        crumbs={<Back />}
+        eyebrow={`${tm.Exam} #${exam.id}`}
+        title={
+          <span className="flex flex-wrap items-center gap-3">
+            {exam.title}
+            <ExamStatusPill status={exam.status} size="md" />
+          </span>
+        }
+        subtitle={
+          <>
+            {exam.examData.questions.length} câu · {exam.durationMinutes} phút
+            {exam.startedAt && <> · Bắt đầu {fmtDateTime(exam.startedAt)}</>}
+            {exam.endedAt && <> · Kết thúc {fmtTime(exam.endedAt)}</>}
+          </>
+        }
+        actions={
+          <>
+            {(exam.status === 'FINISHED' || subs.length > 0) && (
+              <Button icon={<Download className="h-4 w-4" />} onClick={exportCsv}>
+                Xuất CSV
+              </Button>
+            )}
+            {exam.status === 'DRAFT' && (
+              <Button variant="primary" icon={<Play className="h-4 w-4 fill-current" />} onClick={() => setConfirm('start')}>
+                Bắt đầu {tm.exam}
+              </Button>
+            )}
+            {exam.status === 'ACTIVE' && (
+              <Button variant="danger" icon={<Square className="h-3.5 w-3.5 fill-current" />} onClick={() => setConfirm('end')}>
+                Kết thúc {tm.exam}
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      {dispatchInfo && exam.status === 'ACTIVE' && (
+        <Callout tone="ok" icon={<CheckCircle2 />} className="mb-4">
+          {dispatchInfo}
+        </Callout>
+      )}
+      {exam.status === 'ENDING' && (
+        <Callout tone="warn" icon={<Spinner className="h-4 w-4 text-warn" />} className="mb-4">
+          Đang thu bài (<span className="num">{endingLeft}s</span>)... Các máy chưa nộp sẽ tự nộp bài làm hiện tại.
+        </Callout>
+      )}
+
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <StatCard
+          label={live ? 'Thời gian còn lại' : 'Thời lượng'}
+          icon={<Clock className="h-[18px] w-[18px]" />}
+          tone={exam.status === 'ENDING' ? 'warn' : live && remaining != null ? (remaining < 60 ? 'crit' : remaining < 300 ? 'warn' : 'ok') : 'muted'}
+          // Đang thu bài: không còn đếm ngược giờ làm bài (đã kết thúc sớm) → hiện đếm ngược thu bài
+          value={exam.status === 'ENDING' ? 'Đang thu bài' : live && remaining != null ? fmtCountdown(remaining) : `${exam.durationMinutes} phút`}
+          hint={
+            exam.status === 'ENDING'
+              ? `Các máy chưa nộp tự nộp trong ${endingLeft} giây`
+              : live
+              ? 'Hết giờ tự thu bài (thêm 30 giây)'
+              : exam.status === 'DRAFT'
+                ? `Đếm ngược khi ${tm.exam} bắt đầu`
+                : exam.endedAt
+                  ? `Kết thúc lúc ${fmtTime(exam.endedAt)}`
+                  : undefined
+          }
+        />
+        <StatCard
+          label="Đã nộp"
+          icon={<CheckCircle2 className="h-[18px] w-[18px]" />}
+          tone={subs.length ? 'ok' : 'muted'}
+          value={exam.status === 'DRAFT' ? '—' : `${subs.length}/${participants}`}
+          hint={
+            exam.status === 'DRAFT'
+              ? `${tm.Exam} chưa bắt đầu`
+              : results.notSubmitted.length
+                ? `${results.notSubmitted.length} máy chưa nộp`
+                : participants
+                  ? 'Tất cả máy đã nộp'
+                  : 'Chưa có máy nào nhận đề'
+          }
+          onClick={exam.status === 'DRAFT' ? undefined : () => openTab(results.notSubmitted.length ? 'missing' : 'scores')}
+          actionLabel={results.notSubmitted.length ? 'Xem các máy chưa nộp' : 'Xem bảng điểm'}
+        />
+        <StatCard
+          label="Điểm trung bình"
+          icon={<Trophy className="h-[18px] w-[18px]" />}
+          tone={avg == null ? 'muted' : 'accent'}
+          value={avg == null ? '—' : avg.toFixed(2)}
+          hint={subs.length ? `Cao nhất ${Math.max(...subs.map((s) => s.score)).toFixed(2)} · thấp nhất ${Math.min(...subs.map((s) => s.score)).toFixed(2)}` : 'Chưa có bài nộp'}
+          onClick={
+            subs.length
+              ? () => {
+                  setSort('score');
+                  openTab('scores');
+                }
+              : undefined
+          }
+          actionLabel="Xem bảng điểm, sắp xếp theo điểm"
+        />
+        <StatCard
+          label="Vi phạm"
+          icon={<ShieldAlert className="h-[18px] w-[18px]" />}
+          tone={results.violations.length ? 'crit' : 'muted'}
+          value={exam.status === 'DRAFT' ? '—' : results.violations.length}
+          hint={violatorCount ? `Trên ${violatorCount} máy` : exam.status === 'DRAFT' ? `${tm.Exam} chưa bắt đầu` : 'Không có vi phạm'}
+          onClick={results.violations.length ? () => openTab('violations') : undefined}
+          actionLabel="Xem danh sách vi phạm"
+        />
+      </div>
+
+      <div ref={tabsRef} className="card mt-6 scroll-mt-4 overflow-hidden">
+        <Tabs
+          className="px-3"
+          value={tab}
+          onChange={setTab}
+          items={[
+            { key: 'scores', label: 'Bảng điểm', icon: <Trophy />, count: subs.length },
+            { key: 'violations', label: 'Vi phạm', icon: <ShieldAlert />, count: results.violations.length, tone: 'crit' },
+            { key: 'missing', label: 'Chưa nộp', icon: <UserX />, count: results.notSubmitted.length },
+            { key: 'questions', label: 'Đề thi', icon: <FileQuestion />, count: exam.examData.questions.length },
+          ]}
+        />
+        <div className="overflow-x-auto">
+          {tab === 'scores' &&
+            (subs.length ? (
+              <table className="table-base min-w-[860px]">
+                <thead>
+                  <tr>
+                    <th className="w-12 text-right">#</th>
+                    <SortTh active={sort === 'name'} dir="asc" onClick={() => setSort('name')} className="w-32">
+                      Máy
+                    </SortTh>
+                    <th className="w-32">{tm.UserCode}</th>
+                    <th>Họ tên</th>
+                    <th className="w-28 text-right">Số câu đúng</th>
+                    <SortTh active={sort === 'score'} dir="desc" onClick={() => setSort('score')} className="w-24 text-right">
+                      Điểm
+                    </SortTh>
+                    <th className="w-32">Hình thức nộp</th>
+                    <SortTh active={sort === 'time'} dir="desc" onClick={() => setSort('time')} className="w-28">
+                      Giờ nộp
+                    </SortTh>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedSubs.map((s, i) => (
+                    <tr key={s.computerId}>
+                      <td className="num text-right text-xs text-muted">{i + 1}</td>
+                      <td>
+                        <ComputerLink id={s.computerId} name={s.computerName} />
+                      </td>
+                      <td className="font-mono text-xs">{s.studentCode === 'UNKNOWN' || !s.studentCode ? <span className="font-sans text-muted">Không rõ</span> : s.studentCode}</td>
+                      <td className="font-medium">{s.studentName}</td>
+                      <td className="num text-right text-muted">
+                        {s.correctCount}/{s.totalQuestions}
+                      </td>
+                      <td className="text-right">
+                        <span
+                          className={cx(
+                            'num inline-flex min-w-[52px] justify-center rounded-lg px-2 py-0.5 text-sm font-semibold',
+                            s.score < 5 ? 'bg-crit/[0.12] text-crit' : s.score >= 8 ? 'bg-ok/[0.12] text-ok' : 'bg-surface3 text-ink',
+                          )}
+                        >
+                          {s.score.toFixed(2)}
+                        </span>
+                      </td>
+                      <td>
+                        {s.autoSubmitted ? (
+                          <Badge size="sm" tone="warn">
+                            Tự nộp
+                          </Badge>
+                        ) : (
+                          <Badge size="sm" tone="muted">
+                            {tm.User} nộp
+                          </Badge>
+                        )}
+                      </td>
+                      <td className="num text-xs text-muted">{fmtTime(s.submittedAt)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <Empty icon={<Trophy />} title={exam.status === 'DRAFT' ? `${tm.Exam} chưa bắt đầu` : 'Chưa có bài nộp'}>
+                {exam.status === 'DRAFT' ? `Bấm “Bắt đầu ${tm.exam}” để gửi đề tới các máy đang trực tuyến trong phòng.` : `Bài nộp sẽ hiện ở đây ngay khi ${tm.user} bấm Nộp bài.`}
+              </Empty>
+            ))}
+
+          {tab === 'violations' &&
+            (results.violations.length ? (
+              <table className="table-base min-w-[860px]">
+                <thead>
+                  <tr>
+                    <th className="w-28">Thời điểm</th>
+                    <th className="w-32">Máy</th>
+                    <th className="w-52">Loại vi phạm</th>
+                    <th>Chi tiết</th>
+                    <th className="w-60">{tm.User}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...results.violations]
+                    .sort((a, b) => b.detectedAt.localeCompare(a.detectedAt))
+                    .map((v, i) => {
+                      const sv = subs.find((s) => s.computerId === v.computerId);
+                      return (
+                        <tr key={i}>
+                          <td className="num text-xs text-muted">{fmtTime(v.detectedAt)}</td>
+                          <td>
+                            <ComputerLink id={v.computerId} name={v.computerName} />
+                          </td>
+                          <td>
+                            <Badge tone="crit" icon={<ShieldAlert className="h-3.5 w-3.5" />}>
+                              {VIOLATION_LABEL[v.violationType] ?? v.violationType}
+                            </Badge>
+                          </td>
+                          <td className="font-mono text-xs text-muted">{v.details || '—'}</td>
+                          <td className="text-ink/85">{sv ? `${sv.studentName} (${sv.studentCode === 'UNKNOWN' ? 'không rõ mã' : sv.studentCode})` : <span className="text-muted">Chưa nộp bài</span>}</td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            ) : (
+              <Empty icon={<ShieldAlert />} title="Không có vi phạm">
+                Máy ảo, cắm thêm màn hình, rời cửa sổ thi và mất kết nối giữa giờ sẽ được ghi lại tại đây.
+              </Empty>
+            ))}
+
+          {tab === 'missing' &&
+            (results.notSubmitted.length ? (
+              <table className="table-base">
+                <thead>
+                  <tr>
+                    <th className="w-40">Máy</th>
+                    <th>Trạng thái hiện tại</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {results.notSubmitted.map((m) => {
+                    const c = computers[m.computerId];
+                    return (
+                      <tr key={m.computerId}>
+                        <td>
+                          <ComputerLink id={m.computerId} name={m.computerName} />
+                        </td>
+                        <td className="text-ink/85">
+                          {!c ? (
+                            <span className="text-muted">Không rõ</span>
+                          ) : c.status === 'OFFLINE' ? (
+                            <span className="flex items-center gap-2">
+                              <Badge size="sm" tone="muted" dot>
+                                Ngoại tuyến
+                              </Badge>
+                              <span className="text-xs text-muted">Bài làm sẽ được gửi khi máy kết nối lại</span>
+                            </span>
+                          ) : c.status === 'IN_EXAM' ? (
+                            <Badge size="sm" tone="info" dot>
+                              Đang làm bài
+                            </Badge>
+                          ) : c.status === 'LOCKED' ? (
+                            <Badge size="sm" tone="warn" dot>
+                              Đang bị khóa
+                            </Badge>
+                          ) : (
+                            <Badge size="sm" tone="ok" dot>
+                              Trực tuyến
+                            </Badge>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            ) : (
+              <Empty icon={<CheckCircle2 />} title={exam.status === 'DRAFT' ? `${tm.Exam} chưa bắt đầu` : participants ? 'Tất cả máy đã nộp bài' : 'Chưa có máy nào nhận đề'}>
+                {exam.status === 'DRAFT' ? `Danh sách máy chưa nộp bài sẽ hiện ở đây sau khi ${tm.exam} bắt đầu.` : undefined}
+              </Empty>
+            ))}
+
+          {tab === 'questions' && (
+            <>
+              <div className="flex items-center gap-2 border-b border-line bg-surface2/40 px-5 py-2.5 text-xs text-muted">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-ok" /> Đáp án đúng được tô xanh – chỉ hiện trên ứng dụng quản lý, không gửi xuống máy {tm.user}.
+              </div>
+              <ol className="divide-y divide-line">
+              {exam.examData.questions.map((q, i) => (
+                <li key={q.id} className="px-5 py-4">
+                  <div className="flex gap-3 text-sm">
+                    <span className="num grid h-6 min-w-[24px] shrink-0 place-items-center rounded-md bg-accent/10 px-1 text-2xs font-semibold text-accent">{i + 1}</span>
+                    <span className="font-medium">{q.question}</span>
+                  </div>
+                  <div className="mt-2 grid grid-cols-2 gap-2 pl-9 text-sm lg:grid-cols-4">
+                    {q.options.map((o) => (
+                      <span
+                        key={o}
+                        className={cx(
+                          'rounded-lg border px-2.5 py-1.5',
+                          o.startsWith(q.correctAnswer + '.') ? 'border-ok/40 bg-ok/[0.08] font-semibold text-ok' : 'border-line bg-surface2/60 text-ink/85',
+                        )}
+                      >
+                        {o}
+                      </span>
+                    ))}
+                  </div>
+                </li>
+              ))}
+              </ol>
+            </>
+          )}
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={confirm === 'start'}
+        title={`Bắt đầu ${tm.exam}?`}
+        confirmText="Bắt đầu"
+        loading={busy}
+        onCancel={() => setConfirm(null)}
+        onConfirm={doStart}
+      >
+        Đề thi ({exam.examData.questions.length} câu, {exam.durationMinutes} phút) sẽ được gửi tới mọi máy đang trực tuyến trong phòng. Các máy chuyển sang
+        chế độ thi toàn màn hình và bị chặn Alt+Tab, phím Windows. Máy đang bị khóa cũng sẽ vào {tm.exam}.
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={confirm === 'end'}
+        title={`Kết thúc ${tm.exam} ngay?`}
+        confirmText="Kết thúc và thu bài"
+        danger
+        loading={busy}
+        onCancel={() => setConfirm(null)}
+        onConfirm={doEnd}
+      >
+        {remaining != null && remaining > 0 ? <>Còn {fmtCountdown(remaining)} làm bài. </> : null}Các máy chưa nộp sẽ tự nộp bài làm hiện tại trong vòng 10 giây và vẫn được chấm điểm. Không thể hoàn tác.
+      </ConfirmDialog>
+    </Page>
+  );
+}
+
+function Back() {
+  const tm = useTerms();
+  return (
+    <Link to="/exams" className="inline-flex items-center gap-1.5 text-xs font-medium text-muted transition hover:text-accent">
+      <ArrowLeft className="h-3.5 w-3.5" /> Danh sách {tm.exam}
+    </Link>
+  );
+}
+
+function SortTh({ children, active, dir, onClick, className }: { children: React.ReactNode; active: boolean; dir: 'asc' | 'desc'; onClick: () => void; className?: string }) {
+  const Icon = dir === 'asc' ? ArrowUp : ArrowDown;
+  return (
+    <th className={className} aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+      <button onClick={onClick} title="Sắp xếp theo cột này" className={cx('inline-flex items-center gap-1 text-xs font-medium transition hover:text-ink', active && 'text-accent')}>
+        {children}
+        <Icon className={cx('h-3 w-3', !active && 'opacity-0')} />
+      </button>
+    </th>
+  );
+}
+
+function ComputerLink({ id, name }: { id: number; name: string }) {
+  return (
+    <Link to={`/computers/${id}`} className="text-sm font-medium text-ink transition hover:text-accent hover:underline" title="Mở chi tiết máy">
+      {name}
+    </Link>
+  );
+}

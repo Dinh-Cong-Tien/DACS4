@@ -1,8 +1,0 @@
-{ "$schema": "https://json-schema.org/draft/2020-12/schema", "title": "MOUSE_EVENT payload", "type": "object",
-  "required": ["action"],
-  "properties": {
-    "action": { "enum": ["move", "down", "up", "click", "dblclick", "wheel"] },
-    "x": { "type": "number", "minimum": 0, "maximum": 1 },
-    "y": { "type": "number", "minimum": 0, "maximum": 1 },
-    "button": { "type": "integer", "minimum": 0, "maximum": 2 },
-    "delta": { "type": "integer" } } }
