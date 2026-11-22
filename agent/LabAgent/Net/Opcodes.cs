@@ -36,6 +36,9 @@ public static class Opcodes
     public const ushort AppPolicy = 0x0060;
     public const ushort AppBlocked = 0x0061;
     public const ushort SetTerms = 0x0070;   // v1.7 S→A: "Môi trường sử dụng" (display words)
+    public const ushort StudentJoin = 0x0080;   // v1.8 A→S: join the open session (PIN / ACTIVATE / CODE)
+    public const ushort StudentStatus = 0x0081; // v1.8 S→A: this machine's user in the open session
+    public const ushort StudentLeave = 0x0082;  // v1.8 A→S: 0 byte, leave the session
 
     public static string Name(ushort opcode) => opcode switch
     {
@@ -72,6 +75,9 @@ public static class Opcodes
         AppPolicy => "APP_POLICY",
         AppBlocked => "APP_BLOCKED",
         SetTerms => "SET_TERMS",
+        StudentJoin => "STUDENT_JOIN",
+        StudentStatus => "STUDENT_STATUS",
+        StudentLeave => "STUDENT_LEAVE",
         _ => $"0x{opcode:X4}",
     };
 }

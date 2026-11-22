@@ -55,13 +55,22 @@ public class ClassSessionService {
     private final ExamRepository exams;
     private final AppBlockEventRepository appBlocks;
     private final AuditLogRepository auditLogs;
+    private final AttendanceOverrideRepository overrides;
     private Clock clock = Clock.systemDefaultZone();
+    private ParticipantService participants;
+
+    /** v1.8 (setter): danh sách lớp, mã phòng, phòng chờ. null (unit test cũ) → các trường v1.8 rỗng. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV18(ParticipantService participants) {
+        this.participants = participants;
+    }
 
     public ClassSessionService(ClassSessionRepository sessions, AttendanceRecordRepository records, ComputerRepository computers,
                                ComputerRoomRepository rooms, UserRepository users, SessionRegistry registry,
                                RoomLocks roomLocks, ComputerStatusPublisher publisher, AuditService audit,
                                ResourceAlertRepository alerts, ExamViolationRepository violations, ExamRepository exams,
-                               AppBlockEventRepository appBlocks, AuditLogRepository auditLogs) {
+                               AppBlockEventRepository appBlocks, AuditLogRepository auditLogs,
+                               AttendanceOverrideRepository overrides) {
         this.sessions = sessions;
         this.records = records;
         this.computers = computers;
@@ -76,6 +85,7 @@ public class ClassSessionService {
         this.exams = exams;
         this.appBlocks = appBlocks;
         this.auditLogs = auditLogs;
+        this.overrides = overrides;
     }
 
     void setClock(Clock clock) {
@@ -90,6 +100,14 @@ public class ClassSessionService {
 
     /** @return buổi mới (409 INVALID_STATE nếu phòng đang có buổi). Ghi điểm danh cho mọi máy đang online của phòng. */
     public SessionDto start(Integer roomId, String title, Integer actorId, String auditSuffix) {
+        return start(roomId, title, null, actorId, auditSuffix);
+    }
+
+    /**
+     * v1.8: classId (tùy chọn – quyền với lớp đã được kiểm tra ở controller) + sinh mã phòng 6 ký tự duy nhất trong các
+     * buổi đang mở; mọi máy online của phòng nhận STUDENT_STATUS.
+     */
+    public SessionDto start(Integer roomId, String title, Integer classId, Integer actorId, String auditSuffix) {
         ComputerRoom room = rooms.findById(roomId).orElseThrow(() -> ApiException.notFound("Phòng máy " + roomId + " không tồn tại"));
         String t = title == null ? "" : title.trim();
         if (t.isEmpty()) t = defaultTitle(room);
@@ -101,7 +119,10 @@ public class ClassSessionService {
             });
             ClassSession s;
             try {
-                s = sessions.saveAndFlush(new ClassSession(roomId, finalTitle, actorId, now()));
+                ClassSession fresh = new ClassSession(roomId, finalTitle, actorId, now());
+                fresh.setClassId(classId);
+                fresh.setRoomCode(uniqueRoomCode());
+                s = sessions.saveAndFlush(fresh);
             } catch (DataIntegrityViolationException e) {
                 throw ApiException.conflict("INVALID_STATE", "Phòng đang có " + vn.edu.vku.labmaster.service.Terms.current().session() + " khác");
             }
@@ -110,10 +131,11 @@ public class ClassSessionService {
                 Computer c = computers.findById(cs.computerId()).orElse(null);
                 if (c != null) openInterval(s.getId(), c, now);
             }
+            if (participants != null) participants.onSessionStarted(s);
             return s;
         });
         audit.log(actorId, null, "SESSION_START", "roomId=" + roomId + ", sessionId=" + created.getId() + ", title=" + finalTitle
-                + (auditSuffix == null ? "" : ", " + auditSuffix));
+                + (classId == null ? "" : ", class=#" + classId) + (auditSuffix == null ? "" : ", " + auditSuffix));
         log.info("Bắt đầu buổi học #{} '{}' phòng {}", created.getId(), finalTitle, roomId);
         SessionDto dto = toDto(created);
         publish(roomId, created, dto);
@@ -139,10 +161,13 @@ public class ClassSessionService {
                 if (strict) throw ApiException.conflict("INVALID_STATE", vn.edu.vku.labmaster.service.Terms.current().Session() + " đã kết thúc");
                 return null;
             }
+            sessions.clearRoomCode(s.getId()); // v1.8: mã phòng hết hạn
             List<AttendanceRecord> open = records.findOpenBySession(s.getId());
             for (AttendanceRecord r : open) r.close(at);
             if (!open.isEmpty()) records.saveAll(open);
-            return require(s.getId());
+            ClassSession e = require(s.getId());
+            if (participants != null) participants.onSessionEnded(e, at);
+            return e;
         });
         if (ended == null) return toDto(require(s.getId()));
         audit.log(actorId, null, "SESSION_END", "roomId=" + roomId + ", sessionId=" + s.getId()
@@ -151,6 +176,30 @@ public class ClassSessionService {
         SessionDto dto = toDto(ended);
         publish(roomId, null, dto);
         return dto;
+    }
+
+    /** v1.8: đổi mã phòng của buổi đang mở (đã kết thúc → 409). Không gửi STUDENT_STATUS (docs/01 0x0081). */
+    public SessionDto rotateRoomCode(Integer sessionId, Integer actorId) {
+        ClassSession s = require(sessionId);
+        ClassSession updated = roomLocks.call(s.getRoomId(), () -> {
+            ClassSession cur = require(sessionId);
+            if (!cur.isActive()) throw ApiException.conflict("INVALID_STATE", Terms.current().Session() + " đã kết thúc");
+            cur.setRoomCode(uniqueRoomCode());
+            return sessions.saveAndFlush(cur);
+        });
+        audit.log(actorId, null, "ROOM_CODE_ROTATE", "roomId=" + s.getRoomId() + ", sessionId=" + sessionId);
+        SessionDto dto = toDto(updated);
+        publish(s.getRoomId(), updated, dto);
+        return dto;
+    }
+
+    /** 6 ký tự từ RosterCodes.ALPHABET, chưa có buổi đang mở nào dùng (unique index phần chặn nốt trường hợp đua). */
+    String uniqueRoomCode() {
+        for (int i = 0; i < 50; i++) {
+            String code = RosterCodes.random(RosterCodes.ROOM_CODE_LEN);
+            if (!sessions.existsByRoomCode(code)) return code;
+        }
+        throw new IllegalStateException("Không sinh được mã phòng duy nhất");
     }
 
     /** Buổi mở quá 12 giờ (quên bấm Kết thúc) → tự kết thúc ở started_at + 12h. */
@@ -292,22 +341,22 @@ public class ClassSessionService {
             Computer c = byId.get(r.getComputerId());
             boolean late = r.getFirstSeen().isAfter(lateAfter);
             earliest.merge(r.getComputerId(), r.getFirstSeen(), (a, b) -> a.isBefore(b) ? a : b);
+            String auto = late ? "LATE" : "PRESENT";
             rows.add(new AttendanceRow(r.getComputerId(), c == null ? "#" + r.getComputerId() : c.getComputerName(),
-                    c == null ? null : c.getIpAddress(), seat(c), r.getWindowsUser(), late ? "LATE" : "PRESENT",
+                    c == null ? null : c.getIpAddress(), seat(c), r.getWindowsUser(), auto,
                     r.getFirstSeen(), r.getLastSeen(), Math.round(r.onlineSecondsAt(to) / 60.0),
-                    r.isOnline() && s.isActive()));
+                    r.isOnline() && s.isActive(), auto, false, null, null, null));
         }
-        long absent = 0;
         for (Computer c : roomComputers) {
             if (earliest.containsKey(c.getId())) continue;
-            absent++;
             rows.add(new AttendanceRow(c.getId(), c.getComputerName(), c.getIpAddress(), seat(c), null, "ABSENT",
-                    null, null, 0, false));
+                    null, null, 0, false, "ABSENT", false, null, null, null));
         }
+        rows = applyOverrides(rows, overrides.findBySessionId(s.getId()));
         rows.sort(Comparator.comparing(AttendanceRow::computerName, String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(AttendanceRow::firstSeen, Comparator.nullsLast(Comparator.naturalOrder())));
         if (rows.size() > REPORT_LIMIT) rows = rows.subList(0, REPORT_LIMIT);
-        long late = earliest.values().stream().filter(t -> t.isAfter(lateAfter)).count();
+        long[] att = countAttendance(rows);
 
         PageRequest page = PageRequest.of(0, REPORT_LIMIT);
         List<Integer> idList = ids.isEmpty() ? List.of(-1) : new ArrayList<>(ids);
@@ -335,9 +384,124 @@ public class ClassSessionService {
                 l.getUserId() == null ? "Hệ thống" : usernames.getOrDefault(l.getUserId(), "#" + l.getUserId()), l.getAction(),
                 l.getTargetComputerId() == null ? "Cả phòng" : name(byId, l.getTargetComputerId()), l.getDetails())).toList();
 
-        Summary summary = new Summary(roomComputers.size(), earliest.size(), absent, late, alertRows.size(),
-                violationRows.size(), blockRows.size(), commandRows.size());
-        return new Report(dto, summary, rows, alertRows, violationRows, blockRows, commandRows);
+        Summary summary = new Summary(roomComputers.size(), att[0], att[2], att[1], alertRows.size(),
+                violationRows.size(), blockRows.size(), commandRows.size(), att[3]);
+        return new Report(dto, summary, rows, alertRows, violationRows, blockRows, commandRows,
+                participants == null ? null : participants.roster(s));
+    }
+
+    // ------------------------------------------------------------------ v1.7: sửa tay điểm danh
+
+    static final Set<String> EDIT_STATUSES = Set.of("PRESENT", "LATE", "ABSENT", "EXCUSED");
+
+    /**
+     * Người quản lý đổi trạng thái 1 dòng điểm danh (vd. "Vắng" → "Vắng có phép" khi người dùng xin nghỉ qua mail).
+     * status null / "AUTO" = bỏ sửa tay. Dòng phải có trong báo cáo: bản ghi (máy, tài khoản Windows) của buổi, hoặc dòng
+     * "Vắng" tự động (windowsUser rỗng, máy thuộc phòng, không có bản ghi). Audit EDIT_ATTENDANCE. @return báo cáo mới.
+     */
+    public Report editAttendance(Integer sessionId, AttendanceEditRequest req, Integer actorId) {
+        ClassSession s = require(sessionId);
+        if (req == null || req.computerId() == null) throw ApiException.badRequest("Thiếu máy cần sửa điểm danh");
+        Integer cid = req.computerId();
+        String winUser = req.windowsUser() == null ? "" : req.windowsUser().trim();
+        String status = req.status() == null || req.status().isBlank() ? "AUTO" : req.status().trim().toUpperCase(Locale.ROOT);
+        if (!"AUTO".equals(status) && !EDIT_STATUSES.contains(status)) {
+            throw ApiException.badRequest("Trạng thái điểm danh không hợp lệ: " + req.status());
+        }
+        String note = req.note() == null || req.note().isBlank() ? null : req.note().trim();
+        if (note != null && note.length() > 200) throw ApiException.badRequest("Ghi chú tối đa 200 ký tự");
+
+        roomLocks.run(s.getRoomId(), () -> {
+            List<AttendanceRecord> recs = records.findBySessionIdOrderByComputerIdAscFirstSeenAsc(s.getId());
+            boolean hasRecord = recs.stream().anyMatch(r -> r.getComputerId().equals(cid) && r.getWindowsUser().equals(winUser));
+            Optional<Computer> comp = computers.findById(cid);
+            boolean absentRow = winUser.isEmpty() && recs.stream().noneMatch(r -> r.getComputerId().equals(cid))
+                    && comp.map(c -> Objects.equals(c.getRoomId(), s.getRoomId())).orElse(false);
+            if (!hasRecord && !absentRow) {
+                throw ApiException.badRequest("Không có dòng điểm danh này trong " + Terms.current().session());
+            }
+            Optional<AttendanceOverride> cur = overrides.findBySessionIdAndComputerIdAndWindowsUser(s.getId(), cid, winUser);
+            // trạng thái trước khi sửa: sửa tay đang có, hoặc trạng thái tự động (trễ theo lần vào sớm nhất của máy)
+            String auto = absentRow ? "ABSENT" : recs.stream().filter(r -> r.getComputerId().equals(cid))
+                    .map(AttendanceRecord::getFirstSeen).min(Comparator.naturalOrder())
+                    .map(t -> t.isAfter(s.getStartedAt().plus(LATE_AFTER)) ? "LATE" : "PRESENT").orElse("ABSENT");
+            String before = cur.map(AttendanceOverride::getStatus).orElse(auto);
+            if ("AUTO".equals(status)) {
+                cur.ifPresent(overrides::delete);
+            } else {
+                AttendanceOverride o = cur.orElseGet(() -> new AttendanceOverride(s.getId(), cid, winUser));
+                o.setStatus(status);
+                o.setNote(note);
+                o.setUpdatedBy(actorId);
+                o.setUpdatedAt(now());
+                overrides.save(o);
+            }
+            String who = winUser.isEmpty() ? "" : ", user=" + winUser;
+            audit.log(actorId, cid, "EDIT_ATTENDANCE", "session=#" + s.getId() + who + ", " + before + " -> " + status
+                    + (note == null ? "" : ", note=" + note));
+            if (s.isActive()) publish(s.getRoomId(), s, toDto(s));
+        });
+        return report(sessionId);
+    }
+
+    /** Áp sửa tay lên dòng báo cáo (khóa = máy + tài khoản Windows, dòng "Vắng" = ""). */
+    List<AttendanceRow> applyOverrides(List<AttendanceRow> rows, List<AttendanceOverride> ovs) {
+        if (ovs.isEmpty()) return rows;
+        Map<String, AttendanceOverride> byKey = new HashMap<>();
+        for (AttendanceOverride o : ovs) byKey.put(o.getComputerId() + ":" + o.getWindowsUser(), o);
+        Map<Integer, String> names = users.findAllById(ovs.stream().map(AttendanceOverride::getUpdatedBy).filter(Objects::nonNull)
+                .collect(Collectors.toSet())).stream().collect(Collectors.toMap(User::getId, User::getUsername));
+        List<AttendanceRow> out = new ArrayList<>(rows.size());
+        for (AttendanceRow r : rows) {
+            AttendanceOverride o = byKey.get(r.computerId() + ":" + (r.windowsUser() == null ? "" : r.windowsUser()));
+            out.add(o == null ? r : new AttendanceRow(r.computerId(), r.computerName(), r.ipAddress(), r.seat(), r.windowsUser(),
+                    o.getStatus(), r.firstSeen(), r.lastSeen(), r.onlineMinutes(), r.online(), r.autoStatus(), true, o.getNote(),
+                    o.getUpdatedBy() == null ? null : names.get(o.getUpdatedBy()), o.getUpdatedAt()));
+        }
+        return out;
+    }
+
+    /**
+     * Đếm theo máy từ trạng thái cuối: [có mặt (gồm trễ), trễ, vắng, vắng có phép]. Máy có ≥ 1 dòng PRESENT/LATE = có mặt
+     * (trễ nếu không dòng nào PRESENT); không có mặt mà có dòng EXCUSED = vắng có phép; còn lại = vắng.
+     */
+    static long[] countAttendance(List<AttendanceRow> rows) {
+        Map<Integer, Set<String>> byMachine = new LinkedHashMap<>();
+        for (AttendanceRow r : rows) byMachine.computeIfAbsent(r.computerId(), k -> new HashSet<>()).add(r.status());
+        long present = 0, late = 0, absent = 0, excused = 0;
+        for (Set<String> st : byMachine.values()) {
+            if (st.contains("PRESENT") || st.contains("LATE")) {
+                present++;
+                if (!st.contains("PRESENT")) late++;
+            } else if (st.contains("EXCUSED")) {
+                excused++;
+            } else {
+                absent++;
+            }
+        }
+        return new long[]{present, late, absent, excused};
+    }
+
+    /** Số máy có mặt của buổi (thanh phiên / danh sách): như countPresent nhưng tính cả sửa tay. */
+    long presentCount(Integer sessionId) {
+        List<AttendanceOverride> ovs = overrides.findBySessionId(sessionId);
+        if (ovs.isEmpty()) return records.countPresent(sessionId);
+        Map<String, String> st = new HashMap<>();
+        for (AttendanceOverride o : ovs) st.put(o.getComputerId() + ":" + o.getWindowsUser(), o.getStatus());
+        List<AttendanceRecord> recs = records.findBySessionIdOrderByComputerIdAscFirstSeenAsc(sessionId);
+        Set<String> recKeys = new HashSet<>();
+        Set<Integer> present = new HashSet<>();
+        for (AttendanceRecord r : recs) {
+            String k = r.getComputerId() + ":" + r.getWindowsUser();
+            recKeys.add(k);
+            String f = st.getOrDefault(k, "PRESENT");
+            if ("PRESENT".equals(f) || "LATE".equals(f)) present.add(r.getComputerId());
+        }
+        for (AttendanceOverride o : ovs) {
+            String k = o.getComputerId() + ":" + o.getWindowsUser();
+            if (!recKeys.contains(k) && ("PRESENT".equals(o.getStatus()) || "LATE".equals(o.getStatus()))) present.add(o.getComputerId());
+        }
+        return present.size();
     }
 
     // ------------------------------------------------------------------ helpers
@@ -365,10 +529,14 @@ public class ClassSessionService {
         String roomName = rooms.findById(s.getRoomId()).map(ComputerRoom::getRoomName).orElse(null);
         LocalDateTime end = s.getEndedAt() != null ? s.getEndedAt() : now();
         long minutes = Math.max(0, Duration.between(s.getStartedAt(), end).toMinutes());
+        long[] pc = participants == null ? new long[]{0, 0} : participants.counts(s.getId());
         return new SessionDto(s.getId(), s.getRoomId(), roomName, s.getTitle(), s.getStartedAt(), s.getEndedAt(),
                 username(s.getStartedBy()), username(s.getEndedBy()), minutes,
-                records.countPresent(s.getId()), s.isActive() ? records.countOnline(s.getId()) : 0,
-                computers.countByRoomId(s.getRoomId()));
+                presentCount(s.getId()), s.isActive() ? records.countOnline(s.getId()) : 0,
+                computers.countByRoomId(s.getRoomId()), s.getClassId(),
+                participants == null ? null : participants.className(s.getClassId()),
+                s.isActive() ? RosterCodes.display(s.getRoomCode()) : null, pc[0], pc[1],
+                participants == null ? 0 : participants.rosterCount(s.getClassId()));
     }
 
     private String username(Integer id) {

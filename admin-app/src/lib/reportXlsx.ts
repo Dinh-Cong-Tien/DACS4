@@ -8,6 +8,7 @@ import { fmtAuditDetails } from './auditDetails';
 import { slug } from './csv';
 import { getTerms } from '../store/termsStore';
 import { AUDIT_ACTION_LABEL, METRIC_LABEL, VIOLATION_LABEL } from './format';
+import { ROSTER_LABEL, rosterAuth, rosterJoinTime, sortRosterRows } from './roster';
 
 export type CellValue = string | number | boolean | Date | null;
 export interface SheetSpec {
@@ -21,6 +22,8 @@ export interface SheetSpec {
 }
 
 export const SHEET_NAMES = ['Tổng quan', 'Điểm danh', 'Cảnh báo', 'Vi phạm thi', 'Ứng dụng bị chặn', 'Lệnh điều khiển'] as const;
+/** v1.8: sheet thêm (sau "Điểm danh") khi báo cáo có điểm danh theo danh sách lớp. */
+export const ROSTER_SHEET_NAME = 'Danh sách lớp';
 export const DATE_FORMAT = 'dd/mm/yyyy hh:mm';
 
 /**
@@ -35,6 +38,13 @@ export function excelDate(iso: string | null | undefined): Date | null {
 }
 
 const label = (map: Record<string, string>, k: string | null | undefined) => (k ? map[k] ?? k : '');
+
+/** Ghi chú cột cuối: sửa tay (trạng thái tự động cũ, người sửa, lý do). */
+export function attendanceNote(a: SessionReport['attendance'][number]): string {
+  if (!a.overridden) return '';
+  const auto = a.autoStatus ? ATTENDANCE_LABEL[a.autoStatus] ?? a.autoStatus : '';
+  return [`Sửa tay${auto ? ` (tự động: ${auto})` : ''}${a.overriddenBy ? ` – ${a.overriddenBy}` : ''}`, a.note].filter(Boolean).join(': ');
+}
 
 export function buildReportSheets(r: SessionReport): SheetSpec[] {
   const s = r.session;
@@ -57,17 +67,30 @@ export function buildReportSheets(r: SessionReport): SheetSpec[] {
       ['Có mặt (gồm đi trễ)', sum.present],
       ['Đi trễ', sum.late],
       ['Vắng', sum.absent],
+      ['Vắng có phép', sum.excused ?? 0],
       ['Cảnh báo tài nguyên', sum.alerts],
       ['Vi phạm thi', sum.violations],
       ['Ứng dụng bị chặn', sum.appBlocks],
       [`Lệnh ${t.manager}`, sum.commands],
+      ...(r.roster
+        ? ([
+            ['Lớp', s.className ?? ''],
+            ['Danh sách lớp – số người', r.roster.summary.total],
+            ['Danh sách lớp – có mặt (gồm đi trễ)', r.roster.summary.present],
+            ['Danh sách lớp – đi trễ', r.roster.summary.late],
+            ['Danh sách lớp – vắng', r.roster.summary.absent],
+            ['Khách được cho vào', r.roster.summary.guests],
+            ['Chờ duyệt', r.roster.summary.pending],
+            ['Từ chối', r.roster.summary.rejected],
+          ] as CellValue[][])
+        : []),
     ],
   };
   // Cột ngày giờ ở sheet Tổng quan nằm ở cột "Giá trị" của 2 dòng → định dạng theo từng ô (xem buildWorkbook).
   const attendance: SheetSpec = {
     name: SHEET_NAMES[1],
-    headers: ['STT', 'Máy', 'Chỗ ngồi', 'IP', 'Tài khoản Windows', 'Trạng thái', 'Vào lần đầu', 'Lần cuối', 'Thời gian trực tuyến (phút)', 'Đang trực tuyến'],
-    widths: [6, 18, 10, 16, 22, 12, 18, 18, 14, 12],
+    headers: ['STT', 'Máy', 'Chỗ ngồi', 'IP', 'Tài khoản Windows', 'Trạng thái', 'Vào lần đầu', 'Lần cuối', 'Thời gian trực tuyến (phút)', 'Đang trực tuyến', 'Ghi chú'],
+    widths: [6, 18, 10, 16, 22, 14, 18, 18, 14, 12, 36],
     dateCols: [6, 7],
     rows: r.attendance.map((a, i) => [
       i + 1,
@@ -80,6 +103,7 @@ export function buildReportSheets(r: SessionReport): SheetSpec[] {
       excelDate(a.lastSeen),
       a.onlineMinutes ?? 0,
       a.online ? 'Có' : 'Không',
+      attendanceNote(a),
     ]),
   };
   const alerts: SheetSpec = {
@@ -116,7 +140,27 @@ export function buildReportSheets(r: SessionReport): SheetSpec[] {
     dateCols: [0],
     rows: r.commands.map((c) => [excelDate(c.time), c.username ?? '', label(AUDIT_ACTION_LABEL, c.action), c.target ?? '', fmtAuditDetails(c.action, c.details) ?? '']),
   };
-  return [overview, attendance, alerts, violations, blocks, commands];
+  const sheets = [overview, attendance, alerts, violations, blocks, commands];
+  if (r.roster) {
+    sheets.splice(2, 0, {
+      name: ROSTER_SHEET_NAME,
+      headers: ['STT', t.UserCode, 'Họ tên', 'Trong danh sách', 'Trạng thái', 'Máy', 'Giờ vào', 'Giờ rời', 'Xác thực'],
+      widths: [6, 16, 28, 14, 12, 16, 18, 18, 12],
+      dateCols: [6, 7],
+      rows: sortRosterRows(r.roster.rows).map((x, i) => [
+        i + 1,
+        x.studentCode,
+        x.fullName,
+        x.inRoster ? 'Có' : 'Khách',
+        ROSTER_LABEL[x.status] ?? x.status,
+        x.computerName ?? '',
+        excelDate(rosterJoinTime(x)),
+        excelDate(x.leftAt),
+        rosterAuth(x),
+      ]),
+    });
+  }
+  return sheets;
 }
 
 type ExcelModule = typeof ExcelJSNs;

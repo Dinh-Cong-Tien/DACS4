@@ -9,6 +9,7 @@ import vn.edu.vku.labmaster.dto.AppPolicyDtos.PolicyDto;
 import vn.edu.vku.labmaster.dto.AppPolicyDtos.PolicyRequest;
 import vn.edu.vku.labmaster.dto.LayoutDtos.Layout;
 import vn.edu.vku.labmaster.dto.LayoutDtos.LayoutRequest;
+import vn.edu.vku.labmaster.dto.SessionDtos.AttendanceEditRequest;
 import vn.edu.vku.labmaster.dto.SessionDtos.Report;
 import vn.edu.vku.labmaster.dto.SessionDtos.SessionDto;
 import vn.edu.vku.labmaster.dto.SessionDtos.StartSessionRequest;
@@ -18,6 +19,7 @@ import vn.edu.vku.labmaster.security.RoomAccessService;
 import vn.edu.vku.labmaster.service.AppPolicyService;
 import vn.edu.vku.labmaster.service.ClassSessionService;
 import vn.edu.vku.labmaster.service.LayoutService;
+import vn.edu.vku.labmaster.service.StudentClassService;
 
 import java.util.List;
 
@@ -33,9 +35,11 @@ public class RoomFeatureController {
     private final LayoutService layouts;
     private final ClassSessionService sessions;
     private final AppPolicyService policies;
+    private final StudentClassService classes;
 
     public RoomFeatureController(RoomAccessService access, LayoutService layouts, ClassSessionService sessions,
-                                 AppPolicyService policies) {
+                                 AppPolicyService policies, StudentClassService classes) {
+        this.classes = classes;
         this.access = access;
         this.layouts = layouts;
         this.sessions = sessions;
@@ -64,7 +68,10 @@ public class RoomFeatureController {
                                                    @RequestBody(required = false) StartSessionRequest req,
                                                    @AuthenticationPrincipal AuthUser user) {
         access.requireRoom(user, roomId);
-        return ResponseEntity.status(HttpStatus.CREATED).body(sessions.start(roomId, req == null ? null : req.title(), user.id(), null));
+        Integer classId = req == null ? null : req.classId();
+        if (classId != null) classes.require(user, classId); // v1.8: lớp không tồn tại / của người khác → 404
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(sessions.start(roomId, req == null ? null : req.title(), classId, user.id(), null));
     }
 
     @GetMapping("/rooms/{roomId}/sessions")
@@ -91,6 +98,14 @@ public class RoomFeatureController {
     public Report report(@PathVariable Integer id, @AuthenticationPrincipal AuthUser user) {
         requireSessionRoom(id, user);
         return sessions.report(id);
+    }
+
+    /** v1.7: sửa tay 1 dòng điểm danh (vd. Vắng có phép) – trả báo cáo mới. */
+    @PutMapping("/sessions/{id}/attendance")
+    public Report editAttendance(@PathVariable Integer id, @RequestBody(required = false) AttendanceEditRequest req,
+                                 @AuthenticationPrincipal AuthUser user) {
+        requireSessionRoom(id, user);
+        return sessions.editAttendance(id, req, user.id());
     }
 
     /** Buổi không tồn tại → 404; phòng của buổi không được phân công → 403. */

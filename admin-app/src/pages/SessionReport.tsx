@@ -16,6 +16,7 @@ import {
   Terminal,
   UserCheck,
   UserX,
+  Users,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -23,12 +24,13 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/endpoints';
 import { apiError } from '../api/http';
 import { realtime } from '../api/realtime';
-import type { AttendanceStatus, SessionReport as Report } from '../api/types';
-import { Badge, Button, Callout, Card, Empty, ErrorState, Loading, Page, PageHeader, Segmented, StatCard, Tabs, cx, toast } from '../components/ui';
+import type { AttendanceRow, AttendanceStatus, RosterReport, SessionReport as Report } from '../api/types';
+import { Badge, Button, Callout, Card, Empty, ErrorState, Loading, Page, PageHeader, Segmented, StatCard, TONE_BG, Tabs, cx, toast } from '../components/ui';
 import { ATTENDANCE_TONE, filterAttendance, fmtMinutes, sortAttendance, summarizeAttendance, type AttendanceFilter } from '../lib/attendance';
 import { AUDIT_ACTION_LABEL, METRIC_LABEL, VIOLATION_LABEL, fmtDateTime, fmtTime } from '../lib/format';
 import { fmtAuditDetails } from '../lib/auditDetails';
 import { downloadReportXlsx, reportFileName } from '../lib/reportXlsx';
+import { ROSTER_LABEL, ROSTER_TONE, filterRoster, rosterAuth, rosterChips, rosterJoinTime, sortRosterRows, type RosterFilter } from '../lib/roster';
 import { useComputers, useRoomNameOf } from '../store/computerStore';
 import { useRoomExtras } from '../store/roomExtrasStore';
 import { useTerms } from '../store/termsStore';
@@ -40,7 +42,7 @@ const label = (m: Record<string, string>, k: string | null | undefined) => (k ? 
  * Nhãn trạng thái từng dòng điểm danh trên báo cáo. "Có mặt" (tổng) = Đúng giờ + Đi trễ – khớp thẻ "Có mặt",
  * banner buổi học và docs/03 (`summary.present` gồm cả trễ), tránh 2 con số "Có mặt" khác nhau trên cùng trang.
  */
-const STATUS_LABEL: Record<AttendanceStatus, string> = { PRESENT: 'Đúng giờ', LATE: 'Đi trễ', ABSENT: 'Vắng' };
+const STATUS_LABEL: Record<AttendanceStatus, string> = { PRESENT: 'Đúng giờ', LATE: 'Đi trễ', ABSENT: 'Vắng', EXCUSED: 'Vắng có phép' };
 const pctOf = (n: number, total: number) => (total > 0 ? Math.round((n / total) * 100) : 0);
 /** "Thực hiện bởi" gọn: 1 người → tên; 2 người khác nhau → "a (bắt đầu), b (kết thúc)". */
 const byWhom = (start?: string | null, end?: string | null) =>
@@ -97,7 +99,8 @@ function PrintView({ r }: { r: Report }) {
   const rows = sortAttendance(r.attendance);
   const printedAt = new Date();
   const ongoing = !s.endedAt;
-  const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
+  const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+  const roster = r.roster ?? null;
   let no = 0;
   const right = { textAlign: 'right' } as const;
   /** widths: độ rộng cột (%), bỏ trống = tự co giãn. */
@@ -190,6 +193,7 @@ function PrintView({ r }: { r: Report }) {
             {stat('Đúng giờ', Math.max(0, sum.present - sum.late))}
             {stat('Đi trễ', sum.late)}
             {stat('Vắng', sum.absent)}
+            {stat('Vắng có phép', sum.excused ?? 0)}
             {stat('Sự kiện', sum.alerts + sum.violations + sum.appBlocks)}
           </tr>
         </tbody>
@@ -197,9 +201,34 @@ function PrintView({ r }: { r: Report }) {
       {section(
         'Điểm danh',
         ['STT', 'Máy', 'Chỗ', 'Tài khoản Windows', 'Trạng thái', 'Vào lần đầu', 'Lần cuối', 'Thời gian trực tuyến'],
-        rows.map((a, i) => [i + 1, a.computerName, a.seat ?? '', a.windowsUser ?? '', STATUS_LABEL[a.status], fmtTime(a.firstSeen), fmtTime(a.lastSeen), a.status === 'ABSENT' ? '' : fmtMinutes(a.onlineMinutes)]),
+        rows.map((a, i) => [i + 1, a.computerName, a.seat ?? '', a.windowsUser ?? '', STATUS_LABEL[a.status] + (a.overridden ? (a.note ? ` (${a.note})` : ' (sửa tay)') : ''), fmtTime(a.firstSeen), fmtTime(a.lastSeen), a.status === 'ABSENT' || a.status === 'EXCUSED' ? '' : fmtMinutes(a.onlineMinutes)]),
         ['6%', '15%', '7%', '18%', '11%', '12%', '12%', '19%'],
         'Không có dữ liệu điểm danh.',
+      )}
+      {roster && (
+        <>
+          {section(
+            `Điểm danh theo danh sách lớp${s.className ? ` – ${s.className}` : ''}`,
+            ['STT', tm.UserCode, 'Họ tên', 'Trạng thái', 'Máy', 'Giờ vào', 'Giờ rời', 'Xác thực'],
+            sortRosterRows(roster.rows).map((x, i) => [
+              i + 1,
+              x.studentCode,
+              x.fullName,
+              ROSTER_LABEL[x.status] + (x.inRoster ? '' : ' (khách)'),
+              x.computerName ?? '',
+              rosterJoinTime(x) ? fmtTime(rosterJoinTime(x)) : '',
+              x.leftAt ? fmtTime(x.leftAt) : '',
+              rosterAuth(x),
+            ]),
+            ['6%', '15%', '25%', '13%', '13%', '10%', '10%', '8%'],
+            `Không có ${tm.user} nào trong danh sách lớp.`,
+          )}
+          <p className="pr-muted" style={{ marginTop: 4 }}>
+            {rosterChips(roster.summary)
+              .map((c) => `${c.label}: ${c.display}`)
+              .join(' · ')}
+          </p>
+        </>
       )}
       {section(
         'Cảnh báo tài nguyên',
@@ -243,6 +272,121 @@ function PrintView({ r }: { r: Report }) {
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** v1.8: điểm danh theo danh sách lớp (docs/03 Mục 14.5) – chip tổng hợp (bấm để lọc) + bảng theo người. */
+function RosterSection({ roster, className }: { roster: RosterReport; className: string | null }) {
+  const tm = useTerms();
+  const [filter, setFilter] = useState<RosterFilter>('ALL');
+  const [query, setQuery] = useState('');
+  const rows = useMemo(() => sortRosterRows(roster.rows), [roster]);
+  const visible = useMemo(() => filterRoster(rows, filter, query), [rows, filter, query]);
+  const chips = rosterChips(roster.summary);
+  return (
+    <div className="mb-5">
+      <Card
+        title="Điểm danh theo danh sách lớp"
+        subtitle={`${className ? `Lớp ${className} · ` : ''}Theo ${tm.userCode} – người ngoài danh sách được cho vào tính là Khách`}
+        icon={<Users className="h-4 w-4" />}
+        bodyClassName="p-0"
+      >
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3">
+          {chips.map((c) => {
+            const active = filter === c.key;
+            return (
+              <button
+                key={c.key}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setFilter(active ? 'ALL' : c.key)}
+                title={active ? 'Bỏ lọc' : `Chỉ hiện: ${c.label}`}
+                className={cx(
+                  'inline-flex h-8 items-center gap-2 rounded-lg border px-2.5 text-xs transition-colors',
+                  active ? 'border-accent/60 bg-accent/[0.08] text-ink' : 'border-line bg-surface2/60 text-muted hover:border-line-strong hover:text-ink',
+                )}
+              >
+                <span className={cx('h-1.5 w-1.5 rounded-full', c.value ? TONE_BG[c.tone] : 'bg-line-strong')} />
+                {c.label}
+                <span className={cx('num text-sm font-semibold', c.value ? 'text-ink' : 'text-muted')}>{c.display}</span>
+              </button>
+            );
+          })}
+          <div className="relative ml-auto w-full sm:w-64">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+            <input
+              className="field pl-9"
+              placeholder={`Tìm ${tm.userCode}, họ tên, máy...`}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="Tìm trong điểm danh theo danh sách lớp"
+            />
+          </div>
+        </div>
+        {!visible.length ? (
+          rows.length ? (
+            <Empty
+              compact
+              icon={<Search />}
+              title="Không có dòng phù hợp"
+              action={
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setFilter('ALL');
+                    setQuery('');
+                  }}
+                >
+                  Xóa bộ lọc
+                </Button>
+              }
+            />
+          ) : (
+            <Empty compact icon={<Users />} title={`Lớp chưa có ${tm.user} nào`} />
+          )
+        ) : (
+          <div className="max-h-[520px] overflow-auto">
+            <table className="table-base min-w-[860px]">
+              <thead>
+                <tr>
+                  <th className="w-36">{tm.UserCode}</th>
+                  <th>Họ tên</th>
+                  <th>Trạng thái</th>
+                  <th>Máy</th>
+                  <th>Giờ vào</th>
+                  <th>Giờ rời</th>
+                  <th>Xác thực</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((x) => (
+                  <tr key={`${x.studentCode}:${x.inRoster}`}>
+                    <td className="font-mono text-sm">{x.studentCode}</td>
+                    <td className="font-medium">{x.fullName}</td>
+                    <td>
+                      <span className="flex items-center gap-1.5">
+                        <Badge tone={ROSTER_TONE[x.status]} size="sm" dot>
+                          {ROSTER_LABEL[x.status]}
+                        </Badge>
+                        {!x.inRoster && (
+                          <Badge tone="info" size="sm" title="Không có trong danh sách lớp">
+                            Khách
+                          </Badge>
+                        )}
+                      </span>
+                    </td>
+                    <td className={cx('text-sm', !x.computerName && 'text-muted')}>{x.computerName ?? '—'}</td>
+                    <td className={cx('num whitespace-nowrap text-sm', !rosterJoinTime(x) && 'text-muted')}>{fmtTime(rosterJoinTime(x))}</td>
+                    <td className={cx('num whitespace-nowrap text-sm', !x.leftAt && 'text-muted')}>{fmtTime(x.leftAt)}</td>
+                    <td className="text-sm">{rosterAuth(x) || <span className="text-muted">—</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+    </div>
   );
 }
 
@@ -327,6 +471,63 @@ export default function SessionReport() {
     scrollTo(attendanceRef.current);
   };
 
+  // v1.7: sửa tay điểm danh lưu trên Server (mọi máy / mọi tài khoản thấy giống nhau, có nhật ký); số tổng do Server tính lại.
+  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const updateStatus = async (a: AttendanceRow, value: AttendanceStatus | 'AUTO') => {
+    const key = `${a.computerId}:${a.windowsUser ?? ''}`;
+    setSavingKey(key);
+    try {
+      const rep = await api.editAttendance(id, { computerId: a.computerId, windowsUser: a.windowsUser, status: value });
+      seq.current++; // bỏ kết quả của lần tải định kỳ đang chạy (dữ liệu cũ)
+      setR(rep);
+      const label = value === 'AUTO' ? `trạng thái tự động (${STATUS_LABEL[a.autoStatus ?? a.status]})` : `“${STATUS_LABEL[value]}”`;
+      toast('success', 'Đã lưu điểm danh', `${a.computerName}${a.windowsUser ? ` · ${a.windowsUser}` : ''} → ${label}`);
+    } catch (e) {
+      toast('error', 'Không lưu được điểm danh', apiError(e).message);
+    } finally {
+      setSavingKey(null);
+    }
+  };
+
+  // Bản trước lưu sửa tay trong localStorage của từng máy → chuyển 1 lần lên Server rồi xóa (không mất dữ liệu đã chỉnh).
+  const migrated = useRef(false);
+  useEffect(() => {
+    if (!r || migrated.current) return;
+    migrated.current = true;
+    const k = `attendance_overrides_${id}`;
+    let saved: Record<string, AttendanceStatus> | null = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(k) ?? 'null');
+    } catch {
+      saved = null;
+    }
+    if (!saved) return;
+    const todo = r.attendance.filter((a) => {
+      const v = saved?.[`${a.computerId}:${a.windowsUser ?? ''}`];
+      return v && v !== a.status && !a.overridden;
+    });
+    void (async () => {
+      let last: Report | null = null;
+      for (const a of todo) {
+        try {
+          last = await api.editAttendance(id, { computerId: a.computerId, windowsUser: a.windowsUser, status: saved![`${a.computerId}:${a.windowsUser ?? ''}`] });
+        } catch {
+          return; // giữ localStorage để thử lại lần sau
+        }
+      }
+      try {
+        localStorage.removeItem(k);
+      } catch {
+        /* bỏ qua */
+      }
+      if (last) {
+        seq.current++;
+        setR(last);
+        toast('info', 'Đã chuyển điểm danh sửa tay lên máy chủ', `${todo.length} dòng đã chỉnh trước đây được lưu chung cho mọi tài khoản.`);
+      }
+    })();
+  }, [r, id]);
+
   const rows = useMemo(() => (r ? sortAttendance(r.attendance) : []), [r]);
   const sum = useMemo(() => summarizeAttendance(rows), [rows]);
   const visible = useMemo(() => filterAttendance(rows, filter, query), [rows, filter, query]);
@@ -335,7 +536,7 @@ export default function SessionReport() {
     if (!r) return;
     setExporting('xlsx');
     try {
-      await downloadReportXlsx(r);
+      await downloadReportXlsx({ ...r, attendance: rows });
       toast('success', 'Đã xuất file Excel', reportFileName(r, 'xlsx'));
     } catch (e) {
       toast('error', 'Không xuất được file Excel', (e as Error).message);
@@ -462,7 +663,7 @@ export default function SessionReport() {
     <Page>
       <PageHeader
         crumbs={<Back />}
-        eyebrow={`${tm.Session} #${s.id} · ${s.roomName ?? ''}`}
+        eyebrow={`${tm.Session} #${s.id} · ${s.roomName ?? ''}${s.className ? ` · Lớp ${s.className}` : ''}`}
         title={
           <span className="flex flex-wrap items-center gap-3">
             {s.title}
@@ -527,7 +728,7 @@ export default function SessionReport() {
           value={r.summary.absent}
           icon={<UserX className="h-4 w-4" />}
           tone="muted"
-          hint={`Máy không kết nối trong ${tm.session}`}
+          hint={r.summary.excused ? `Không tính ${r.summary.excused} máy vắng có phép` : `Máy không kết nối trong ${tm.session}`}
           onClick={r.summary.absent ? () => showAttendance('ABSENT') : undefined}
           actionLabel="Lọc các máy vắng"
         />
@@ -554,6 +755,7 @@ export default function SessionReport() {
                 { key: 'PRESENT', label: STATUS_LABEL.PRESENT, count: sum.counts.PRESENT, tone: 'ok' },
                 { key: 'LATE', label: STATUS_LABEL.LATE, count: sum.counts.LATE, tone: 'warn' },
                 { key: 'ABSENT', label: STATUS_LABEL.ABSENT, count: sum.counts.ABSENT, tone: 'muted' },
+                { key: 'EXCUSED', label: STATUS_LABEL.EXCUSED, count: sum.counts.EXCUSED ?? 0, tone: 'info' },
               ]}
             />
             <div className="relative ml-auto w-full sm:w-64">
@@ -616,12 +818,42 @@ export default function SessionReport() {
                           <Badge tone={ATTENDANCE_TONE[a.status]} size="sm" dot>
                             {STATUS_LABEL[a.status]}
                           </Badge>
+                          {a.overridden && (
+                            <span
+                              className="text-2xs text-info"
+                              title={[
+                                `Sửa tay${a.overriddenBy ? ` bởi ${a.overriddenBy}` : ''}${a.overriddenAt ? ` lúc ${fmtDateTime(a.overriddenAt)}` : ''}`,
+                                a.autoStatus ? `Tự động: ${STATUS_LABEL[a.autoStatus]}` : '',
+                                a.note ? `Ghi chú: ${a.note}` : '',
+                              ]
+                                .filter(Boolean)
+                                .join('\n')}
+                            >
+                              sửa tay
+                            </span>
+                          )}
                           {a.online && open && <span className="text-2xs text-ok">đang online</span>}
+                          <select
+                            className="cursor-pointer rounded border border-line bg-surface2 px-1.5 py-0.5 text-2xs text-muted transition hover:border-line-strong hover:text-ink disabled:cursor-wait disabled:opacity-60"
+                            value={a.overridden ? a.status : 'AUTO'}
+                            disabled={savingKey === `${a.computerId}:${a.windowsUser ?? ''}`}
+                            aria-label={`Đổi trạng thái điểm danh ${a.computerName}`}
+                            title={`Đổi trạng thái điểm danh thủ công (vd. ${tm.user} đã xin nghỉ qua mail) – lưu trên máy chủ, ghi nhật ký`}
+                            onChange={(e) => void updateStatus(a, e.target.value as AttendanceStatus | 'AUTO')}
+                          >
+                            <option value="AUTO">Tự động ({STATUS_LABEL[a.autoStatus ?? a.status]})</option>
+                            <option value="PRESENT">Đúng giờ</option>
+                            <option value="LATE">Đi trễ</option>
+                            <option value="ABSENT">Vắng</option>
+                            <option value="EXCUSED">Vắng có phép</option>
+                          </select>
                         </span>
                       </td>
                       <td className={cx('num whitespace-nowrap text-sm', !a.firstSeen && 'text-muted')}>{fmtTime(a.firstSeen)}</td>
                       <td className={cx('num whitespace-nowrap text-sm', !a.lastSeen && 'text-muted')}>{fmtTime(a.lastSeen)}</td>
-                      <td className={cx('num text-right text-sm', a.status === 'ABSENT' && 'text-muted')}>{a.status === 'ABSENT' ? '—' : fmtMinutes(a.onlineMinutes)}</td>
+                      <td className={cx('num text-right text-sm', (a.status === 'ABSENT' || a.status === 'EXCUSED') && 'text-muted')}>
+                        {a.status === 'ABSENT' || a.status === 'EXCUSED' ? '—' : fmtMinutes(a.onlineMinutes)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -630,6 +862,8 @@ export default function SessionReport() {
           )}
         </Card>
       </div>
+
+      {r.roster && <RosterSection roster={r.roster} className={s.className ?? null} />}
 
       <div ref={eventsRef} className="mb-6 scroll-mt-4">
         <Card title={`Sự kiện trong ${tm.session}`} icon={<ShieldAlert className="h-4 w-4" />} bodyClassName="p-0">

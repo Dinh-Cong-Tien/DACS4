@@ -40,6 +40,17 @@ public class PerKeyRateLimiter {
         return ok[0];
     }
 
+    /**
+     * v1.8 – xem (không tính) khóa đã hết hạn mức chưa. @return số ms còn lại tới khi cửa sổ hiện tại hết hạn nếu đã đủ
+     * {@code max} sự kiện; 0 nếu còn được phép.
+     */
+    public long retryAfterMs(Object key) {
+        Window w = windows.get(key);
+        if (w == null || w.count() < max) return 0;
+        long left = w.startMs() + windowMs - clock.getAsLong();
+        return Math.max(0, left);
+    }
+
     public void forget(Object key) {
         windows.remove(key);
     }

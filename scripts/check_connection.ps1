@@ -29,6 +29,8 @@ if ($zt) { $zt | ForEach-Object { '   ZeroTier: {0} - {1}' -f $_.Name, $_.Status
 else { '   Khong thay card ZeroTier (bo qua neu 2 may cung LAN).' }
 $ts = Get-NetAdapter | Where-Object { $_.InterfaceDescription -like '*Tailscale*' -or $_.Name -like '*Tailscale*' }
 if ($ts) { '   Tailscale: {0} (khong co broadcast/multicast - dung --server)' -f $ts[0].Status }
+$wg = Get-NetAdapter | Where-Object { $_.InterfaceDescription -like '*WireGuard*' }
+if ($wg) { '   WireGuard: {0} ({1})' -f $wg[0].Name, $wg[0].Status }
 
 Write-Host "== 3. Duong toi $ServerHost =="
 $route = Find-NetRoute -RemoteIPAddress $ServerHost | Where-Object { $_.IPAddress } | Select-Object -First 1

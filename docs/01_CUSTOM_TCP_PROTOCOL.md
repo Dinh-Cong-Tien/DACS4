@@ -66,6 +66,9 @@
 | `0x0060` | `APP_POLICY` | S→A | JSON | Kiểm soát ứng dụng: áp/bỏ chính sách chặn ứng dụng của phòng (v1.6) |
 | `0x0061` | `APP_BLOCKED` | A→S | JSON | Agent báo vừa tắt (hoặc tắt thất bại) một ứng dụng bị cấm (v1.6) |
 | `0x0070` | `SET_TERMS` | S→A | JSON | (v1.7) Bộ từ hiển thị "Môi trường sử dụng" vừa được quản trị viên đổi |
+| `0x0080` | `STUDENT_JOIN` | A→S | JSON | (v1.8) Người dùng trên máy trạm xin vào buổi: MSSV + PIN / kích hoạt lần đầu / mã phòng |
+| `0x0081` | `STUDENT_STATUS` | S→A | JSON | (v1.8) Trạng thái người dùng của máy trong buổi đang mở (chưa vào / chờ duyệt / đã vào / bị từ chối) |
+| `0x0082` | `STUDENT_LEAVE` | A→S | 0 byte | (v1.8) Người dùng bấm "Rời buổi / Đăng xuất" trên máy trạm |
 
 **Quy tắc chung:**
 - Opcode không xác định → ghi log WARN và **bỏ qua** (không ngắt kết nối) để tương thích phiên bản.
@@ -268,6 +271,38 @@ Mặc định 0 byte như cũ. Từ v1.6 Server có thể gửi kèm JSON:
 - `action` ∈ `KILLED`, `FAILED` (không tắt được – vd. thiếu quyền; `error` là lý do ngắn).
 - `windowTitle` ≤ 200 ký tự, có thể rỗng. `timestamp` giờ địa phương của Agent, ISO-8601 không múi giờ.
 - Agent giới hạn **1 gói / tên tiến trình / 10 giây** (ứng dụng tự mở lại liên tục không làm ngập Server). Server giới hạn thêm 30 gói / máy / phút.
+
+### `0x0080 STUDENT_JOIN` (v1.8 – Danh sách lớp + Mã phòng)
+Ba cách vào buổi (trường `mode`):
+```json
+{ "mode": "PIN",      "studentCode": "2251220001", "pin": "482913" }
+{ "mode": "ACTIVATE", "studentCode": "2251220001", "activationCode": "ABCD-EFGH", "pin": "482913" }
+{ "mode": "CODE",     "roomCode": "K7M-2QX", "studentCode": "2251220001", "fullName": "Nguyễn Văn An" }
+```
+- `studentCode` 1–20 ký tự `[A-Za-z0-9._-]` (Server bỏ khoảng trắng 2 đầu, so khớp **không phân biệt hoa thường**, lưu chữ hoa). `pin` 4–6 chữ số. `activationCode` / `roomCode`: bỏ `-` và khoảng trắng, đổi chữ hoa trước khi so.
+- **PIN:** Server tìm mọi dòng `students` có mã này và `pin_hash` khớp (BCrypt). Có dòng thuộc **lớp của buổi** → `ADMITTED` ngay (`inRoster`, `verified`). Chỉ khớp ở lớp khác / buổi không gắn lớp → `PENDING` (`verified`, không `inRoster`). Không khớp → lỗi `"Mã hoặc PIN không đúng"`; mã có trong danh sách nhưng chưa có PIN → lỗi `"Tài khoản chưa kích hoạt – chọn Kích hoạt lần đầu"`.
+- **ACTIVATE:** lớp có `activation_code` này + dòng `students` có mã này trong lớp đó. Đã có PIN → lỗi `"Tài khoản đã kích hoạt – quên PIN thì nhờ <manager> đặt lại"`. Hợp lệ → lưu `pin_hash`, `activated_at`, rồi xử lý như PIN. Kích hoạt được cả khi phòng không có buổi đang mở (chỉ đặt PIN, trả `state` hiện tại).
+- **CODE (khách / người chưa có tài khoản):** `roomCode` phải là mã của buổi **đang mở của phòng chứa máy này**; `fullName` 2–100 ký tự. Luôn → `PENDING` (`verified = false`; `inRoster` = mã có trong lớp của buổi, chỉ để giáo viên tham khảo).
+- Chống dò: tối đa **5 lần sai / máy / 5 phút** (sai PIN, sai mã kích hoạt, sai mã phòng); quá → lỗi kèm `retryAfterSeconds`.
+- Một người chỉ ở **một máy**: vào ở máy khác → dòng cũ chuyển sang máy mới, máy cũ nhận `STUDENT_STATUS` `NONE`. Một máy chỉ có **một người**: người khác vào trên máy đó → người trước bị cho rời (`left_at`) và máy nhận trạng thái của người mới.
+- Người bị `REJECTED` xin vào lại → `PENDING` lần nữa (vẫn tính giới hạn sai). Người đã `ADMITTED` gửi lại (vd. sau khi Agent khởi động lại) → giữ `ADMITTED`.
+- Server trả lời **luôn** bằng `0x0081 STUDENT_STATUS` (có `error` khi thất bại; khi đó `state` là trạng thái đang có của máy).
+
+### `0x0081 STUDENT_STATUS` (v1.8)
+```json
+{ "state": "ADMITTED",
+  "session": { "id": 12, "title": "Thực hành Lab 302 – 22/11", "className": "DACS4 – Nhóm 1", "teacher": "Giảng viên Thực hành" },
+  "student": { "code": "2251220001", "name": "Nguyễn Văn An" },
+  "error": null, "retryAfterSeconds": 0 }
+```
+- `state` ∈ `NONE` (máy chưa có người vào buổi), `PENDING` (đang ở phòng chờ), `ADMITTED`, `REJECTED`.
+- `session` = buổi đang mở của phòng chứa máy; `null` = phòng không có buổi → Agent ẩn mục "Vào buổi" và đóng cửa sổ đăng nhập. `className` `null` khi buổi không gắn lớp; `teacher` = họ tên người mở buổi (`null` nếu mở bằng lịch).
+- `student` có khi `state` ≠ `NONE`.
+- Server gửi khi: máy kết nối xong (`StateRestorer`), buổi bắt đầu / kết thúc (mọi máy của phòng; đổi mã phòng thì không gửi), giáo viên **Cho vào / Từ chối**, trả lời `STUDENT_JOIN` / `STUDENT_LEAVE`, người dùng bị thay bởi người khác / chuyển sang máy khác, máy bị chuyển phòng.
+- Agent **không lưu PIN**; chỉ giữ `student` trong bộ nhớ để điền sẵn mã + họ tên ở màn hình làm bài (Kiosk).
+
+### `0x0082 STUDENT_LEAVE` (v1.8)
+0 byte. Server đặt `left_at` cho người đang ở máy (nếu có) rồi trả `STUDENT_STATUS` `NONE`.
 
 ---
 

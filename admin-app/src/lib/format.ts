@@ -108,6 +108,24 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   // v1.7
   FAILSAFE_UNLOCK: 'Fail-safe tự mở khóa',
   CANCEL_POWER: 'Hủy lệnh tắt / khởi động lại',
+  EDIT_ATTENDANCE: 'Sửa điểm danh',
+  // v1.8 – danh sách lớp, mã phòng, phòng chờ
+  CLASS_CREATE: 'Tạo lớp',
+  CLASS_UPDATE: 'Đổi tên lớp',
+  CLASS_DELETE: 'Xóa lớp',
+  CLASS_CODE_ROTATE: 'Đổi mã kích hoạt lớp',
+  CLASS_IMPORT: 'Nhập danh sách lớp',
+  STUDENT_RESET_PIN: 'Đặt lại PIN',
+  ROOM_CODE_ROTATE: 'Đổi mã phòng',
+  get PARTICIPANT_ADMIT() {
+    return `Cho vào ${getTerms().session}`;
+  },
+  get PARTICIPANT_REJECT() {
+    return `Từ chối vào ${getTerms().session}`;
+  },
+  get STUDENT_ACTIVATE() {
+    return `Kích hoạt tài khoản ${getTerms().user}`;
+  },
 };
 
 /** Tông màu nhãn thao tác (nhật ký, lịch sử lệnh). */
@@ -135,6 +153,17 @@ export const AUDIT_ACTION_TONE: Record<string, 'ok' | 'warn' | 'crit' | 'info' |
   SCHEDULE_RUN: 'info',
   FAILSAFE_UNLOCK: 'warn',
   CANCEL_POWER: 'ok',
+  EDIT_ATTENDANCE: 'info',
+  CLASS_CREATE: 'info',
+  CLASS_UPDATE: 'info',
+  CLASS_DELETE: 'crit',
+  CLASS_CODE_ROTATE: 'warn',
+  CLASS_IMPORT: 'info',
+  STUDENT_RESET_PIN: 'warn',
+  ROOM_CODE_ROTATE: 'accent',
+  PARTICIPANT_ADMIT: 'ok',
+  PARTICIPANT_REJECT: 'warn',
+  STUDENT_ACTIVATE: 'ok',
 };
 
 /** Các thao tác được coi là "lệnh" trong trang Lịch sử lệnh (docs/03 v1.3). */

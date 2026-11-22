@@ -416,6 +416,12 @@ Nguồn: gói `APP_BLOCKED` (0x0061) – Server kiểm `processName` (regex như
 
 ---
 
+### 11.2 `PUT /api/v1/sessions/{id}/attendance` — ROOM (v1.7 – sửa tay điểm danh)
+Body `{ "computerId": 3, "windowsUser": "sv01" | null, "status": "PRESENT"|"LATE"|"ABSENT"|"EXCUSED"|"AUTO", "note": "Xin nghỉ qua mail" }` → 200 **Report mới** (như 11.1).
+- Dòng phải có trong báo cáo: bản ghi (máy, tài khoản Windows) của buổi, hoặc dòng "Vắng" tự động (`windowsUser` null/"" – máy thuộc phòng, không có bản ghi). Sai → 400; `status` lạ → 400; `note` > 200 ký tự → 400. Buổi không tồn tại → 404; phòng không được phân công → 403. Áp dụng cả buổi đang mở lẫn đã kết thúc.
+- `AUTO` (hoặc thiếu) = bỏ sửa tay. Lưu bảng `attendance_overrides` (mọi tài khoản / mọi máy Admin thấy giống nhau). Audit `EDIT_ATTENDANCE` (`target_computer_id` = máy, details `session=#9, user=sv01, ABSENT -> EXCUSED, note=…` – trạng thái trước là trạng thái thật, kể cả tự động).
+- Báo cáo áp trạng thái cuối: `AttendanceRow.status` = trạng thái cuối, thêm `autoStatus` (tự tính), `overridden`, `note`, `overriddenBy` (username), `overriddenAt`. `summary` đếm **theo máy** từ trạng thái cuối: `present` = máy có ≥ 1 dòng PRESENT/LATE; `late` = máy có mặt mà không dòng nào PRESENT; `excused` (mới) = máy không có mặt nhưng có dòng EXCUSED; `absent` = phần còn lại. `SessionDto.presentCount` (danh sách buổi, `/topic/rooms/{id}/session`) cũng tính theo sửa tay. Buổi đang mở → đẩy lại `/topic/rooms/{id}/session`.
+
 ## 12. HẸN GIỜ TỰ ĐỘNG (v1.6)
 
 Quyền: ROOM theo `roomId` của lịch; **tạo / sửa / xóa / chạy ngay lịch `SHUTDOWN` chỉ ADMIN** (403 `FORBIDDEN`). Giờ là giờ địa phương theo `labmaster.timezone` (mặc định `Asia/Ho_Chi_Minh`).
@@ -460,6 +466,56 @@ Hệ thống không cố định "giảng viên / sinh viên": cơ chế vận h
 ### 13.2 `PUT /api/v1/system/terminology` — ADMIN
 Body `{ "preset": "ENTERPRISE" }` (bộ có sẵn – các trường khác bị bỏ qua) hoặc `{ "preset": "CUSTOM", "manager": "…", "user": "…", "session": "…", "exam": "…", "userCode": "…" }`. Sai → 400; không phải ADMIN → 403. Thành công: lưu DB, audit `UPDATE_TERMINOLOGY`, gửi `0x0070 SET_TERMS` tới mọi máy đang kết nối (`docs/01`), trả bộ đã lưu. Thông báo lỗi / kết quả của Server (vd. "Phòng đang có buổi học khác", "Đã bắt đầu ca thi: gửi đề…") cũng dùng bộ từ hiện hành.
 
+## 14. DANH SÁCH LỚP, MÃ PHÒNG & PHÒNG CHỜ (v1.8)
+
+Luồng: giáo viên tạo **lớp** + nhập danh sách (mã, họ tên) → đưa **mã kích hoạt lớp** cho người dùng → người dùng mở cửa sổ "Vào buổi" trên máy trạm, kích hoạt lần đầu (mã + mã kích hoạt + tự đặt PIN 4–6 số) → các buổi sau chỉ cần **mã + PIN**. Giáo viên bắt đầu buổi (chọn lớp, tùy chọn) → hệ thống sinh **mã phòng** 6 ký tự (hiển thị `K7M-2QX`, hết hạn khi buổi kết thúc). Người có trong danh sách lớp vào thẳng; người ngoài danh sách / vào bằng mã phòng chờ ở **phòng chờ** để giáo viên Cho vào / Từ chối. Giao thức máy trạm: `docs/01` `0x0080`–`0x0082`.
+
+Quyền với lớp: ADMIN mọi lớp; TEACHER chỉ lớp mình tạo (`owner_id`) – lớp của người khác → 404. Quyền với buổi / người vào buổi: ROOM (phòng của buổi).
+
+### 14.1 Lớp
+- `GET /api/v1/classes` — ANY → `[ClassDto]`, sắp theo tên.
+  `ClassDto = { id, name, activationCode: "ABCD-EFGH", ownerUsername, studentCount, activatedCount, createdAt }`
+- `POST /api/v1/classes` `{ "name": "DACS4 – Nhóm 1" }` → 201 `ClassDto` (mã kích hoạt tự sinh). Tên 1–100 ký tự.
+- `PUT /api/v1/classes/{id}` `{ "name": "…" }` → `ClassDto`.
+- `DELETE /api/v1/classes/{id}` → 204. Xóa cả danh sách; buổi cũ giữ nguyên (`class_id` → NULL), người vào buổi giữ mã + họ tên.
+- `POST /api/v1/classes/{id}/activation-code` → `ClassDto` với mã mới (mã cũ hết dùng; PIN đã đặt vẫn giữ).
+- Audit: `CLASS_CREATE`, `CLASS_UPDATE`, `CLASS_DELETE`, `CLASS_CODE_ROTATE` (details `class=#3 "DACS4 – Nhóm 1"`).
+
+### 14.2 Danh sách lớp
+- `GET /api/v1/classes/{id}/students` → `[StudentDto]` sắp theo mã. `StudentDto = { id, studentCode, fullName, activated, activatedAt }` (**không** bao giờ trả PIN / hash).
+- `POST /api/v1/classes/{id}/students` `{ "studentCode": "2251220001", "fullName": "Nguyễn Văn An" }` → 201 `StudentDto`. Mã trùng trong lớp → 409 `DUPLICATE`.
+- `POST /api/v1/classes/{id}/students/import` `{ "rows": [{ "studentCode": "…", "fullName": "…" }], "replace": false }` → `{ "added": 30, "updated": 2, "removed": 0, "skipped": [{ "row": 5, "studentCode": "x y", "reason": "Mã chỉ gồm chữ, số, . _ -" }] }`.
+  - Tối đa 1000 dòng / lần. Mã: 1–20 ký tự `[A-Za-z0-9._-]`, lưu chữ hoa; họ tên 1–100 ký tự. Dòng sai → `skipped` (không làm hỏng cả lô). Mã đã có → cập nhật họ tên (`updated`, giữ PIN). Mã lặp trong cùng file → dòng sau bị bỏ qua.
+  - `replace: true` → xóa người không có trong file (`removed`).
+  - Audit `CLASS_IMPORT` (`class=#3, added=30, updated=2, removed=0, skipped=1`).
+- `DELETE /api/v1/classes/{id}/students/{studentId}` → 204.
+- `POST /api/v1/classes/{id}/students/{studentId}/reset-pin` → `StudentDto` (`activated: false`; người dùng kích hoạt lại bằng mã kích hoạt lớp). Audit `STUDENT_RESET_PIN`.
+
+### 14.3 Buổi học gắn lớp + mã phòng
+- `POST /api/v1/rooms/{roomId}/sessions` (Mục 11) nhận thêm `classId` (tùy chọn): `{ "title": "…", "classId": 3 }`. Lớp không tồn tại / không được phép → 404.
+- `SessionDto` thêm `classId`, `className`, `roomCode` (`"K7M-2QX"` khi buổi đang mở; `null` khi đã kết thúc – mã hết hạn), `participantCount` (đã vào), `pendingCount` (đang chờ), `rosterCount` (số người trong danh sách lớp; 0 nếu không gắn lớp).
+- Mã phòng: 6 ký tự từ bảng `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (bỏ 0/O/1/I/L dễ nhầm), duy nhất trong các buổi đang mở, lưu không có dấu `-`.
+- `POST /api/v1/sessions/{id}/room-code` — ROOM → `SessionDto` với mã mới (buổi đã kết thúc → 409). Audit `ROOM_CODE_ROTATE`.
+
+### 14.4 Người vào buổi / Phòng chờ
+- `GET /api/v1/sessions/{id}/participants` — ROOM → `[ParticipantDto]` (PENDING trước, rồi theo giờ vào).
+  `ParticipantDto = { id, studentCode, fullName, status: "PENDING"|"ADMITTED"|"REJECTED", inRoster, verified, computerId, computerName, joinedAt, admittedAt, decidedBy, leftAt }`
+- `POST /api/v1/sessions/{id}/participants/{pid}/admit` → `[ParticipantDto]`. Áp dụng cho PENDING hoặc REJECTED (buổi đang mở; khác → 409). Máy của người đó nhận `STUDENT_STATUS` `ADMITTED`. Audit `PARTICIPANT_ADMIT` (`target_computer_id` = máy, details `session=#12, 2251220001 Nguyễn Văn An`).
+- `POST /api/v1/sessions/{id}/participants/{pid}/reject` → `[ParticipantDto]`. Áp dụng cho PENDING hoặc ADMITTED. Máy nhận `REJECTED`. Audit `PARTICIPANT_REJECT`.
+- Buổi kết thúc → mọi người còn ở máy được đặt `left_at = ended_at`; máy trong phòng nhận `STUDENT_STATUS` với `session: null`.
+- Kích hoạt từ máy trạm: audit `STUDENT_ACTIVATE` (user null, `target_computer_id` = máy, details `class=#3, 2251220001`).
+
+### 14.5 Báo cáo cuối buổi (bổ sung Mục 11.1)
+`Report` thêm `roster` (`null` khi buổi không gắn lớp và không có ai vào buổi):
+```json
+{ "summary": { "total": 32, "present": 28, "late": 3, "absent": 4, "guests": 1, "pending": 0, "rejected": 0 },
+  "rows": [ { "studentCode": "2251220001", "fullName": "Nguyễn Văn An", "inRoster": true, "verified": true,
+              "status": "PRESENT", "computerName": "LAB01-PC07", "joinedAt": "…", "admittedAt": "…", "leftAt": null } ] }
+```
+- Một dòng cho mỗi người trong danh sách lớp + mỗi người vào buổi không có trong danh sách (khách).
+- `status`: `PRESENT` / `LATE` (đã vào, `admitted_at` sau giờ bắt đầu + 15 phút) / `ABSENT` (trong danh sách, không vào) / `PENDING` / `REJECTED`.
+- `summary.total` = số người trong danh sách lớp; `present` (gồm trễ), `late`, `absent` chỉ tính người trong danh sách; `guests` = khách đã được cho vào; `pending`, `rejected` = mọi người ở trạng thái đó.
+
 ## 6. WEBSOCKET STOMP
 
 - **Endpoint:** `ws://<server>:8080/ws-lab` — **WebSocket thuần, KHÔNG dùng SockJS**.
@@ -487,6 +543,7 @@ Body `{ "preset": "ENTERPRISE" }` (bộ có sẵn – các trường khác bị 
 | `/topic/rooms/{roomId}/thumbnails` | S→Admin | `{"computerId":1,"jpegBase64":"/9j/...","timestamp":"..."}` | Ảnh màn hình thu nhỏ (v1.2, Mục 2.7). Chỉ gửi khi phòng có người xem |
 | `/topic/rooms/{roomId}/layout` | S→Admin | Sơ đồ phòng như Mục 9.1 | (v1.6) Sau mỗi `PUT /layout` |
 | `/topic/rooms/{roomId}/session` | S→Admin | `{"active":true,"roomId":1,"session":{...SessionDto...},"presentCount":23,"onlineCount":22,"totalComputers":30}` | (v1.6) Bắt đầu / kết thúc buổi (`active=false`, `session` = buổi vừa kết thúc) và mỗi khi máy vào / ra trong buổi đang mở |
+| `/topic/rooms/{roomId}/participants` | S→Admin | `{"sessionId":12,"participants":[...ParticipantDto...]}` | (v1.8) Danh sách người vào buổi đang mở (đủ cả danh sách) mỗi khi có người xin vào / được cho vào / bị từ chối / rời máy. Kết thúc buổi → `participants: []` |
 | `/topic/rooms/{roomId}/app-policy` | S→Admin | PolicyDto như Mục 10.1 | (v1.6) Sau mỗi lần đổi chế độ tập trung (REST hoặc lịch hẹn giờ) |
 | `/topic/app-blocks` | S→Admin | AppBlockDto như Mục 10.3 | (v1.6) Mỗi gói `APP_BLOCKED` được lưu (đã qua rate limit) |
 | `/topic/computers/events` | S→Admin | `{"type":"FAILSAFE","computerId":5,"roomId":1,"computerName":"LAB01-PC05","timestamp":"...", ...}` – thêm theo `type`: `FAILSAFE` → `silenceSeconds, states, count, at, relocked`; `MESSAGE_READ` → `messageId, readAt`; `POWER_SCHEDULED` → `action, delaySeconds, executeAt`; `POWER_CANCELLED` → `action` | (v1.7) Sự kiện riêng từng máy, gắn header phòng (lọc như các topic toàn cục khác) |

@@ -42,7 +42,7 @@ describe('filterAttendance', () => {
 describe('summarizeAttendance', () => {
   it('đếm theo dòng + tỷ lệ theo máy (1 máy 2 tài khoản tính 1)', () => {
     const s = summarizeAttendance(rows);
-    expect(s.counts).toEqual({ ALL: 5, PRESENT: 3, LATE: 1, ABSENT: 1 });
+    expect(s.counts).toEqual({ ALL: 5, PRESENT: 3, LATE: 1, ABSENT: 1, EXCUSED: 0 });
     expect(s.totalMachines).toBe(4);
     expect(s.attendedMachines).toBe(3);
     expect(s.rate).toBe(75);

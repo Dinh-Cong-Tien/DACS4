@@ -36,6 +36,13 @@ public class StateRestorer {
     private final ClassSessionService classSessions;
     private LockTimers lockTimers;
     private PowerTracker power;
+    private ParticipantService participants;
+
+    /** v1.8 (setter): STUDENT_STATUS khi máy kết nối xong / chuyển phòng. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV18(ParticipantService participants) {
+        this.participants = participants;
+    }
 
     /** v1.7 (setter): khóa có thời hạn còn lại + quên lệnh nguồn đã tới hạn khi máy kết nối lại. */
     @org.springframework.beans.factory.annotation.Autowired
@@ -110,6 +117,8 @@ public class StateRestorer {
         appPolicies.sendOnRestore(session, c.getRoomId());
         // v1.6: điểm danh (đóng interval cũ của máy, mở interval trong buổi đang mở của phòng)
         if (!session.isClosed()) classSessions.onComputerOnline(c);
+        // v1.8: trạng thái người dùng của máy trong buổi đang mở (session null nếu phòng không có buổi)
+        if (participants != null && !session.isClosed()) participants.sendStatus(session);
 
         // Gửi thất bại (socket đã đóng) → không đổi status: luồng đọc sẽ dọn phiên và ghi OFFLINE.
         if (!session.isClosed()) {

@@ -107,6 +107,14 @@ Hành động khác → `NULL`.
 ```
 Chữ thường, đuôi `.exe`, khớp `^[a-z0-9._+ -]{1,60}\.exe$`, không trùng, ≤ 200 mục (Server chuẩn hóa trước khi lưu – `docs/03` Mục 10.2).
 
+### `attendance_overrides` (v1.7)
+Sửa tay điểm danh (vd. "Vắng có phép"). Khóa duy nhất (`session_id`, `computer_id`, `windows_user`) – trùng khóa với dòng báo cáo; dòng "Vắng" tự động dùng `windows_user = ''`. `status` ∈ `PRESENT`/`LATE`/`ABSENT`/`EXCUSED` (CHECK). Xóa dòng = trở lại trạng thái tự động. Entity `AttendanceOverride` (không quan hệ JPA, chỉ cột id). Migration: `db/migrations/v1_7_attendance.sql`. API: `docs/03` Mục 11.2.
+
+### Danh sách lớp, mã phòng, phòng chờ (v1.8)
+- `student_classes` (lớp; `activation_code` 8 ký tự duy nhất, `owner_id` = người tạo), `students` (danh sách lớp; khóa `(class_id, student_code)`, `pin_hash` BCrypt của PIN 4–6 số, NULL = chưa kích hoạt), `session_participants` (người vào buổi; khóa `(session_id, student_code)`, `status` PENDING/ADMITTED/REJECTED, `left_at` NULL = đang ở máy `computer_id`).
+- `class_sessions` thêm `class_id` (NULL = không gắn lớp) và `room_code` (6 ký tự, chỉ có khi buổi đang mở – kết thúc thì đặt NULL; unique index phần `WHERE room_code IS NOT NULL`).
+- Entity không dùng quan hệ JPA, chỉ cột id (như các bảng v1.6+). Migration: `db/migrations/v1_8_roster.sql`. API: `docs/03` Mục 14; giao thức: `docs/01` `0x0080`–`0x0082`.
+
 ### `system_settings.value` (v1.7)
 Key/value JSON cấu hình hệ thống. Key `terminology` = bộ từ hiển thị (`docs/03` Mục 13):
 ```json

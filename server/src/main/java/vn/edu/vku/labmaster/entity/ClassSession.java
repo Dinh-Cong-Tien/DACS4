@@ -31,6 +31,14 @@ public class ClassSession {
     @Column(name = "ended_at")
     private LocalDateTime endedAt;
 
+    /** v1.8: lớp của buổi (null = không gắn lớp). */
+    @Column(name = "class_id")
+    private Integer classId;
+
+    /** v1.8: mã phòng 6 ký tự (không dấu "-"), chỉ có khi buổi đang mở; kết thúc → null (hết hạn). */
+    @Column(name = "room_code", length = 6)
+    private String roomCode;
+
     protected ClassSession() {}
 
     public ClassSession(Integer roomId, String title, Integer startedBy, LocalDateTime startedAt) {
@@ -56,4 +64,8 @@ public class ClassSession {
         this.endedAt = at;
     }
     public boolean isActive() { return endedAt == null; }
+    public Integer getClassId() { return classId; }
+    public void setClassId(Integer classId) { this.classId = classId; }
+    public String getRoomCode() { return roomCode; }
+    public void setRoomCode(String roomCode) { this.roomCode = roomCode; }
 }

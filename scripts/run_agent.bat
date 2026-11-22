@@ -105,7 +105,16 @@ if errorlevel 1 (
 )
 echo [OK] Agent da chay ngam. Xem trang thai: icon Hybrid LabMaster o khay he thong.
 echo      Log: %LOCALAPPDATA%\HybridLabMaster\logs
-if not "%LABMASTER_NO_PROMPT%"=="1" timeout /t 10 >nul 2>&1
+echo ============================================================================
+echo  [OK] Agent dang hoat dong va ket noi voi Server!
+echo.
+echo  * DE DUNG AGENT: Chi can BAM NUT [X] DONG CUA SO CMD NAY hoac nhan Ctrl+C.
+echo  * Khi dong cua so, Agent se TU DONG TAT va chuyen trang thai sang OFFLINE!
+echo ============================================================================
+if not "%LABMASTER_NO_PROMPT%"=="1" (
+    pause >nul
+    taskkill /F /IM LabAgent.exe >nul 2>&1
+)
 exit /b 0
 
 :try_dotnet

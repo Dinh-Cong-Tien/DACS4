@@ -394,6 +394,60 @@ public sealed record TeacherMessage(string Message, string From, int DurationSec
     }
 }
 
+/// <summary>
+/// v1.8 <c>0x0080 STUDENT_JOIN</c> (A→S, docs/01 §3). Only the fields of the chosen <c>mode</c> are written:
+/// PIN {mode, studentCode, pin}; ACTIVATE {mode, studentCode, activationCode, pin}; CODE {mode, roomCode, studentCode,
+/// fullName}. Build with <see cref="ForPin"/> / <see cref="ForActivate"/> / <see cref="ForCode"/>.
+/// The PIN only travels in this packet: the Agent never stores it.
+/// </summary>
+public sealed record StudentJoinRequest(
+    [property: JsonPropertyName("mode")] string Mode,
+    [property: JsonPropertyName("roomCode"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RoomCode,
+    [property: JsonPropertyName("studentCode")] string StudentCode,
+    [property: JsonPropertyName("activationCode"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ActivationCode,
+    [property: JsonPropertyName("pin"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Pin,
+    [property: JsonPropertyName("fullName"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FullName)
+{
+    public const string ModePin = "PIN";
+    public const string ModeActivate = "ACTIVATE";
+    public const string ModeCode = "CODE";
+
+    public static StudentJoinRequest ForPin(string studentCode, string pin)
+        => new(ModePin, null, studentCode, null, pin, null);
+
+    public static StudentJoinRequest ForActivate(string studentCode, string activationCode, string pin)
+        => new(ModeActivate, null, studentCode, activationCode, pin, null);
+
+    public static StudentJoinRequest ForCode(string roomCode, string studentCode, string fullName)
+        => new(ModeCode, roomCode, studentCode, null, null, fullName);
+
+    /// <summary>Never log the PIN.</summary>
+    public override string ToString() => $"STUDENT_JOIN {Mode} {StudentCode}";
+}
+
+/// <summary>v1.8 <c>STUDENT_STATUS.session</c>: the open session of this machine's room.</summary>
+public sealed record StudentSessionDto(
+    [property: JsonPropertyName("id")] long? Id,
+    [property: JsonPropertyName("title")] string? Title,
+    [property: JsonPropertyName("className")] string? ClassName,
+    [property: JsonPropertyName("teacher")] string? Teacher);
+
+/// <summary>v1.8 <c>STUDENT_STATUS.student</c>.</summary>
+public sealed record StudentDto(
+    [property: JsonPropertyName("code")] string? Code,
+    [property: JsonPropertyName("name")] string? Name);
+
+/// <summary>
+/// v1.8 <c>0x0081 STUDENT_STATUS</c> as received (S→A). Validated / sanitised by <c>Core.StudentStatus.FromPayload</c>;
+/// <c>retryAfterSeconds</c> is read as a number so <c>30.0</c> is accepted too.
+/// </summary>
+public sealed record StudentStatusPayload(
+    [property: JsonPropertyName("state")] string? State,
+    [property: JsonPropertyName("session")] StudentSessionDto? Session,
+    [property: JsonPropertyName("student")] StudentDto? Student,
+    [property: JsonPropertyName("error")] string? Error,
+    [property: JsonPropertyName("retryAfterSeconds")] double? RetryAfterSeconds);
+
 /// <summary>System.Text.Json is culture-invariant, so numbers always use '.' (task 2.2 AC on vi-VN Windows).</summary>
 public static class ProtocolJson
 {

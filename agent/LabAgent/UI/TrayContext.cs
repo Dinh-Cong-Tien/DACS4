@@ -18,6 +18,9 @@ internal sealed class TrayContext : ApplicationContext
     private readonly Icon _icon;
     private readonly IntPtr _iconHandle;
     private AboutForm? _about;
+    private readonly ToolStripMenuItem _studentItem = new() { Visible = false };
+    private readonly ToolStripSeparator _studentSeparator = new() { Visible = false };
+    private Core.StudentTrayAction _studentAction;
     private string _connectionStatus = "Đang kết nối tới máy chủ...";
     private bool _remoteControlActive;
     private string _remoteText = RemoteIndicatorForm.IndicatorText;
@@ -28,6 +31,9 @@ internal sealed class TrayContext : ApplicationContext
         (_icon, _iconHandle) = CreateTrayIcon();
 
         _menu = new ContextMenuStrip { ShowImageMargin = false, Font = Theme.Body };
+        _studentItem.Click += (_, _) => OnStudentItemClick();
+        _menu.Items.Add(_studentItem);       // v1.8: "Vào buổi…" / "Đang chờ duyệt…" / "Rời buổi (…)"
+        _menu.Items.Add(_studentSeparator);
         _menu.Items.Add("Thông tin", null, (_, _) => ShowAbout());
 
         _notifyIcon = new NotifyIcon
@@ -94,6 +100,45 @@ internal sealed class TrayContext : ApplicationContext
             {
                 _notifyIcon.Text = BuildNotifyText();
             }
+        }
+    }
+
+    /// <summary>v1.8: tray "Vào buổi…" clicked (UI thread).</summary>
+    public event Action? JoinSessionRequested;
+
+    /// <summary>v1.8: tray "Rời buổi (…)" clicked (UI thread).</summary>
+    public event Action? LeaveSessionRequested;
+
+    /// <summary>v1.8 menu item from <c>StudentJoinPolicy.TrayItem</c>; null hides it. UI thread only.</summary>
+    public void SetStudentItem(Core.StudentTrayItem? item)
+    {
+        _studentAction = item?.Action ?? Core.StudentTrayAction.None;
+        _studentItem.Visible = item != null;
+        _studentSeparator.Visible = item != null;
+        if (item != null)
+        {
+            _studentItem.Text = item.Text.Replace("&", "&&", StringComparison.Ordinal);
+            _studentItem.Enabled = item.Enabled;
+            _studentItem.Font = item.Action == Core.StudentTrayAction.Join ? Theme.BodySemibold : Theme.Body;
+        }
+    }
+
+    /// <summary>v1.8: admitted / rejected notice. Never takes focus. UI thread only.</summary>
+    public void ShowStudentBalloon(string text, bool warning = false)
+    {
+        _notifyIcon.ShowBalloonTip(6000, "Hybrid LabMaster", text, warning ? ToolTipIcon.Warning : ToolTipIcon.Info);
+    }
+
+    private void OnStudentItemClick()
+    {
+        switch (_studentAction)
+        {
+            case Core.StudentTrayAction.Join:
+                JoinSessionRequested?.Invoke();
+                break;
+            case Core.StudentTrayAction.Leave:
+                LeaveSessionRequested?.Invoke();
+                break;
         }
     }
 

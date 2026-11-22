@@ -69,6 +69,12 @@ internal sealed class AgentController : IDisposable
     private Image? _pendingFrame;
     private bool _firstHandshakeDone;
 
+    // v1.8 class roster + room code + waiting room (docs/01 §3 0x0080–0x0082). UI thread only except _presence.
+    private readonly StudentPresence _presence = new();
+    private StudentJoinForm? _joinForm;
+    private long? _dismissedSessionId; // the user closed the join window (or left) for this session: no auto-open
+    private string? _lastGreetedKey;   // "sessionId|CODE" already greeted: no second balloon after a reconnect
+
     // --test-remote capture (encode only, not sent) currently running; START_REMOTE replaces it with the real sink.
     private volatile bool _testCaptureActive;
     private bool _disposed;
@@ -113,6 +119,10 @@ internal sealed class AgentController : IDisposable
         _exam = new ExamController(_state, _client, _detector, _display, _ui, _machineName);
         _multicast = new MulticastReceiver(OnMulticastFrame);
         _focus = CreateFocusEnforcer();
+        _exam.StudentPrefill = () => StudentStatus.KioskPrefill(_presence.Current); // v1.8
+        _tray.JoinSessionRequested += OnTrayJoin;
+        _tray.LeaveSessionRequested += OnTrayLeave;
+        AgentTerms.Changed += OnTermsChanged;
 
         // Synchronous on the network thread, before the reader loop starts: the APP_POLICY the Server sends right
         // after the handshake must not be wiped by this reset (docs/04 §13).
@@ -168,6 +178,10 @@ internal sealed class AgentController : IDisposable
         _viewer.Close();
         _messagePopup?.Dispose();
         _powerPopup?.Dispose();
+        _joinForm?.Dispose();
+        _tray.JoinSessionRequested -= OnTrayJoin;
+        _tray.LeaveSessionRequested -= OnTrayLeave;
+        AgentTerms.Changed -= OnTermsChanged;
         _remoteBadge?.Dispose();
         Interlocked.Exchange(ref _pendingFrame, null)?.Dispose();
         _hook.UninstallHook();
@@ -226,6 +240,7 @@ internal sealed class AgentController : IDisposable
             _remoteIndicator.SetConnected(false); // remote session over: hide badge + tooltip
             ApplyRemoteIndicator();
             UpdateKeepAwake();                    // captures stopped → normal power policy again
+            ResetStudent("TCP connection lost");  // v1.8: the server re-sends STUDENT_STATUS after the handshake
         });
     }
 
@@ -457,6 +472,21 @@ internal sealed class AgentController : IDisposable
                 break;
             }
 
+            case Opcodes.StudentStatus:
+            {
+                // v1.8: malformed JSON → WARN + ignore (docs/01 §2); sanitised here, applied on the UI thread
+                StudentStatusPayload? sp = ProtocolJson.TryParse<StudentStatusPayload>(packet.Payload, "STUDENT_STATUS");
+                if (sp == null)
+                {
+                    Log.Warn($"STUDENT_STATUS without a usable payload ignored ({packet.Payload.Length} B)");
+                    break;
+                }
+
+                StudentStatus status = StudentStatus.FromPayload(sp);
+                Post(() => OnStudentStatus(status));
+                break;
+            }
+
             case Opcodes.HandshakeResp:
                 Log.Warn("Unexpected HANDSHAKE_RESP after handshake ignored");
                 break;
@@ -562,6 +592,15 @@ internal sealed class AgentController : IDisposable
         }
 
 
+        try
+        {
+            ResetStudent("fail-safe"); // v1.8: forget the session user; re-sent by the server after reconnecting
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Fail-safe: resetting the session user failed", ex);
+        }
+
         _remoteIndicator.FailSafe(); // pure; the badge is hidden by ApplyState → ApplyForms below
         _focus.Suspend("fail-safe");  // thread-safe, never throws; lifted only by a fresh APP_POLICY
         _keepAwake.Release();        // never fails (logs only); the 1 s tick re-applies if still connected + watched
@@ -619,6 +658,7 @@ internal sealed class AgentController : IDisposable
         }
 
         ApplyRemoteIndicator(); // first: hidden before a lock screen is built, never over the Lock / Kiosk
+        CloseJoinWindowIfBlocked(); // v1.8: the join window never stays behind / over the Lock, Kiosk or lecture
 
         if (_state.IsKioskModeActive)
         {
@@ -909,6 +949,164 @@ internal sealed class AgentController : IDisposable
                 TeacherMessage.DefaultFrom, 8));
         }
     }
+
+    // =====================================================================
+    // v1.8 class roster + room code + waiting room (UI thread) – independent of AgentState and the fail-safe
+    // =====================================================================
+
+    /// <summary>Lock screen, exam Kiosk or lecture viewer: the join window is never auto-opened over / under them.</summary>
+    private bool IsJoinBlocked => _state.IsInputLocked || _exam.IsKioskOpen;
+
+    private bool IsJoinWindowOpen => _joinForm is { IsDisposed: false };
+
+    private void OnStudentStatus(StudentStatus next)
+    {
+        StudentStatus previous = _presence.Update(next);
+        JoinUiDecision d = StudentJoinPolicy.Decide(previous, next,
+            new JoinUiContext(IsJoinBlocked, IsJoinWindowOpen, _dismissedSessionId, _lastGreetedKey));
+        string sessionText = next.Session?.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none";
+        Log.Info($"STUDENT_STATUS {next.State} session={sessionText}" +
+                 (next.Student != null ? $" student={next.Student.Code}" : string.Empty) +
+                 (next.Error != null ? $" error='{next.Error}'" : string.Empty));
+
+        if (d.CloseWindow)
+        {
+            CloseJoinWindow();
+        }
+        else if (IsJoinWindowOpen)
+        {
+            _joinForm!.ApplyStatus(next);
+        }
+
+        if (d.OpenWindow)
+        {
+            OpenJoinWindow();
+        }
+
+        AgentTerms t = AgentTerms.Current;
+        if (d.Greet && next.Session != null)
+        {
+            _lastGreetedKey = StudentJoinPolicy.GreetKey(next);
+            string name = next.Student is { Name.Length: > 0 } s ? s.Name : next.Student?.Code ?? t.User;
+            _tray.ShowStudentBalloon($"Đã vào {t.Session} “{next.Session.Title}” – xin chào {name}");
+        }
+
+        if (d.NotifyRejected)
+        {
+            _tray.ShowStudentBalloon($"{t.ManagerCap} đã từ chối yêu cầu vào {t.Session}. Mở biểu tượng khay để thử lại.", warning: true);
+        }
+
+        _tray.SetStudentItem(StudentJoinPolicy.TrayItem(next));
+    }
+
+    /// <summary>Disconnect / fail-safe: "no session" until the server says otherwise. Never throws.</summary>
+    private void ResetStudent(string reason)
+    {
+        StudentStatus previous = _presence.Reset();
+        if (previous.HasSession)
+        {
+            Log.Info($"Session user reset ({reason})");
+        }
+
+        CloseJoinWindow();
+        try
+        {
+            _tray.SetStudentItem(null);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Tray student item reset failed", ex);
+        }
+    }
+
+    private void OpenJoinWindow()
+    {
+        StudentStatus status = _presence.Current;
+        if (status.Session == null || IsJoinBlocked)
+        {
+            return;
+        }
+
+        if (IsJoinWindowOpen)
+        {
+            _joinForm!.ApplyStatus(status with { Error = null, RetryAfterSeconds = 0 });
+            _joinForm.Activate();
+            return;
+        }
+
+        var form = new StudentJoinForm(
+            request => _client.SendAsync(Opcodes.StudentJoin, ProtocolJson.Serialize(request)), // write lock inside
+            () => _client.SendAsync(Opcodes.StudentLeave));
+        form.ApplyStatus(status with { Error = null, RetryAfterSeconds = 0 });
+        form.FormClosed += (_, _) =>
+        {
+            if (form.ClosedByUser)
+            {
+                _dismissedSessionId = form.SessionId; // do not pop up again for this session
+            }
+
+            if (ReferenceEquals(_joinForm, form))
+            {
+                _joinForm = null;
+            }
+            // a modeless Form disposes itself after Close()
+        };
+        _joinForm = form;
+        form.Show();
+        form.Activate();
+    }
+
+    private void CloseJoinWindow()
+    {
+        StudentJoinForm? form = _joinForm;
+        _joinForm = null;
+        if (form is { IsDisposed: false })
+        {
+            try
+            {
+                form.CloseByController();
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Closing the join window failed", ex);
+            }
+        }
+    }
+
+    private void CloseJoinWindowIfBlocked()
+    {
+        if (IsJoinWindowOpen && IsJoinBlocked)
+        {
+            CloseJoinWindow();
+        }
+    }
+
+    private void OnTrayJoin()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _dismissedSessionId = null;
+        OpenJoinWindow();
+    }
+
+    private void OnTrayLeave()
+    {
+        StudentStatus status = _presence.Current;
+        if (_disposed || status.State != StudentState.Admitted)
+        {
+            return;
+        }
+
+        _dismissedSessionId = status.Session?.Id; // the NONE reply must not pop the join window up again
+        Log.Info("Tray: STUDENT_LEAVE");
+        _client.Post(Opcodes.StudentLeave);
+    }
+
+    /// <summary>AgentTerms.Changed may fire on the network thread.</summary>
+    private void OnTermsChanged() => Post(() => _tray.SetStudentItem(StudentJoinPolicy.TrayItem(_presence.Current)));
 
     // =====================================================================
     // Focus mode (docs/04 §13) – enforcer runs on its own ThreadPool timer, never on the UI thread

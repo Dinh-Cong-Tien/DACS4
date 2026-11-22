@@ -115,8 +115,9 @@ let remoteFeed: RemoteFeed | null = null;
 
 /** Mở Admin App bằng trình duyệt (vd. http://localhost:5173) thì không có window.labmaster → không chụp màn hình / gửi UDP được. */
 export const NOT_DESKTOP =
-  'Bạn đang mở Admin App trong trình duyệt web. Trình chiếu cần quyền chụp màn hình và gửi gói UDP Multicast mà chỉ ứng dụng desktop có. ' +
-  'Hãy dùng cửa sổ "Hybrid LabMaster Admin" (tự mở khi chạy npm run dev) hoặc bản cài AdminApp-Setup.exe.';
+  'Bạn đang mở Admin App trong trình duyệt web (hoặc app Desktop chưa tải xong quyền). Trình chiếu cần quyền chụp màn hình và gửi gói UDP Multicast mà chỉ ứng dụng desktop có. ' +
+  'Hãy dùng cửa sổ "Hybrid LabMaster Admin" (tự mở khi chạy npm run electron:dev) hoặc bản cài AdminApp-Setup.exe. ' +
+  'Nếu đang ở đúng cửa sổ đó mà vẫn thấy thông báo này: chờ app khởi động xong rồi bấm Ctrl+R để tải lại.';
 
 const bridge = () => (typeof window !== 'undefined' ? window.labmaster : undefined);
 

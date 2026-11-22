@@ -50,3 +50,15 @@ describe('fmtAuditDetails', () => {
     expect(splitTokens('a=1, computers=[1, 2], b=2')).toEqual(['a=1', 'computers=[1, 2]', 'b=2']);
   });
 });
+
+describe('fmtAuditDetails – v1.8 lớp / phòng chờ', () => {
+  it('lớp: tên trong ngoặc kép, kết quả nhập danh sách', () => {
+    expect(fmtAuditDetails('CLASS_CREATE', 'class=#3 "DACS4 – Nhóm 1"')).toBe('lớp #3 “DACS4 – Nhóm 1”');
+    expect(fmtAuditDetails('CLASS_IMPORT', 'class=#3, added=30, updated=2, removed=0, skipped=1')).toBe('lớp #3 · thêm 30 · cập nhật 2 · xóa 0 · bỏ qua 1');
+    expect(fmtAuditDetails('STUDENT_ACTIVATE', 'class=#3, 2251220001')).toBe('lớp #3 · 2251220001');
+  });
+  it('cho vào / từ chối: mã + họ tên', () => {
+    expect(fmtAuditDetails('PARTICIPANT_ADMIT', 'session=#12, 2251220001 Nguyễn Văn An')).toBe('phiên làm việc #12 · 2251220001 Nguyễn Văn An');
+    expect(fmtAuditDetails('ROOM_CODE_ROTATE', 'session=#12')).toBe('phiên làm việc #12');
+  });
+});

@@ -1,4 +1,4 @@
-import { AlarmClock, BellRing, CalendarCheck, ClipboardList, History, LayoutDashboard, LayoutGrid, ScrollText, Settings, UserCog } from 'lucide-react';
+import { AlarmClock, BellRing, CalendarCheck, ClipboardList, GraduationCap, History, LayoutDashboard, LayoutGrid, ScrollText, Settings, UserCog } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { getTerms } from '../../store/termsStore';
 
@@ -33,6 +33,7 @@ export const NAV: NavItem[] = [
   },
   { to: '/schedules', label: 'Hẹn giờ', icon: <AlarmClock />, group: 'Điều hành' },
   { to: '/history', label: 'Lịch sử lệnh', icon: <ScrollText />, group: 'Điều hành' },
+  { to: '/classes', label: 'Lớp học', icon: <GraduationCap />, group: 'Quản lý' },
   { to: '/admin', label: 'Quản trị', icon: <UserCog />, group: 'Quản lý', adminOnly: true },
   { to: '/audit', label: 'Nhật ký hoạt động', icon: <History />, group: 'Hệ thống', adminOnly: true },
   { to: '/settings', label: 'Cài đặt', icon: <Settings />, group: 'Hệ thống' },
@@ -52,5 +53,6 @@ export function detailLabel(pathname: string): string | null {
   if (/^\/computers\/[^/]+/.test(pathname)) return 'Chi tiết máy trạm';
   if (/^\/exams\/[^/]+/.test(pathname)) return `Chi tiết ${getTerms().exam}`;
   if (/^\/sessions\/[^/]+/.test(pathname)) return `Báo cáo ${getTerms().session}`;
+  if (/^\/classes\/[^/]+/.test(pathname)) return 'Chi tiết lớp';
   return null;
 }

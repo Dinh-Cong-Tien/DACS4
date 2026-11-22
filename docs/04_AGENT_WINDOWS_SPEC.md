@@ -345,3 +345,14 @@ Giáo viên chọn cho cả phòng: **Tắt** / **Chặn danh sách** (`BLACKLIS
 Chỉ một `APP_POLICY` mới mới gỡ tạm ngưng. Mất kết nối ngắn (< 15 s) không làm ngưng chặn cho tới khi kết nối lại.
 
 **Giới hạn đã biết:** ứng dụng UWP/Store (cửa sổ thuộc `ApplicationFrameHost` – được bảo vệ) không bị chặn bởi WHITELIST; ứng dụng chạy bằng quyền admin không tắt được từ Agent quyền user (báo `FAILED`); tên chứa ký tự ngoài regex `docs/01` (vd. chữ có dấu, đường dẫn) bị lọc bỏ.
+
+---
+
+## 14. VÀO BUỔI – DANH SÁCH LỚP + MÃ PHÒNG + PHÒNG CHỜ (v1.8, `docs/01` §3 `0x0080`–`0x0082`)
+
+- **Trạng thái** (`Core/StudentPresence.cs`): `STUDENT_STATUS` được làm sạch bằng hàm thuần `StudentStatus.FromPayload` (state lạ/thiếu → `NONE`; `student` bỏ khi `NONE`; `retryAfterSeconds` → 0–3600) và giữ trong `StudentPresence` (bản ghi bất biến, đổi nguyên tử). Mất kết nối / Fail-safe → về "không có buổi" (đóng cửa sổ, ẩn mục tray); Server gửi lại sau handshake. Agent **không lưu PIN** (chỉ nằm trong ô nhập của cửa sổ và trong gói `STUDENT_JOIN`).
+- **Cửa sổ "Vào buổi"** (`UI/StudentJoinForm`): cửa sổ thường (không TopMost, không modal, đóng được), giữa màn hình chính. Tiêu đề "`<teacher>` đã mở `<session>` “`<title>`”" + "Lớp: `<className>`". 3 mục: *Đã có tài khoản* (mã + PIN), *Kích hoạt lần đầu* (mã + mã kích hoạt lớp + PIN + nhập lại – kiểm 4–6 chữ số và khớp ở client), *Vào bằng mã phòng* (mã phòng + mã + họ tên 2–100). Lỗi `error` hiện ngay dưới form; nút gửi khóa trong lúc chờ trả lời (quá 10 s → báo "Máy chủ chưa phản hồi"); `retryAfterSeconds` > 0 → đếm ngược và khóa nút. `PENDING` → "Đang chờ `<manager>` duyệt…" + "Hủy yêu cầu" (`STUDENT_LEAVE`); `REJECTED` → dòng báo bị từ chối, cho thử lại; `ADMITTED` → đóng cửa sổ, balloon "Đã vào `<session>` … – xin chào `<name>`" (một lần cho mỗi buổi + người, không lặp sau khi kết nối lại).
+- **Tự mở** (hàm thuần `StudentJoinPolicy.Decide`): chỉ khi có `session` và `state = NONE`, cửa sổ chưa mở, **không** đang khóa màn hình / Kiosk thi / xem bài giảng, và người dùng chưa đóng cửa sổ (hoặc chưa "Rời") cho cùng `session.id`. Khi Lock / Kiosk / bài giảng bắt đầu, cửa sổ đang mở bị đóng (không tính là người dùng đóng); sau đó chỉ mở lại qua tray.
+- **Tray**: "Vào `<session>`…" (NONE / REJECTED), "Đang chờ duyệt…" (mờ, PENDING), "Rời `<session>` (`<code>` – `<name>`)" (ADMITTED → `STUDENT_LEAVE`); ẩn khi `session = null`. Mọi chữ vai trò lấy từ `AgentTerms`.
+- **Kiosk thi**: nếu đang `ADMITTED` khi Kiosk được dựng và `ExamSession` chưa có thông tin, mã + họ tên được điền sẵn (chuẩn hóa như Kiosk, chỉ đọc); sinh viên chỉ bấm "Bắt đầu làm bài". Không `ADMITTED` / dữ liệu không hợp lệ theo Kiosk → nhập tay như cũ.
+- Gửi `STUDENT_JOIN` / `STUDENT_LEAVE` qua `AgentClient.SendAsync` (cùng một write lock). Mọi xử lý UI chạy trên UI thread qua `Post`, không liên quan tới watchdog / hook.

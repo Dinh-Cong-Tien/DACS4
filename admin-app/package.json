@@ -8,6 +8,9 @@
   "main": "dist-electron/main.js",
   "type": "module",
   "scripts": {
+    "clean": "node -e \"const fs=require('fs');fs.rmSync('dist-electron',{recursive:true,force:true});\"",
+    "predev": "node -e \"const fs=require('fs');fs.rmSync('dist-electron',{recursive:true,force:true});\"",
+    "preelectron:dev": "node -e \"const fs=require('fs');fs.rmSync('dist-electron',{recursive:true,force:true});\"",
     "dev": "vite",
     "electron:dev": "vite",
     "build": "tsc --noEmit && vite build",

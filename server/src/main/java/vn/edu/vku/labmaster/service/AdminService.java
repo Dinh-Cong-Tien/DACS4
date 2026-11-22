@@ -46,6 +46,13 @@ public class AdminService {
     private final RoomAccessService access;
     private final TransactionTemplate tx;
     private AppPolicyService appPolicies;
+    private ParticipantService participants;
+
+    /** v1.8 (setter): máy chuyển phòng → người đang ở máy rời buổi của phòng cũ. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setParticipants(ParticipantService participants) {
+        this.participants = participants;
+    }
 
     /**
      * v1.6 (setter): đổi phòng máy → gửi chính sách tập trung của phòng mới. Điểm danh (đóng interval phòng cũ, mở
@@ -222,6 +229,7 @@ public class AdminService {
                 throw ApiException.conflict("INVALID_STATE", "Máy " + cur.getComputerName() + " đang thi, không chuyển phòng được");
             }
             computers.setRoom(computerId, targetRoom);
+            if (participants != null) participants.onComputerLeavingRoom(computerId, from);
             ClientSession s = registry.get(computerId);
             if (s != null) {
                 s.bind(s.computerId(), s.mac(), targetRoom, s.computerName());
@@ -265,13 +273,24 @@ public class AdminService {
 
     // ------------------------------------------------------------------ helpers
 
+    /** IPv4 "a.b.c.d" hoặc CIDR "a.b.c.d/n": mỗi số 0–255 (không số 0 đứng đầu thừa), n 0–32. */
+    static boolean validSubnet(String s) {
+        if (s == null || s.length() > 50 || !s.matches("^\\d{1,3}(\\.\\d{1,3}){3}(/\\d{1,2})?$")) return false;
+        String[] ipAndPrefix = s.split("/");
+        for (String part : ipAndPrefix[0].split("\\.")) {
+            if (part.length() > 1 && part.startsWith("0")) return false;
+            if (Integer.parseInt(part) > 255) return false;
+        }
+        return ipAndPrefix.length == 1 || Integer.parseInt(ipAndPrefix[1]) <= 32;
+    }
+
     private void applyRoom(ComputerRoom r, RoomRequest req) {
         if (req == null || req.roomName() == null || req.roomName().isBlank()) throw ApiException.badRequest("Tên phòng không được trống");
         String name = req.roomName().trim();
         if (name.length() > 100) throw ApiException.badRequest("Tên phòng tối đa 100 ký tự");
         String subnet = req.ipSubnet() == null || req.ipSubnet().isBlank() ? null : req.ipSubnet().trim();
-        if (subnet != null && (subnet.length() > 50 || !subnet.matches("^\\d{1,3}(\\.\\d{1,3}){3}(/\\d{1,2})?$"))) {
-            throw ApiException.badRequest("Dải IP dạng 192.168.1.0/24");
+        if (subnet != null && !validSubnet(subnet)) {
+            throw ApiException.badRequest("Dải IP không hợp lệ: mỗi số 0–255, phần sau dấu / từ 0–32 (vd. 192.168.1.0/24)");
         }
         r.setRoomName(name);
         r.setIpSubnet(subnet);

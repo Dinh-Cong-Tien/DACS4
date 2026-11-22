@@ -67,6 +67,12 @@ internal sealed class ExamController : IDisposable
 
     public bool IsKioskOpen => _kiosk is { IsDisposed: false };
 
+    /// <summary>
+    /// v1.8: the user admitted to the session on this machine (UI thread), used to prefill the Kiosk's code + name.
+    /// Null / returning null → manual entry.
+    /// </summary>
+    public Func<Core.StudentIdentity?>? StudentPrefill { get; set; }
+
     private bool IsVmNoticeOpen => _vmForm is { IsDisposed: false };
 
     // =====================================================================
@@ -381,7 +387,13 @@ internal sealed class ExamController : IDisposable
         bool built = !IsKioskOpen;
         if (built)
         {
-            _kiosk = new ExamKioskForm(session, _machineName);
+            Core.StudentIdentity? prefill = session.HasStudentInfo ? null : StudentPrefill?.Invoke();
+            _kiosk = new ExamKioskForm(session, _machineName, prefill);
+            if (prefill != null)
+            {
+                Log.Info($"Kiosk: student info prefilled from the session ({prefill.Code})");
+            }
+
             _kiosk.SubmitRequested += OnKioskSubmit;
             _kiosk.FocusLost += () => SendViolation(ExamViolation.FocusLost, "Foreground window changed");
             _kiosk.ResultDisplayFinished += () => CloseKiosk("result shown");

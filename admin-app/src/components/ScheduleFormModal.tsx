@@ -8,7 +8,7 @@ import type { ExamSummary, Schedule, ScheduleAction, ScheduleInput } from '../ap
 import { DAYS, DAY_SHORT, SCHEDULE_ACTIONS, SCHEDULE_TEMPLATES, actionsFor, formatRecurrence, paramsFor, validateSchedule } from '../lib/schedule';
 import { isAdmin, useAuth } from '../store/authStore';
 import { useComputers } from '../store/computerStore';
-import { useTerms } from '../store/termsStore';
+import { useTerms, type TermsView } from '../store/termsStore';
 import { FocusPolicyForm } from './FocusMode';
 import { Button, Modal, Segmented, cx, toast } from './ui';
 
@@ -30,6 +30,32 @@ function Field({ label, error, children, hint }: { label: string; error?: string
       {error ? <p className="mt-1 text-xs text-crit">{error}</p> : hint ? <p className="mt-1 text-xs text-muted">{hint}</p> : null}
     </div>
   );
+}
+
+/** Giải thích ngắn từng hành động – mô tả đúng việc hệ thống làm, dùng từ theo "Môi trường sử dụng". */
+function actionExplanation(a: ScheduleAction, t: TermsView): string {
+  switch (a) {
+    case 'WAKE_ON_LAN':
+      return 'Gửi gói Wake-on-LAN bật các máy đang tắt của phòng (máy cần bật Wake-on-LAN trong BIOS, tắt bằng Shutdown – không rút điện, cùng mạng LAN với máy chủ). Máy đang bật được bỏ qua.';
+    case 'SHUTDOWN':
+      return 'Tắt các máy đang bật của phòng (vd. cuối ngày để tiết kiệm điện). Máy đang làm bài được bỏ qua. Chỉ quản trị viên tạo được lịch này.';
+    case 'LOCK_SCREEN':
+      return `Khóa màn hình, bàn phím và chuột mọi máy của phòng, hiện lời nhắn bên dưới. Máy đang tắt sẽ bị khóa ngay khi bật lên. ${t.User} không tự mở được – chờ ${t.manager} mở khóa hoặc lịch "Mở khóa máy".`;
+    case 'UNLOCK_SCREEN':
+      return `Mở khóa mọi máy của phòng để ${t.user} dùng lại bình thường.`;
+    case 'START_SESSION':
+      return `Bắt đầu ${t.session} mới cho phòng: hệ thống tự điểm danh máy đang bật và máy kết nối sau đó. Không chạy nếu phòng đang có ${t.session} khác.`;
+    case 'END_SESSION':
+      return `Kết thúc ${t.session} đang mở của phòng: chốt thời gian trực tuyến từng máy và tạo báo cáo tổng kết (điểm danh, cảnh báo, lệnh).`;
+    case 'START_EXAM':
+      return `Bắt đầu ${t.exam} đã chọn: máy hiện đề toàn màn hình (Kiosk), chặn phím chuyển cửa sổ / phím Windows và ghi vi phạm. Đề gửi xuống không kèm đáp án. ${t.Exam} phải còn ở trạng thái Nháp.`;
+    case 'END_EXAM':
+      return `Kết thúc ${t.exam} đã chọn: máy tự nộp bài, máy chủ chấm điểm. Không cần nếu ${t.exam} tự kết thúc khi hết giờ.`;
+    case 'FOCUS_ON':
+      return `Bật kiểm soát ứng dụng: tự tắt các ứng dụng (file .exe) bị cấm, hoặc chỉ cho chạy các ứng dụng được phép. Chặn theo ứng dụng, không chặn trang web.`;
+    case 'FOCUS_OFF':
+      return `Tắt kiểm soát ứng dụng – ${t.user} chạy được mọi ứng dụng như bình thường.`;
+  }
 }
 
 export function ScheduleFormModal({
@@ -167,7 +193,7 @@ export function ScheduleFormModal({
           <Field label="Tên lịch" error={shown.name}>
             <input className="field" maxLength={100} data-autofocus value={f.name} onChange={(e) => set({ name: e.target.value })} placeholder={SCHEDULE_ACTIONS[f.action].label} />
           </Field>
-          <Field label="Hành động">
+          <Field label="Hành động" hint={actionExplanation(f.action, tm)}>
             <select className="field" value={f.action} onChange={(e) => setAction(e.target.value as ScheduleAction)}>
               {actions.map((a) => (
                 <option key={a} value={a}>

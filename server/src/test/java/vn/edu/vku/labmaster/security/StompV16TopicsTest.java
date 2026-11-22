@@ -10,7 +10,7 @@ class StompV16TopicsTest {
 
     @Test
     void roomTopics_parsedWithRoomId_strict() {
-        for (String t : new String[]{"layout", "session", "app-policy", "thumbnails"}) {
+        for (String t : new String[]{"layout", "session", "app-policy", "thumbnails", "participants"}) {
             StompDestinations.Target target = StompDestinations.parseSubscribe("/topic/rooms/12/" + t);
             assertThat(target).as(t).isEqualTo(new StompDestinations.Target(StompDestinations.Kind.ROOM, 12));
         }

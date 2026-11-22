@@ -6,6 +6,7 @@ import { errorMessage } from '../api/http';
 import type { CommandType, Computer } from '../api/types';
 import { fmtClock } from '../lib/commandSummary';
 import { fmtAgo } from '../lib/format';
+import { useAnySeated, usePersonAt } from '../store/roomExtrasStore';
 import { useTerms } from '../store/termsStore';
 import { ScreenThumb } from './ScreenThumb';
 import { StatusPill } from './StatusPill';
@@ -250,6 +251,8 @@ export const ComputerCard = memo(function ComputerCard({
   const inExam = c.status === 'IN_EXAM';
   const locked = c.status === 'LOCKED';
   const t = useTerms();
+  const person = usePersonAt(c.id);
+  const anySeated = useAnySeated();
   const m = c.latestMetrics;
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -302,6 +305,14 @@ export const ComputerCard = memo(function ComputerCard({
             {c.computerName}
           </Link>
           <div className="num truncate text-2xs text-muted">{c.ipAddress}</div>
+          {/* v1.8: người đang ngồi máy (đã vào buổi); có người ở bất kỳ máy nào → mọi thẻ chừa dòng này để thẳng hàng */}
+          {person ? (
+            <div className="truncate text-2xs font-medium text-ink/85" title={`${person.fullName} · ${t.userCode} ${person.studentCode}`}>
+              {person.fullName}
+            </div>
+          ) : (
+            anySeated && <div className="h-4" aria-hidden />
+          )}
         </div>
         {/* Huy hiệu "vừa bị chặn ứng dụng" dạng biểu tượng dưới nhãn trạng thái: cột không rộng thêm → IP không bị cắt ở thẻ hẹp,
             chiều cao đầu thẻ không đổi → các thanh chỉ số vẫn thẳng hàng giữa các thẻ. */}

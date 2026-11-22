@@ -33,6 +33,12 @@ import type {
   UserInput,
   UserRooms,
   CommandOptions,
+  AttendanceEdit,
+  ClassGroup,
+  Participant,
+  Student,
+  StudentImportResult,
+  StudentInput,
 } from './types';
 
 const V1 = '/api/v1';
@@ -180,13 +186,44 @@ export const api = {
   runScheduleNow: (id: number) => http.post<Schedule>(`${V1}/schedules/${id}/run-now`).then((r) => r.data),
 
   // --- v1.6 F4: buổi học & điểm danh ---
-  startSession: (roomId: number, title: string) => http.post<ClassSession>(`${V1}/rooms/${roomId}/sessions`, { title }).then((r) => r.data),
+  /** v1.8: classId (tùy chọn) gắn buổi với 1 lớp – người trong danh sách lớp vào thẳng, người khác chờ duyệt. */
+  startSession: (roomId: number, title: string, classId?: number | null) =>
+    http.post<ClassSession>(`${V1}/rooms/${roomId}/sessions`, classId != null ? { title, classId } : { title }).then((r) => r.data),
   endSession: (id: number) => http.post<ClassSession>(`${V1}/sessions/${id}/end`).then((r) => r.data),
   sessions: (roomId: number, limit = 20) => http.get<ClassSession[]>(`${V1}/rooms/${roomId}/sessions`, { params: { limit } }).then((r) => r.data),
   /** 204 (không có buổi đang mở) → null. */
   activeSession: (roomId: number) =>
     http.get<ClassSession | ''>(`${V1}/rooms/${roomId}/sessions/active`).then((r) => (r.status === 204 || !r.data ? null : (r.data as ClassSession))),
   sessionReport: (id: number) => http.get<SessionReport>(`${V1}/sessions/${id}/report`).then((r) => r.data),
+  /** v1.7: sửa tay 1 dòng điểm danh (vd. Vắng có phép) → báo cáo mới. */
+  editAttendance: (id: number, body: AttendanceEdit) =>
+    http.put<SessionReport>(`${V1}/sessions/${id}/attendance`, body).then((r) => r.data),
+
+  // --- v1.8: mã phòng & phòng chờ (docs/03 Mục 14.3–14.4) ---
+  /** Đổi mã phòng của buổi đang mở (mã cũ hết dùng) → SessionDto mới; buổi đã kết thúc → 409. */
+  rotateRoomCode: (sessionId: number) => http.post<ClassSession>(`${V1}/sessions/${sessionId}/room-code`).then((r) => r.data),
+  participants: (sessionId: number) => http.get<Participant[]>(`${V1}/sessions/${sessionId}/participants`).then((r) => r.data),
+  admitParticipant: (sessionId: number, pid: number) =>
+    http.post<Participant[]>(`${V1}/sessions/${sessionId}/participants/${pid}/admit`).then((r) => r.data),
+  rejectParticipant: (sessionId: number, pid: number) =>
+    http.post<Participant[]>(`${V1}/sessions/${sessionId}/participants/${pid}/reject`).then((r) => r.data),
+
+  // --- v1.8: lớp & danh sách lớp (docs/03 Mục 14.1–14.2) ---
+  classes: () => http.get<ClassGroup[]>(`${V1}/classes`).then((r) => r.data),
+  createClass: (name: string) => http.post<ClassGroup>(`${V1}/classes`, { name }).then((r) => r.data),
+  updateClass: (id: number, name: string) => http.put<ClassGroup>(`${V1}/classes/${id}`, { name }).then((r) => r.data),
+  deleteClass: (id: number) => http.delete(`${V1}/classes/${id}`).then(() => undefined),
+  /** Sinh mã kích hoạt mới (mã cũ hết dùng; PIN đã đặt vẫn giữ). */
+  rotateClassCode: (id: number) => http.post<ClassGroup>(`${V1}/classes/${id}/activation-code`).then((r) => r.data),
+  students: (classId: number) => http.get<Student[]>(`${V1}/classes/${classId}/students`).then((r) => r.data),
+  /** Mã trùng trong lớp → 409 DUPLICATE. */
+  addStudent: (classId: number, body: StudentInput) => http.post<Student>(`${V1}/classes/${classId}/students`, body).then((r) => r.data),
+  /** ≤ 1000 dòng / lần; replace = xóa người không có trong danh sách gửi lên. */
+  importStudents: (classId: number, rows: StudentInput[], replace: boolean) =>
+    http.post<StudentImportResult>(`${V1}/classes/${classId}/students/import`, { rows, replace }).then((r) => r.data),
+  deleteStudent: (classId: number, studentId: number) => http.delete(`${V1}/classes/${classId}/students/${studentId}`).then(() => undefined),
+  resetStudentPin: (classId: number, studentId: number) =>
+    http.post<Student>(`${V1}/classes/${classId}/students/${studentId}/reset-pin`).then((r) => r.data),
 
   // --- v1.6 F5: chế độ tập trung ---
   appPolicy: (roomId: number) => http.get<AppPolicy>(`${V1}/rooms/${roomId}/app-policy`).then((r) => r.data),

@@ -26,4 +26,13 @@ public interface ClassSessionRepository extends JpaRepository<ClassSession, Inte
     @Modifying(clearAutomatically = true)
     @Query("update ClassSession s set s.endedAt = :at, s.endedBy = :userId where s.id = :id and s.endedAt is null")
     int markEnded(@Param("id") Integer id, @Param("userId") Integer userId, @Param("at") LocalDateTime at);
+
+    /** v1.8: mã phòng đang được buổi (đang mở) nào dùng chưa – unique index phần room_code IS NOT NULL. */
+    boolean existsByRoomCode(String roomCode);
+
+    /** v1.8: buổi kết thúc → mã phòng hết hạn. */
+    @Transactional
+    @Modifying(clearAutomatically = true)
+    @Query("update ClassSession s set s.roomCode = null where s.id = :id")
+    int clearRoomCode(@Param("id") Integer id);
 }

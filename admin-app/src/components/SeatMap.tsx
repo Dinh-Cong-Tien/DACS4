@@ -31,7 +31,7 @@ import { loadSettings, saveSettings } from '../lib/settings';
 import { useNow } from '../hooks/useNow';
 import { useAlerts } from '../store/alertStore';
 import { useBroadcast } from '../store/broadcastStore';
-import { useRoomExtras } from '../store/roomExtrasStore';
+import { usePersonAt, useRoomExtras } from '../store/roomExtrasStore';
 import { useTerms } from '../store/termsStore';
 import { useThumbs } from '../store/thumbnailStore';
 import { ComputerMenuItems, type ComputerHandlers } from './ComputerCard';
@@ -167,6 +167,9 @@ const SeatCell = memo(function SeatCell({
   }, [menuOpen, onCloseMenu]);
   const offline = c.status === 'OFFLINE';
   const cpu = c.latestMetrics?.cpuPercent ?? null;
+  // v1.8: người đang ngồi máy (đã vào buổi) → hiện tên gọi ở góc dưới thay cho nhãn chỗ, họ tên + mã trong tooltip.
+  const person = usePersonAt(c.id);
+  const tm = useTerms();
   // Ô của máy chưa xếp chỗ nhận label "—" → mô tả bằng chữ thay vì gạch ngang trơ trọi.
   const where = label === '—' ? 'chưa xếp chỗ' : `chỗ ${label}`;
   let cellCls: string;
@@ -193,7 +196,8 @@ const SeatCell = memo(function SeatCell({
         onClick={() => onOpenMenu(menuOpen ? null : c.id)}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
-        title={`${c.computerName} · ${where} · ${STATUS_STYLE[c.status].label} – bấm để mở thao tác`}
+        title={`${c.computerName} · ${where} · ${STATUS_STYLE[c.status].label}${person ? `
+${person.fullName} · ${tm.userCode} ${person.studentCode}` : ''} – bấm để mở thao tác`}
         className={cx(
           'group flex w-full flex-col gap-1 rounded-lg border p-1.5 text-left transition-colors hover:border-line-strong focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
           cellCls,
@@ -220,7 +224,7 @@ const SeatCell = memo(function SeatCell({
         </div>
         {showThumbs && !offline && <SmallThumb id={c.id} />}
         <div className="flex items-center justify-between gap-1 text-2xs text-muted">
-          <span className="num">{label}</span>
+          {person ? <span className="min-w-0 truncate font-medium text-ink/85">{person.fullName.split(' ').pop()}</span> : <span className="num">{label}</span>}
           {/* Cùng ngưỡng màu với thanh CPU trên thẻ máy: > 85% đỏ, > 70% vàng. */}
           <span
             className={cx('num', offline || cpu == null ? 'text-muted/60' : cpu > 85 ? 'font-semibold text-crit' : cpu > 70 ? 'text-warn' : 'text-ink/80')}

@@ -63,7 +63,6 @@ export function TerminologySettings({ admin }: { admin: boolean }) {
               type="button"
               role="radio"
               aria-checked={active}
-              disabled={!admin}
               onClick={() => setPreset(p)}
               className={cx(
                 'rounded-xl border px-3.5 py-2.5 text-left transition disabled:cursor-default',
@@ -94,7 +93,6 @@ export function TerminologySettings({ admin }: { admin: boolean }) {
                 id={`term-${f.key}`}
                 className="input"
                 maxLength={TERM_MAX}
-                disabled={!admin}
                 value={custom[f.key]}
                 placeholder={f.hint}
                 onChange={(e) => setCustom((c) => ({ ...c, [f.key]: e.target.value }))}
@@ -122,7 +120,7 @@ export function TerminologySettings({ admin }: { admin: boolean }) {
           {invalid && <span className="text-xs text-crit">Nhập đủ 5 tên (tối đa {TERM_MAX} ký tự mỗi tên).</span>}
         </div>
       ) : (
-        <p className="text-xs text-muted">Chỉ quản trị viên được đổi môi trường sử dụng.</p>
+        <p className="text-xs text-muted">Bạn có thể chọn xem trước cách gọi vai trò ở trên. Chỉ tài khoản Quản trị viên (admin) mới có quyền lưu áp dụng cho toàn hệ thống.</p>
       )}
     </div>
   );

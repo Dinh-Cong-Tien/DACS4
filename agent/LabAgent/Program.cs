@@ -1,4 +1,4 @@
-﻿using LabAgent.Config;
+using LabAgent.Config;
 using LabAgent.Core;
 using LabAgent.Logging;
 using LabAgent.Preview;
@@ -62,6 +62,7 @@ internal static class Program
 
         try
         {
+            ParentProcessMonitor.StartMonitoring();
             AgentSettings settings = AgentSettings.Load();
             AgentTerms.LoadCached(); // v1.7: display words from the last connection (docs/01 §3 terms)
             CommandLineOptions cli = CommandLineOptions.Parse(args); // --server <host>[:port], --room <id> (docs/04 §0)

@@ -45,6 +45,10 @@ public final class Opcode {
 
     public static final int SET_TERMS = 0x0070;    // v1.7 – bộ từ hiển thị "Môi trường sử dụng" (S→A)
 
+    public static final int STUDENT_JOIN = 0x0080;   // v1.8 – người dùng xin vào buổi (A→S)
+    public static final int STUDENT_STATUS = 0x0081; // v1.8 – trạng thái người dùng của máy trong buổi (S→A)
+    public static final int STUDENT_LEAVE = 0x0082;  // v1.8 – người dùng rời buổi / đăng xuất (A→S)
+
     public static String name(int opcode) {
         return switch (opcode) {
             case PING -> "PING";
@@ -80,6 +84,9 @@ public final class Opcode {
             case APP_POLICY -> "APP_POLICY";
             case APP_BLOCKED -> "APP_BLOCKED";
             case SET_TERMS -> "SET_TERMS";
+            case STUDENT_JOIN -> "STUDENT_JOIN";
+            case STUDENT_STATUS -> "STUDENT_STATUS";
+            case STUDENT_LEAVE -> "STUDENT_LEAVE";
             default -> String.format("0x%04X", opcode);
         };
     }

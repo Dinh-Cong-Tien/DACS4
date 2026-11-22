@@ -25,7 +25,7 @@
 
 <h2>Tóm tắt</h2>
 <table class="legend">
-  <tr><th>Tổng số tính năng</th><td>39</td></tr>
+  <tr><th>Tổng số tính năng</th><td>40</td></tr>
   <tr><th>Mức độ hoàn thiện trung bình</th><td><b>≈ 94%</b></td></tr>
   <tr><th>Hoàn thiện 100%</th><td>21 tính năng</td></tr>
   <tr><th>90%</th><td>13 tính năng</td></tr>
@@ -158,7 +158,7 @@
       <td><ul><li>9 loại hành động: bật/tắt máy, khóa/mở, bắt đầu/kết thúc ca thi và buổi học, bật/tắt chặn ứng dụng</li><li>Lặp theo tuần hoặc 1 lần; lịch 1 lần chạy xong tự tắt</li><li>Server tắt lỡ giờ &gt; 5 phút → bỏ qua và ghi lý do; có "Chạy ngay"</li><li>Giảng viên tạo lịch Tắt máy → 403</li></ul></td>
       <td>Tất cả (Tắt máy: Quản trị)</td><td class="c">100%</td><td class="small">—</td></tr>
     <tr><td class="c">30</td><td>Điểm danh &amp; báo cáo buổi học</td><td>Tự điểm danh khi bắt đầu buổi; báo cáo + xuất file khi kết thúc.</td>
-      <td><ul><li>Điểm danh theo máy + tài khoản Windows; đổi tài khoản giữa buổi → 2 dòng</li><li>Đúng giờ / Đi trễ (sau 15 phút) / Vắng; thời gian trực tuyến trừ phần rớt mạng</li><li>Báo cáo gồm điểm danh, cảnh báo, vi phạm, ứng dụng bị chặn, lệnh giảng viên</li><li>Excel 6 sheet; PDF A4 có đánh số "Trang x/y"</li></ul></td>
+      <td><ul><li>Điểm danh theo máy + tài khoản Windows; đổi tài khoản giữa buổi → 2 dòng</li><li>Đúng giờ / Đi trễ (sau 15 phút) / Vắng; thời gian trực tuyến trừ phần rớt mạng</li><li><b>v1.7:</b> sửa tay từng dòng (vd. <b>Vắng có phép</b> khi xin nghỉ qua mail) – lưu trên máy chủ, ghi nhật ký người sửa; số tổng, PDF, Excel tính theo trạng thái đã sửa</li><li>Báo cáo gồm điểm danh, cảnh báo, vi phạm, ứng dụng bị chặn, lệnh giảng viên</li><li>Excel 6 sheet; PDF A4 có đánh số "Trang x/y"</li></ul></td>
       <td>Tất cả</td><td class="c">90%</td><td class="small">TC26 (PDF qua Electron)</td></tr>
     <tr><td class="c">31</td><td>Kiểm soát ứng dụng</td><td>Tự tắt ứng dụng không cho phép trong giờ học.</td>
       <td><ul><li>2 chế độ: chặn theo danh sách / chỉ cho phép theo danh sách; có bộ mẫu (chat, game, trình duyệt, lập trình)</li><li>Chuẩn hóa tên ("Zalo" → zalo.exe); Agent kiểm mỗi 2 giây, luôn bảo vệ tiến trình hệ thống</li><li>Báo về Server (APP_BLOCKED) → lưu DB + nhật ký chặn realtime</li><li>Máy kết nối lại nhận lại chính sách ngay</li></ul></td>
@@ -180,15 +180,18 @@
     <tr><td class="c">36</td><td>Môi trường sử dụng <b>(v1.7)</b></td><td>Hệ thống vận hành chung cho mọi nơi; chỉ cách gọi vai trò / hoạt động đổi theo nơi dùng (Cài đặt → Môi trường sử dụng).</td>
       <td><ul><li>4 lựa chọn: <b>Chung</b> (mặc định: người quản lý / người dùng / phiên làm việc / bài kiểm tra), <b>Giáo dục</b> (giảng viên / sinh viên / buổi học / ca thi), <b>Doanh nghiệp</b> (quản lý / nhân viên / ca làm việc), <b>Tùy chỉnh</b> (tự đặt 5 tên)</li><li>Chỉ quản trị viên được đổi; lưu CSDL (<code>system_settings</code>), ghi nhật ký</li><li>Đổi xong áp dụng ngay: Admin App, thông báo của Server và mọi máy trạm (opcode mới <code>0x0070 SET_TERMS</code>, máy nhớ bộ từ cả khi mất mạng)</li><li>Chỉ đổi chữ hiển thị – mã nguồn, API, CSDL, vai trò tài khoản giữ nguyên</li><li>Kiểm thử thật 17/17 mục</li></ul></td>
       <td>Quản trị</td><td class="c">100%</td><td class="small">—</td></tr>
+    <tr><td class="c">37</td><td>Danh sách lớp, Mã phòng &amp; Phòng chờ <b>(v1.8)</b></td><td>Biết đúng <b>ai</b> ngồi máy nào: điểm danh và bài làm gắn theo mã người dùng thay vì theo máy.</td>
+      <td><ul><li>Trang <b>Lớp học</b>: tạo lớp, dán danh sách từ Excel hoặc chọn file .csv / .xlsx (xem trước, báo dòng sai / trùng), mã kích hoạt lớp, đặt lại PIN, in hướng dẫn kích hoạt</li><li>Máy trạm có cửa sổ <b>Vào buổi</b>: kích hoạt lần đầu (mã + mã kích hoạt + tự đặt PIN 4–6 số), các buổi sau chỉ cần mã + PIN; người chưa có tài khoản vào bằng <b>mã phòng</b></li><li>Bắt đầu buổi chọn lớp → mã phòng 6 ký tự (vd. K7M-2QX), đổi được, hết hạn khi kết thúc buổi</li><li>Có trong danh sách + đúng PIN → vào thẳng; còn lại vào <b>Phòng chờ</b> để Cho vào / Từ chối; sai PIN 5 lần bị chặn 5 phút; một người chỉ ở một máy</li><li>Thẻ máy hiện tên người đang ngồi; màn hình làm bài tự điền mã + họ tên</li><li>Báo cáo, PDF, Excel thêm mục <b>Điểm danh theo danh sách lớp</b> (có mặt / trễ / vắng / khách); ghi nhật ký mọi thao tác</li><li>Kiểm thử thật 40/40 (giao thức) + 23/24 (giao diện, mục còn lại do bài test)</li></ul></td>
+      <td>Giảng viên, sinh viên</td><td class="c">95%</td><td class="small">Cửa sổ Vào buổi trên máy trạm chưa xem trên máy thật</td></tr>
 
     <tr class="g"><td colspan="7">9. Triển khai</td></tr>
-    <tr><td class="c">37</td><td>Script chạy &amp; cài đặt</td><td>Chạy Server / Agent, cài Agent, mở tường lửa, tạo DB, đóng gói.</td>
+    <tr><td class="c">38</td><td>Script chạy &amp; cài đặt</td><td>Chạy Server / Agent, cài Agent, mở tường lửa, tạo DB, đóng gói.</td>
       <td><ul><li>run_server / run_agent chạy được với đường dẫn có dấu tiếng Việt</li><li>install_agent: cài vào Program Files, mở UDP 5005, tự chạy khi đăng nhập</li><li>build_release: gom Agent / Server / Admin App vào thư mục release</li></ul></td>
       <td>Người triển khai</td><td class="c">70%</td><td class="small">Chưa đóng gói release trọn vẹn (Task 6.1)</td></tr>
-    <tr><td class="c">38</td><td>Chạy khác mạng (ZeroTier)</td><td>Kết nối 2 nhà khác mạng qua LAN ảo.</td>
+    <tr><td class="c">39</td><td>Chạy khác mạng (ZeroTier)</td><td>Kết nối 2 nhà khác mạng qua LAN ảo.</td>
       <td><ul><li>Tài liệu docs/09 + ma trận tính năng dùng được khi khác mạng</li><li>check_connection.bat kiểm tra đường mạng tới Server (đã chạy trên máy dev)</li></ul></td>
       <td>Người triển khai</td><td class="c">75%</td><td class="small">TC18–TC21 qua 2 mạng thật</td></tr>
-    <tr><td class="c">39</td><td>Mock Agent (test)</td><td>Giả lập 1–50 máy sinh viên bằng Python.</td>
+    <tr><td class="c">40</td><td>Mock Agent (test)</td><td>Giả lập 1–50 máy sinh viên bằng Python.</td>
       <td><ul><li>CPU/RAM thay đổi, vẽ màn hình giả, trả tiến trình</li><li>Tự tìm Server (--discover), tự làm bài (--exam), chạy nhiều bộ không trùng MAC</li></ul></td>
       <td>Tester</td><td class="c">100%</td><td class="small">—</td></tr>
   </tbody>

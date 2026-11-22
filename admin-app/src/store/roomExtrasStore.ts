@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import { create } from 'zustand';
 import { api } from '../api/endpoints';
 import { realtime } from '../api/realtime';
-import type { AppBlockEvent, AppPolicy, ClassSession, SessionEvent } from '../api/types';
+import type { AppBlockEvent, AppPolicy, ClassSession, Participant, ParticipantsEvent, SessionEvent } from '../api/types';
 import { onAccessChanged, onRoomForbidden } from '../lib/roomAccess';
 import { onBeforeLogout } from './authStore';
 
@@ -27,6 +27,10 @@ interface RoomExtras {
   sessionLoaded: boolean;
   /** Server chưa có API v1.6 (404/405) → ẩn các phần liên quan thay vì báo lỗi. */
   sessionUnsupported: boolean;
+  /** v1.8: người vào buổi đang mở (phòng chờ + đã vào); null = chưa tải / Server chưa hỗ trợ. */
+  participants: Participant[] | null;
+  /** Buổi mà `participants` thuộc về. */
+  participantsSessionId: number | null;
 }
 
 const EMPTY: Omit<RoomExtras, 'roomId'> = {
@@ -38,6 +42,8 @@ const EMPTY: Omit<RoomExtras, 'roomId'> = {
   totalComputers: null,
   sessionLoaded: false,
   sessionUnsupported: false,
+  participants: null,
+  participantsSessionId: null,
 };
 
 export const useRoomExtras = create<RoomExtras>(() => ({ roomId: null, ...EMPTY }));
@@ -78,12 +84,29 @@ export function setPolicy(roomId: number, p: AppPolicy) {
 
 export function applySessionEvent(roomId: number, e: SessionEvent) {
   if (get().roomId !== roomId) return;
+  const session = e.active ? e.session : null;
+  // Buổi kết thúc / đổi buổi → bỏ danh sách người vào của buổi cũ (buổi mới tải lại qua listener trong feed).
+  const keep = session != null && session.id === get().participantsSessionId;
   set({
-    session: e.active ? e.session : null,
+    ...(keep ? {} : { participants: null, participantsSessionId: null }),
+    session,
     presentCount: e.presentCount ?? e.session?.presentCount ?? 0,
     totalComputers: e.totalComputers ?? e.session?.totalComputers ?? null,
     sessionLoaded: true,
   });
+}
+
+/** v1.8: cập nhật danh sách người vào (REST admit/reject trả cả danh sách, hoặc topic participants). */
+export function setParticipants(roomId: number, sessionId: number | null, list: Participant[]) {
+  const st = get();
+  if (st.roomId !== roomId) return;
+  // Sự kiện của buổi khác buổi đang mở (vd. đến trễ sau khi kết thúc) → bỏ qua
+  if (sessionId != null && st.session && st.session.id !== sessionId) return;
+  if (!st.session) {
+    set({ participants: [], participantsSessionId: null });
+    return;
+  }
+  set({ participants: list, participantsSessionId: st.session.id });
 }
 
 const unsupported = (e: unknown) => {
@@ -113,16 +136,43 @@ export function useRoomExtrasFeed(roomId: number | null) {
         .activeSession(roomId)
         .then((s) => {
           if (disposed || get().roomId !== roomId) return;
-          set({ session: s, presentCount: s?.presentCount ?? 0, totalComputers: s?.totalComputers ?? null, sessionLoaded: true });
+          const keep = s != null && s.id === get().participantsSessionId;
+          set({
+            ...(keep ? {} : { participants: null, participantsSessionId: null }),
+            session: s,
+            presentCount: s?.presentCount ?? 0,
+            totalComputers: s?.totalComputers ?? null,
+            sessionLoaded: true,
+          });
         })
         .catch((e) => {
           if (!disposed && unsupported(e)) set({ sessionUnsupported: true, sessionLoaded: true });
         });
+    // v1.8: người vào buổi – tải khi có buổi mở (đổi buổi / kết nối lại); Server cũ (404/405) → để null, ẩn phần liên quan.
+    // Topic chỉ đăng ký sau khi REST participants thành công: Server cũ từ chối destination lạ bằng ERROR và đóng cả kết nối STOMP.
+    let offParticipants: (() => void) | null = null;
+    const loadParticipants = () => {
+      const sid = get().session?.id;
+      if (sid == null) return;
+      api
+        .participants(sid)
+        .then((l) => {
+          if (disposed) return;
+          setParticipants(roomId, sid, l);
+          offParticipants ??= realtime.subscribe(`/topic/rooms/${roomId}/participants`, (e: ParticipantsEvent) =>
+            setParticipants(roomId, e.sessionId ?? null, e.participants ?? []),
+          );
+        })
+        .catch(() => {});
+    };
     const loadAll = () => {
       void loadPolicy();
       void loadBlocks();
-      void loadSession();
+      void loadSession().then(() => !disposed && loadParticipants());
     };
+    const offSessionChange = useRoomExtras.subscribe((s, prev) => {
+      if (s.roomId === roomId && s.session?.id !== prev.session?.id && s.session) loadParticipants();
+    });
 
     const subs = [
       realtime.subscribe(`/topic/rooms/${roomId}/app-policy`, (p: AppPolicy) => setPolicy(roomId, p)),
@@ -146,6 +196,8 @@ export function useRoomExtrasFeed(roomId: number | null) {
       disposed = true;
       subs.forEach((u) => u());
       offConn();
+      offSessionChange();
+      offParticipants?.();
       offForbidden();
       offAccess();
     };
@@ -153,3 +205,10 @@ export function useRoomExtrasFeed(roomId: number | null) {
 }
 
 onBeforeLogout(() => set({ roomId: null, ...EMPTY }));
+
+const seated = (p: Participant) => p.status === 'ADMITTED' && !p.leftAt;
+/** v1.8: người đang ngồi máy này trong buổi đang mở (đã được cho vào, chưa rời) – thẻ máy / sơ đồ. */
+export const usePersonAt = (computerId: number) =>
+  useRoomExtras((s) => s.participants?.find((p) => p.computerId === computerId && seated(p)) ?? null);
+/** Có ít nhất 1 người đang ngồi máy → thẻ máy chừa dòng tên để các thẻ thẳng hàng. */
+export const useAnySeated = () => useRoomExtras((s) => !!s.participants?.some(seated));

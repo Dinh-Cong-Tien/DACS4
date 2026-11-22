@@ -30,6 +30,7 @@ internal sealed class ExamKioskForm : Form
 
     private readonly ExamSession _session;
     private readonly string _machineName;
+    private readonly Core.StudentIdentity? _prefill; // v1.8: admitted user → code + name already known
     private readonly System.Windows.Forms.Timer _tick = new() { Interval = 500 };
 
     // Brand strip + header
@@ -135,10 +136,16 @@ internal sealed class ExamKioskForm : Form
     private DateTime _statusEndsUtc;
     private DateTime _lastFocusLostUtc = DateTime.MinValue;
 
-    public ExamKioskForm(ExamSession session, string? machineName = null)
+    /// <param name="prefill">
+    /// v1.8: the user admitted to the session on this machine (<c>StudentStatus.KioskPrefill</c>). When given and the
+    /// session has no student info yet, code + name are filled in read-only; the student only presses "Bắt đầu làm bài".
+    /// Null → manual entry as before.
+    /// </param>
+    public ExamKioskForm(ExamSession session, string? machineName = null, Core.StudentIdentity? prefill = null)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _machineName = string.IsNullOrWhiteSpace(machineName) ? Environment.MachineName : machineName;
+        _prefill = session.HasStudentInfo ? null : prefill;
         _blocks = _session.Questions.Select((q, i) => new QuestionBlock(i, q)).ToArray();
 
         SuspendLayout();
@@ -200,6 +207,15 @@ internal sealed class ExamKioskForm : Form
         {
             _codeBox.Text = _session.StudentCode;
             _nameBox.Text = _session.StudentName;
+        }
+        else if (_prefill != null)
+        {
+            _codeBox.Text = _prefill.Code;
+            _nameBox.Text = _prefill.Name;
+            _codeBox.ReadOnly = true;
+            _nameBox.ReadOnly = true;
+            _codeBox.TabStop = false;
+            _nameBox.TabStop = false;
         }
 
         UpdateHeader();
@@ -341,7 +357,14 @@ internal sealed class ExamKioskForm : Form
         Activate();
         if (_view == KioskView.StudentInfo)
         {
-            _codeBox.Focus();
+            if (_prefill != null)
+            {
+                _startButton.Focus();
+            }
+            else
+            {
+                _codeBox.Focus();
+            }
         }
     }
 
@@ -867,7 +890,9 @@ internal sealed class ExamKioskForm : Form
 
         Theme.AddRow(card, Theme.MakeLabel("Thông tin người làm bài", Theme.Heading2, Theme.Text));
         Label intro = Theme.MakeLabel(
-            $"Nhập chính xác {Core.AgentTerms.Current.UserCode} và họ tên trước khi bắt đầu.\nThông tin không thể thay đổi sau khi bắt đầu làm bài.",
+            _prefill != null
+                ? $"Thông tin lấy từ lúc bạn vào {Core.AgentTerms.Current.Session} trên máy này.\nKiểm tra lại rồi bấm “Bắt đầu làm bài”. Thông tin không thể thay đổi sau đó."
+                : $"Nhập chính xác {Core.AgentTerms.Current.UserCode} và họ tên trước khi bắt đầu.\nThông tin không thể thay đổi sau khi bắt đầu làm bài.",
             Theme.Body, Theme.TextSecondary);
         intro.Margin = new Padding(0, 4, 0, 20);
         Theme.AddRow(card, intro);

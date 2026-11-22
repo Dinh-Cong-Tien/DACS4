@@ -63,6 +63,22 @@ function token(t: string, roomNameOf?: RoomNameOf): string {
       return `nguồn: ${v}`;
     case 'sessionId':
       return `${getTerms().session} #${v}`;
+    // v1.8: "class=#3 \"DACS4 – Nhóm 1\"", "class=#3, 2251220001"; "session=#12, 2251220001 Nguyễn Văn An"
+    case 'class':
+    case 'session': {
+      const m = /^#(\d+)\s*(?:"(.*?)")?\s*(?:,\s*(.*))?$/s.exec(v);
+      if (!m) return t;
+      const head = k === 'class' ? `lớp #${m[1]}` : `${getTerms().session} #${m[1]}`;
+      return [head + (m[2] ? ` “${m[2]}”` : ''), m[3]?.trim() || null].filter(Boolean).join(' · ');
+    }
+    case 'added':
+      return `thêm ${v}`;
+    case 'updated':
+      return `cập nhật ${v}`;
+    case 'removed':
+      return `xóa ${v}`;
+    case 'skipped':
+      return `bỏ qua ${v}`;
     case 'title':
       return `“${v}”`;
     case 'examId':
@@ -148,6 +164,18 @@ export function fmtAuditDetails(action: string, details: string | null | undefin
     if (m) return `cảnh báo ${m[1]} #${m[2]}`;
   }
   if (action === 'END_EXAM' && d === 'AUTO') return 'tự động khi hết giờ';
+  if (action === 'EDIT_ATTENDANCE') {
+    // "session=#9, user=sv01, ABSENT -> EXCUSED, note=Xin nghỉ qua mail"
+    const st: Record<string, string> = { PRESENT: 'Đúng giờ', LATE: 'Đi trễ', ABSENT: 'Vắng', EXCUSED: 'Vắng có phép', AUTO: 'Tự động' };
+    const m = /^session=#(\d+)(?:, user=([^,]*))?, ([A-Z]+) -> ([A-Z]+)(?:, note=(.*))?$/s.exec(d);
+    if (m) {
+      const parts = [`${getTerms().session} #${m[1]}`];
+      if (m[2]) parts.push(`tài khoản ${m[2]}`);
+      parts.push(`${st[m[3]] ?? m[3]} → ${st[m[4]] ?? m[4]}`);
+      if (m[5]) parts.push(`“${m[5]}”`);
+      return parts.join(' · ');
+    }
+  }
   if (!/[A-Za-z]+=|^(AUTO|FORCE|REVOKED|RELOCKED)\b/.test(d)) return d.replace(/^OFFLINE – /, 'Máy ngoại tuyến – ');
   return splitTokens(d)
     .map((t) => token(t, roomNameOf))

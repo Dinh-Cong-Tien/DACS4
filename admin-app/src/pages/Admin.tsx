@@ -11,6 +11,7 @@ import { refreshAccess } from '../lib/accessSync';
 import { allSelected, roomScope, saveRoomAssignment, toggleAllRooms, toggleRoom } from '../lib/roomAssign';
 import { useAuth } from '../store/authStore';
 import { useComputers } from '../store/computerStore';
+import { validSubnet } from '../lib/subnet';
 import { getTerms, useTerms } from '../store/termsStore';
 
 type Tab = 'users' | 'rooms' | 'computers';
@@ -762,7 +763,7 @@ function RoomDialog({ room, onClose, onSaved }: { room: Room | null; onClose: ()
     setErr(null);
     const e: { roomName?: string; ipSubnet?: string } = {};
     if (!roomName.trim()) e.roomName = 'Vui lòng nhập tên phòng.';
-    if (ipSubnet.trim() && !/^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/.test(ipSubnet.trim())) e.ipSubnet = 'Dải IP không hợp lệ. Ví dụ: 192.168.1.0/24';
+    if (ipSubnet.trim() && !validSubnet(ipSubnet.trim())) e.ipSubnet = 'Dải IP không hợp lệ: mỗi số 0–255, sau dấu / từ 0–32. Ví dụ: 192.168.1.0/24';
     setFieldErr(e);
     if (Object.keys(e).length) return;
     setBusy(true);

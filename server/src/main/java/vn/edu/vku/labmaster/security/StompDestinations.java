@@ -26,8 +26,11 @@ public final class StompDestinations {
             "/topic/computers/status", "/topic/computers/metrics", "/topic/alerts", "/topic/broadcast",
             "/topic/app-blocks", "/topic/schedules", "/topic/computers/events");
 
-    /** Topic theo phòng: thumbnails (v1.2); v1.6: layout (sơ đồ), session (buổi học), app-policy (chế độ tập trung). */
-    private static final Pattern ROOM = Pattern.compile("^/topic/rooms/(\\d{1,9})/(thumbnails|layout|session|app-policy)$");
+    /**
+     * Topic theo phòng: thumbnails (v1.2); v1.6: layout (sơ đồ), session (buổi học), app-policy (chế độ tập trung);
+     * v1.8: participants (người vào buổi / phòng chờ).
+     */
+    private static final Pattern ROOM = Pattern.compile("^/topic/rooms/(\\d{1,9})/(thumbnails|layout|session|app-policy|participants)$");
     private static final Pattern REMOTE = Pattern.compile("^/topic/remote/(\\d{1,9})$");
     private static final Pattern EXAM = Pattern.compile("^/topic/exams/(\\d{1,9})/(submissions|alerts|status)$");
     private static final Pattern REMOTE_INPUT = Pattern.compile("^/app/remote/(\\d{1,9})/input$");

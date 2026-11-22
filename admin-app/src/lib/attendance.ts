@@ -1,8 +1,8 @@
 // Điểm danh & báo cáo buổi học (v1.6 F4): lọc, tóm tắt, nhãn – hàm thuần.
 import type { AttendanceRow, AttendanceStatus } from '../api/types';
 
-export const ATTENDANCE_LABEL: Record<AttendanceStatus, string> = { PRESENT: 'Đúng giờ', LATE: 'Đi trễ', ABSENT: 'Vắng' };
-export const ATTENDANCE_TONE: Record<AttendanceStatus, 'ok' | 'warn' | 'muted'> = { PRESENT: 'ok', LATE: 'warn', ABSENT: 'muted' };
+export const ATTENDANCE_LABEL: Record<AttendanceStatus, string> = { PRESENT: 'Đúng giờ', LATE: 'Đi trễ', ABSENT: 'Vắng', EXCUSED: 'Vắng có phép' };
+export const ATTENDANCE_TONE: Record<AttendanceStatus, 'ok' | 'warn' | 'muted' | 'info'> = { PRESENT: 'ok', LATE: 'warn', ABSENT: 'muted', EXCUSED: 'info' };
 
 export type AttendanceFilter = 'ALL' | AttendanceStatus;
 
@@ -25,9 +25,9 @@ export function filterAttendance(rows: AttendanceRow[], filter: AttendanceFilter
  * (1 máy đổi tài khoản Windows giữa buổi có 2 dòng).
  */
 export function summarizeAttendance(rows: AttendanceRow[]) {
-  const c = { ALL: rows.length, PRESENT: 0, LATE: 0, ABSENT: 0 } as Record<AttendanceFilter, number>;
-  for (const r of rows) c[r.status]++;
-  const attended = new Set(rows.filter((r) => r.status !== 'ABSENT').map((r) => r.computerId));
+  const c = { ALL: rows.length, PRESENT: 0, LATE: 0, ABSENT: 0, EXCUSED: 0 } as Record<AttendanceFilter, number>;
+  for (const r of rows) c[r.status] = (c[r.status] ?? 0) + 1;
+  const attended = new Set(rows.filter((r) => r.status === 'PRESENT' || r.status === 'LATE').map((r) => r.computerId));
   const machines = new Set(rows.map((r) => r.computerId));
   const rate = machines.size ? Math.round((attended.size / machines.size) * 100) : 0;
   return { counts: c, attendedMachines: attended.size, totalMachines: machines.size, rate };

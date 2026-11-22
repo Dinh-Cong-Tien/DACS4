@@ -132,6 +132,7 @@ export default function Sessions() {
                             </Badge>
                           )}
                         </div>
+                        {s.className && <div className="truncate text-2xs text-muted">Lớp {s.className}</div>}
                       </td>
                       <td className="num whitespace-nowrap text-sm">{fmtDateTime(s.startedAt)}</td>
                       <td className="num whitespace-nowrap text-sm">{open ? '—' : fmtDateTime(s.endedAt)}</td>

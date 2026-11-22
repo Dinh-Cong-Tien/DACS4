@@ -4,6 +4,7 @@ import { ToastHost } from './components/ui';
 import Admin from './pages/Admin';
 import Alerts from './pages/Alerts';
 import AuditLog from './pages/AuditLog';
+import Classes, { ClassDetail } from './pages/Classes';
 import CommandHistory from './pages/CommandHistory';
 import ComputerDetail from './pages/ComputerDetail';
 import Dashboard from './pages/Dashboard';
@@ -40,6 +41,8 @@ export default function App() {
             <Route path="sessions" element={<Sessions />} />
             <Route path="sessions/:id" element={<SessionReport />} />
             <Route path="schedules" element={<Schedules />} />
+            <Route path="classes" element={<Classes />} />
+            <Route path="classes/:id" element={<ClassDetail />} />
             <Route path="settings" element={<Settings />} />
             {isAdmin(user) && <Route path="audit" element={<AuditLog />} />}
             {isAdmin(user) && <Route path="admin" element={<Admin />} />}

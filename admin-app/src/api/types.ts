@@ -414,6 +414,15 @@ export interface ClassSession {
   presentCount?: number | null;
   onlineCount?: number | null;
   totalComputers?: number | null;
+  /** v1.8: lớp gắn với buổi (null = không gắn lớp). */
+  classId?: number | null;
+  className?: string | null;
+  /** v1.8: mã phòng "K7M-2QX" khi buổi đang mở; null khi đã kết thúc (mã hết hạn). */
+  roomCode?: string | null;
+  /** v1.8: số người đã vào / đang chờ / trong danh sách lớp (0 nếu không gắn lớp). */
+  participantCount?: number | null;
+  pendingCount?: number | null;
+  rosterCount?: number | null;
 }
 /** /topic/rooms/{id}/session */
 export interface SessionEvent {
@@ -424,7 +433,7 @@ export interface SessionEvent {
   onlineCount?: number;
   totalComputers?: number;
 }
-export type AttendanceStatus = 'PRESENT' | 'LATE' | 'ABSENT';
+export type AttendanceStatus = 'PRESENT' | 'LATE' | 'ABSENT' | 'EXCUSED';
 export interface AttendanceRow {
   computerId: number;
   computerName: string;
@@ -436,6 +445,19 @@ export interface AttendanceRow {
   lastSeen: string | null;
   onlineMinutes: number;
   online: boolean;
+  /** v1.7: trạng thái hệ thống tự tính; khác `status` khi người quản lý đã sửa tay. */
+  autoStatus?: AttendanceStatus;
+  overridden?: boolean;
+  note?: string | null;
+  overriddenBy?: string | null;
+  overriddenAt?: string | null;
+}
+/** v1.7 – PUT /sessions/{id}/attendance. status 'AUTO' = bỏ sửa tay. */
+export interface AttendanceEdit {
+  computerId: number;
+  windowsUser: string | null;
+  status: AttendanceStatus | 'AUTO';
+  note?: string | null;
 }
 export interface SessionReport {
   session: ClassSession;
@@ -448,12 +470,87 @@ export interface SessionReport {
     violations: number;
     appBlocks: number;
     commands: number;
+    /** v1.7: số máy vắng có phép (Server cũ không gửi). */
+    excused?: number;
   };
   attendance: AttendanceRow[];
   alerts: { time: string; computerName: string; metric: string; value: number | null; status: string }[];
   violations: { time: string; computerName: string; examTitle: string | null; type: string; detail: string | null }[];
   appBlocks: { time: string; computerName: string; processName: string; windowTitle: string | null; action: string }[];
   commands: { time: string; username: string | null; action: string; target: string | null; details: string | null }[];
+  /** v1.8: điểm danh theo danh sách lớp – null khi buổi không gắn lớp và không có ai vào buổi (Server cũ: không có). */
+  roster?: RosterReport | null;
+}
+
+// ---------------- v1.8: danh sách lớp, mã phòng, phòng chờ (docs/03 Mục 14) ----------------
+
+/** ClassDto – lớp do giáo viên tạo (ADMIN thấy mọi lớp). */
+export interface ClassGroup {
+  id: number;
+  name: string;
+  /** "ABCD-EFGH" – đưa cho người dùng để kích hoạt lần đầu. */
+  activationCode: string;
+  ownerUsername?: string | null;
+  studentCount: number;
+  activatedCount: number;
+  createdAt?: string | null;
+}
+/** StudentDto – không bao giờ có PIN / hash. */
+export interface Student {
+  id: number;
+  studentCode: string;
+  fullName: string;
+  activated: boolean;
+  activatedAt: string | null;
+}
+export interface StudentInput {
+  studentCode: string;
+  fullName: string;
+}
+export interface StudentImportResult {
+  added: number;
+  updated: number;
+  removed: number;
+  skipped: { row: number; studentCode: string | null; reason: string }[];
+}
+export type ParticipantStatus = 'PENDING' | 'ADMITTED' | 'REJECTED';
+/** ParticipantDto – người vào buổi (kể cả đang chờ / bị từ chối). */
+export interface Participant {
+  id: number;
+  studentCode: string;
+  fullName: string;
+  status: ParticipantStatus;
+  /** Có trong danh sách lớp của buổi. */
+  inRoster: boolean;
+  /** Đã xác thực bằng PIN (false = vào bằng mã phòng). */
+  verified: boolean;
+  computerId: number | null;
+  computerName: string | null;
+  joinedAt: string | null;
+  admittedAt: string | null;
+  decidedBy: string | null;
+  leftAt: string | null;
+}
+/** /topic/rooms/{roomId}/participants – đủ cả danh sách; kết thúc buổi → participants: []. */
+export interface ParticipantsEvent {
+  sessionId: number | null;
+  participants: Participant[];
+}
+export type RosterStatus = 'PRESENT' | 'LATE' | 'ABSENT' | 'PENDING' | 'REJECTED';
+export interface RosterRow {
+  studentCode: string;
+  fullName: string;
+  inRoster: boolean;
+  verified: boolean;
+  status: RosterStatus;
+  computerName: string | null;
+  joinedAt: string | null;
+  admittedAt: string | null;
+  leftAt: string | null;
+}
+export interface RosterReport {
+  summary: { total: number; present: number; late: number; absent: number; guests: number; pending: number; rejected: number };
+  rows: RosterRow[];
 }
 
 /** F5: chế độ tập trung. */

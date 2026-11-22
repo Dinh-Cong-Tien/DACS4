@@ -58,7 +58,7 @@ class AttendanceTest {
     ClassSessionService svc = new ClassSessionService(sessions, records, computers, rooms, mock(UserRepository.class),
             new SessionRegistry(), new RoomLocks(), publisher, mock(AuditService.class), mock(ResourceAlertRepository.class),
             mock(ExamViolationRepository.class), mock(ExamRepository.class), mock(AppBlockEventRepository.class),
-            mock(AuditLogRepository.class));
+            mock(AuditLogRepository.class), mock(AttendanceOverrideRepository.class));
 
     final List<AttendanceRecord> db = new ArrayList<>();
     ClassSession session = new ClassSession(1, "Thực hành", 2, T0);

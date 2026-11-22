@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
 import type { SessionReport } from '../api/types';
-import { DATE_FORMAT, SHEET_NAMES, buildReportSheets, buildWorkbook, excelDate, reportFileName } from './reportXlsx';
+import { DATE_FORMAT, ROSTER_SHEET_NAME, SHEET_NAMES, buildReportSheets, buildWorkbook, excelDate, reportFileName } from './reportXlsx';
 
 const report: SessionReport = {
   session: {
@@ -78,5 +78,43 @@ describe('buildWorkbook – file .xlsx thật (exceljs)', () => {
   });
   it('tên file không dấu', () => {
     expect(reportFileName(report, 'xlsx')).toBe('BaoCao_Phong_A101_20261113_Thuc_hanh_Mang_may_tinh.xlsx');
+  });
+});
+
+describe('v1.8 – sheet "Danh sách lớp"', () => {
+  const withRoster: SessionReport = {
+    ...report,
+    session: { ...report.session, className: 'DACS4 – Nhóm 1' },
+    roster: {
+      summary: { total: 2, present: 1, late: 0, absent: 1, guests: 1, pending: 0, rejected: 0 },
+      rows: [
+        { studentCode: 'K01', fullName: 'Khách', inRoster: false, verified: false, status: 'PRESENT', computerName: 'PC03', joinedAt: '2026-11-13T07:10:00', admittedAt: '2026-11-13T07:12:00', leftAt: null },
+        { studentCode: 'SV02', fullName: 'Bình', inRoster: true, verified: false, status: 'ABSENT', computerName: null, joinedAt: null, admittedAt: null, leftAt: null },
+        { studentCode: 'SV01', fullName: 'An', inRoster: true, verified: true, status: 'PRESENT', computerName: 'PC01', joinedAt: '2026-11-13T07:01:00', admittedAt: null, leftAt: '2026-11-13T09:30:00' },
+      ],
+    },
+  };
+  it('không có roster → giữ 6 sheet cũ', () => {
+    expect(buildReportSheets(report).map((s) => s.name)).not.toContain(ROSTER_SHEET_NAME);
+  });
+  it('có roster → sheet thứ 3, sắp theo danh sách rồi khách, giờ vào = lúc được cho vào', () => {
+    const sheets = buildReportSheets(withRoster);
+    expect(sheets[2].name).toBe(ROSTER_SHEET_NAME);
+    const rows = sheets[2].rows;
+    for (const r of rows) expect(r).toHaveLength(sheets[2].headers.length);
+    expect(rows.map((r) => r[1])).toEqual(['SV01', 'SV02', 'K01']);
+    expect(rows.map((r) => r[4])).toEqual(['Đúng giờ', 'Vắng', 'Đúng giờ']);
+    expect(rows[2][3]).toBe('Khách');
+    expect((rows[2][6] as Date).getUTCMinutes()).toBe(12);
+    expect(rows.map((r) => r[8])).toEqual(['PIN', '', 'Mã phòng']);
+    expect(sheets[0].rows.find((r) => r[0] === 'Lớp')?.[1]).toBe('DACS4 – Nhóm 1');
+    expect(sheets[0].rows.find((r) => r[0] === 'Khách được cho vào')?.[1]).toBe(1);
+  });
+  it('ghi được file .xlsx với 7 sheet', async () => {
+    const buf = await buildWorkbook(ExcelJS, withRoster).xlsx.writeBuffer();
+    const back = new ExcelJS.Workbook();
+    await back.xlsx.load(buf as ArrayBuffer);
+    expect(back.worksheets).toHaveLength(7);
+    expect(back.getWorksheet(ROSTER_SHEET_NAME)!.getRow(2).getCell(7).numFmt).toBe(DATE_FORMAT);
   });
 });
