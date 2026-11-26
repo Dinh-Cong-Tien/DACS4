@@ -38,9 +38,13 @@ public class BroadcastController {
      * v1.6: body tùy chọn – {@code computerIds}: chỉ chiếu cho các máy đã chọn (không gửi / rỗng = cả phòng);
      * {@code sourceComputerId}: chiếu màn hình của MÁY SINH VIÊN này (Student Showcase) thay cho màn hình giáo viên.
      */
-    public record StartRequest(List<Integer> computerIds, Integer sourceComputerId) {
+    public record StartRequest(List<Integer> computerIds, Integer sourceComputerId, List<String> senderHosts, Integer senderPort) {
         public StartRequest(List<Integer> computerIds) {
-            this(computerIds, null);
+            this(computerIds, null, null, null);
+        }
+
+        public StartRequest(List<Integer> computerIds, Integer sourceComputerId) {
+            this(computerIds, sourceComputerId, null, null);
         }
     }
 
@@ -53,7 +57,24 @@ public class BroadcastController {
         access.requireRoom(user, roomId);
         Set<Integer> targets = requireTargets(roomId, body);
         BroadcastService.Source source = requireSource(roomId, body);
-        return broadcast.start(roomId, targets, source, cid, user);
+        return broadcast.start(roomId, targets, source, cid, user, requireSenders(body));
+    }
+
+    private static final java.util.regex.Pattern IPV4 = java.util.regex.Pattern.compile(
+            "^(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}$");
+
+    /** v1.8.1 (docs/03 Mục 3.1): {@code senderHosts} tối đa 16 IPv4 hợp lệ, {@code senderPort} 1–65535; không gửi → null. */
+    static BroadcastService.Senders requireSenders(StartRequest body) {
+        if (body == null || body.senderHosts() == null || body.senderHosts().isEmpty()) return null;
+        if (body.senderHosts().size() > 16) throw ApiException.badRequest("senderHosts tối đa 16 địa chỉ");
+        int port = body.senderPort() == null ? 0 : body.senderPort();
+        if (port < 1 || port > 65535) throw ApiException.badRequest("senderPort phải trong khoảng 1–65535");
+        List<String> hosts = new java.util.ArrayList<>();
+        for (String h : body.senderHosts()) {
+            if (h == null || !IPV4.matcher(h).matches()) throw ApiException.badRequest("senderHosts có địa chỉ không hợp lệ: " + h);
+            if (!hosts.contains(h)) hosts.add(h);
+        }
+        return new BroadcastService.Senders(List.copyOf(hosts), port);
     }
 
     /** Máy nguồn phải tồn tại, thuộc đúng phòng và đang có phiên TCP (không thì 400). */

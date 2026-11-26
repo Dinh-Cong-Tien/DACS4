@@ -119,12 +119,23 @@ export const api = {
    * v1.6: computerIds = chỉ chiếu cho các máy đã chọn; null/rỗng = cả phòng.
    * F1: sourceComputerId ≠ null → chiếu màn hình máy sinh viên đó (Server tự loại máy nguồn khỏi danh sách nhận).
    */
-  broadcastStart: (roomId: number, computerIds?: number[] | null, sourceComputerId?: number | null) => {
-    const body: { computerIds?: number[]; sourceComputerId?: number } = {};
+  broadcastStart: (
+    roomId: number,
+    computerIds?: number[] | null,
+    sourceComputerId?: number | null,
+    senders?: { hosts: string[]; port: number } | null,
+  ) => {
+    const body: { computerIds?: number[]; sourceComputerId?: number; senderHosts?: string[]; senderPort?: number } = {};
     if (computerIds && computerIds.length) body.computerIds = computerIds;
     if (sourceComputerId != null) body.sourceComputerId = sourceComputerId;
+    // v1.8.1 (docs/03 Mục 3.1): địa chỉ máy này → Agent khác mạng gửi gói chào về để nhận hình gửi thẳng
+    if (senders && senders.hosts.length && senders.port > 0) {
+      body.senderHosts = senders.hosts.slice(0, 16);
+      body.senderPort = senders.port;
+    }
     return http
-      .post<BroadcastStartResponse>(`${V1}/rooms/${roomId}/broadcast/start`, Object.keys(body).length ? body : null)
+      // Luôn gửi JSON (cả phòng = {}): body null khiến axios gắn Content-Type x-www-form-urlencoded → Server 500.
+      .post<BroadcastStartResponse>(`${V1}/rooms/${roomId}/broadcast/start`, body)
       .then((r) => r.data);
   },
   broadcastStop: (roomId: number, force = false, token?: string | null) =>

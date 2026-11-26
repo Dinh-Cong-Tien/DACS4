@@ -14,7 +14,9 @@ export default defineConfig(({ mode }) => ({
           vite: { build: { outDir: 'dist-electron', rollupOptions: { external: ['electron'] } } },
         },
         {
-          entry: 'electron/preload.ts',
+          // KHÔNG dùng `entry` ở đây: plugin sẽ tự thêm lib.formats ["es"] (vì "type": "module") và Vite GỘP mảng
+          // thành ["es","cjs"] → 2 bản cùng ghi preload.cjs, bản ESM ghi sau làm preload lỗi cú pháp trong sandbox
+          // (window.labmaster mất → Trình chiếu báo "chưa tải xong quyền"). Chỉ khai báo lib bên dưới = đúng 1 bản CJS.
           onstart({ reload }) {
             reload();
           },

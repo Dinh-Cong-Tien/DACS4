@@ -67,6 +67,15 @@ public class BroadcastService {
         }
     }
 
+    /**
+     * v1.8.1: địa chỉ IPv4 + cổng UDP của máy Admin đang phát (docs/01 Mục 7.2). Gửi kèm BROADCAST_START để máy trạm ở
+     * mạng khác (Tailscale, khác subnet – không có multicast) gửi gói chào ngược về → tường lửa Windows của máy trạm cho
+     * hình gửi thẳng (unicast) đi vào. null = Admin không gửi → payload như cũ.
+     */
+    public record Senders(java.util.List<String> hosts, int port) {}
+
+    private volatile Senders senders;
+
     private volatile Active active;
     private final Object stateLock = new Object();
     private final ConcurrentHashMap<String, ScheduledFuture<?>> autoStops = new ConcurrentHashMap<>();
@@ -128,6 +137,12 @@ public class BroadcastService {
      *               Máy nguồn luôn bị loại khỏi tập nhận; tập {@code targets} rỗng sau khi loại → 400.
      */
     public Map<String, Object> start(Integer roomId, Set<Integer> targets, Source source, String clientId, AuthUser user) {
+        return start(roomId, targets, source, clientId, user, null);
+    }
+
+    /** v1.8.1: như trên + {@code senders} (địa chỉ máy Admin, có thể null) đưa vào payload BROADCAST_START. */
+    public Map<String, Object> start(Integer roomId, Set<Integer> targets, Source source, String clientId, AuthUser user,
+                                     Senders senders) {
         Set<Integer> t = targets == null || targets.isEmpty() ? null : new LinkedHashSet<>(targets);
         Set<Integer> excluded = Set.of();
         if (source != null) {
@@ -139,7 +154,14 @@ public class BroadcastService {
         }
         Set<Integer> frozen = t == null ? null : Set.copyOf(t);
         synchronized (opLock) {
-            return doStart(roomId, frozen, excluded, source, clientId, user);
+            Senders before = this.senders;
+            this.senders = senders;
+            try {
+                return doStart(roomId, frozen, excluded, source, clientId, user);
+            } catch (RuntimeException e) {
+                this.senders = before; // 409 / 404: buổi phát đang chạy (của người khác) giữ nguyên địa chỉ của họ
+                throw e;
+            }
         }
     }
 
@@ -289,7 +311,16 @@ public class BroadcastService {
     }
 
     public Map<String, Object> startPayload() {
-        return Map.of("group", props.multicast().group(), "port", props.multicast().port());
+        Senders s = senders;
+        if (s == null || s.hosts() == null || s.hosts().isEmpty()) {
+            return Map.of("group", props.multicast().group(), "port", props.multicast().port());
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("group", props.multicast().group());
+        m.put("port", props.multicast().port());
+        m.put("senderHosts", s.hosts());
+        m.put("senderPort", s.port());
+        return m;
     }
 
     /**

@@ -112,7 +112,7 @@ Có hai loại, và khác biệt này **quyết định chức năng nào của 
 | Gửi tin nhắn, Reboot/Shutdown, Task Manager | ✅ | ✅ | ✅ | ✅ |
 | Lưới màn hình (thumbnail) | ✅ | ✅ | ✅ (chậm hơn nếu mạng yếu) | ✅ |
 | Remote Desktop 1-1 | ✅ ≥10 fps | ✅ | ⚠️ fps và độ trễ phụ thuộc tốc độ **upload** nhà sinh viên | ⚠️ như C |
-| Phát bài giảng (Multicast) | ✅ | ❌ | ⚠️ chạy được, giật hơn; phụ thuộc upload nhà giáo viên | ❌ |
+| Phát bài giảng (Multicast) | ✅ | ⚠️ v1.8.1: gửi thẳng (unicast) – `docs/01` Mục 7.2 | ⚠️ chạy được, giật hơn; phụ thuộc upload nhà giáo viên | ⚠️ v1.8.1: gửi thẳng (unicast) + gói chào mở tường lửa – `docs/01` Mục 7.2; mỗi máy tốn ~1,5–3 Mbps upload của máy giảng viên |
 | Thi Kiosk, chống gian lận, chấm điểm | ✅ | ✅ | ✅ | ✅ |
 | Wake-on-LAN | ✅ | ❌ | ❌ | ❌ |
 | Admin App ở máy khác máy Server | ✅ | ✅ | ✅ | ✅ |
@@ -267,7 +267,7 @@ Admin App chỉ cần tới được `http://<IP Server>:8080`: *Cài đặt →
 
 ### 5.4 Kịch bản B (khác subnet trong trường) và D (Tailscale)
 - **B:** không cần cài gì thêm. Chỉ cần router cho phép TCP 8888/8080 giữa hai subnet. Agent chạy `--server <IP thật của Server>`. Hỏi bộ phận mạng nếu bị chặn.
-- **D:** cả hai máy đăng nhập Tailscale cùng tài khoản/tailnet. Agent `--server <IP 100.x.y.z của Server>`. Không phát bài giảng được (Mục 1.5).
+- **D:** cả hai máy đăng nhập Tailscale cùng tài khoản/tailnet. Agent `--server <IP 100.x.y.z của Server>`. Multicast không đi qua Tailscale (Mục 1.5); từ v1.8.1 Admin App tự gửi thẳng hình tới máy khác mạng (`docs/01` Mục 7.2).
 
 ---
 

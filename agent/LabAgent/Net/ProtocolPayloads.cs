@@ -180,7 +180,9 @@ public sealed record AppBlockedReport(
 /// <summary><c>0x0050 BROADCAST_START</c>.</summary>
 public sealed record BroadcastStartPayload(
     [property: JsonPropertyName("group")] string? Group,
-    [property: JsonPropertyName("port")] int? Port);
+    [property: JsonPropertyName("port")] int? Port,
+    [property: JsonPropertyName("senderHosts")] string[]? SenderHosts = null,
+    [property: JsonPropertyName("senderPort")] int? SenderPort = null);
 
 /// <summary><c>0x0013 INPUT_EVENT</c>.</summary>
 public sealed record InputEventPayload(

@@ -10,9 +10,10 @@ import type { ApiError, BroadcastEvent, BroadcastSource, RemoteFrame } from '../
 import { DIFF_H, DIFF_W, FrameChangeDetector, toLuma, wireBytes } from '../lib/frameDiff';
 import { RemoteJpegFrameSource, ScreenFrameSource, type FrameSource } from '../lib/frameSource';
 import { enqueueRemote, holdRemote } from '../lib/remoteSession';
-import { loadSettings } from '../lib/settings';
+import { loadSettings, saveSettings } from '../lib/settings';
+import { pickBroadcastNic } from '../lib/subnet';
 import { onBeforeLogout, useAuth } from './authStore';
-import { onStatusChange } from './computerStore';
+import { onStatusChange, useComputers } from './computerStore';
 
 type Phase = 'idle' | 'starting' | 'live' | 'stopping';
 
@@ -163,7 +164,52 @@ function closeRemoteFeed(feed: RemoteFeed | null) {
   if (feed.release()) void enqueueRemote(feed.id, () => api.remoteStop(feed.id)).catch(() => {});
 }
 
+/**
+ * v1.8.1 (docs/01 Mục 7.2) – máy khác mạng (Tailscale, khác subnet) không nhận được multicast: Admin gửi thẳng cho
+ * chúng. `senders` = IPv4 của máy này + cổng socket gửi thẳng → gửi kèm mọi lần gọi REST broadcast/start để Server báo
+ * Agent gửi gói chào về (mở tường lửa phía máy trạm).
+ */
+let senders: { hosts: string[]; port: number } | null = null;
+let targetsTimer: ReturnType<typeof setInterval> | null = null;
+let lastTargetKey = '';
+
+async function prepareSenders() {
+  try {
+    senders = (await bridge()?.broadcastPrepare?.()) ?? null;
+  } catch {
+    senders = null; // Admin App cũ / lỗi mở socket → chỉ multicast như trước
+  }
+  return senders;
+}
+
+/** IP các máy đang online sẽ nhận hình (cả phòng hoặc các máy đã chọn; bỏ máy nguồn showcase). */
+function targetIps(targets: number[] | null, excludeId: number | null): string[] {
+  return Object.values(useComputers.getState().computers)
+    .filter((c) => c.status !== 'OFFLINE' && c.ipAddress && c.id !== excludeId && (targets == null || targets.includes(c.id)))
+    .map((c) => c.ipAddress);
+}
+
+/** Máy vào phòng / đổi IP giữa buổi → cập nhật danh sách gửi thẳng (3 giây/lần, chỉ gọi IPC khi có thay đổi). */
+function startTargetSync() {
+  if (targetsTimer) clearInterval(targetsTimer);
+  lastTargetKey = '';
+  const sync = () => {
+    const st = get();
+    if (st.phase !== 'live') return;
+    const ips = targetIps(st.targets, st.sourceComputerId);
+    const key = ips.slice().sort().join(',');
+    if (key === lastTargetKey) return;
+    lastTargetKey = key;
+    void bridge()?.broadcastSetTargets?.(ips)?.catch(() => {});
+  };
+  sync();
+  targetsTimer = setInterval(sync, 3000);
+}
+
 function stopPipeline() {
+  if (targetsTimer) clearInterval(targetsTimer);
+  targetsTimer = null;
+  senders = null; // socket gửi thẳng đóng cùng broadcastStop
   source?.stop();
   source = null;
   if (loop) clearInterval(loop);
@@ -268,6 +314,35 @@ function startFrameLoop(src: FrameSource) {
 let generation = 0;
 
 /**
+ * Đảm bảo có card mạng hợp lệ để phát. Card đã lưu còn trên máy → giữ. Chưa chọn / card đã lưu không còn (đổi mạng,
+ * DHCP cấp IP mới) → tự chọn card thuộc dải IP của phòng (hoặc card thật duy nhất) và lưu lại.
+ * @return null nếu dùng được; chuỗi lỗi để hiện cho người dùng nếu không tự chọn được. Trình duyệt web (không có
+ * window.labmaster) → null: bước chụp màn hình phía sau sẽ báo NOT_DESKTOP.
+ */
+async function ensureBroadcastNic(roomId: number): Promise<string | null> {
+  const b = bridge();
+  if (!b) return null;
+  const saved = loadSettings().nicAddress;
+  let nics: { name: string; address: string }[] = [];
+  try {
+    nics = await b.listNetworkInterfaces();
+  } catch {
+    return saved ? null : NO_NIC;
+  }
+  if (saved && nics.some((n) => n.address === saved)) return null;
+  const room = useComputers.getState().rooms.find((r) => r.id === roomId);
+  const pick = pickBroadcastNic(nics, room?.ipSubnet);
+  if (pick) {
+    saveSettings({ nicAddress: pick.address });
+    return null;
+  }
+  return saved
+    ? `Card mạng trình chiếu đã chọn (${saved}) không còn trên máy này – có thể máy vừa đổi mạng hoặc đổi IP. Vào Cài đặt → "Card mạng trình chiếu" và chọn lại card LAN của phòng máy.`
+    : NO_NIC;
+}
+const NO_NIC = 'Chưa chọn card mạng trình chiếu và không tự nhận ra card LAN của phòng máy (máy có nhiều card mạng, không card nào thuộc dải IP của phòng). Vào Cài đặt → "Card mạng trình chiếu" và chọn card LAN của phòng máy.';
+
+/**
  * Bắt đầu chiếu. `showcase` ≠ null → chiếu màn hình máy sinh viên đó (Server loại máy nguồn khỏi danh sách nhận,
  * máy nguồn vẫn dùng bình thường); null → màn hình giáo viên.
  */
@@ -275,10 +350,12 @@ export async function startBroadcast(roomId: number, targets: number[] | null = 
   if (get().phase !== 'idle') return;
   // Phải phát ra đúng card LAN của phòng máy (docs/06 Mục 1 bước 4) – máy có VMware/VPN mà để
   // hệ điều hành tự chọn thì gói Multicast có thể đi sai card và sinh viên không nhận được hình.
-  if (bridge() && !loadSettings().nicAddress) {
-    set({ error: 'Chưa chọn card mạng trình chiếu. Vào Cài đặt → "Card mạng trình chiếu" và chọn card LAN của phòng máy.' });
+  const nicError = await ensureBroadcastNic(roomId);
+  if (nicError) {
+    set({ error: nicError });
     return;
   }
+  if (get().phase !== 'idle') return; // bấm 2 lần trong lúc đang dò card mạng
   const gen = ++generation;
   const cancelled = () => gen !== generation;
   const token = useAuth.getState().token; // dùng khi phải dọn dẹp sau khi đã đăng xuất
@@ -338,11 +415,13 @@ export async function startBroadcast(roomId: number, targets: number[] | null = 
   let restStarted = false;
   let udpStarted = false;
   try {
-    const r = await api.broadcastStart(roomId, tg, showcase?.sourceComputerId ?? null);
+    await prepareSenders();
+    if (cancelled()) throw new Error('cancelled');
+    const r = await api.broadcastStart(roomId, tg, showcase?.sourceComputerId ?? null, senders);
     restStarted = true;
     if (cancelled()) throw new Error('cancelled');
     const nic = loadSettings().nicAddress;
-    await bridge()!.broadcastStart(nic, r.group, r.port);
+    await bridge()!.broadcastStart(nic, r.group, r.port, targetIps(tg, showcase?.sourceComputerId ?? null));
     udpStarted = true;
     if (cancelled()) throw new Error('cancelled');
     detector.reset();
@@ -360,6 +439,7 @@ export async function startBroadcast(roomId: number, targets: number[] | null = 
     });
     stream?.getVideoTracks()[0]?.addEventListener('ended', () => void stopBroadcast(true));
     startFrameLoop(src);
+    startTargetSync();
   } catch (e) {
     dropSource();
     if (udpStarted) void bridge()?.broadcastStop().catch(() => {});
@@ -406,8 +486,9 @@ export async function switchBroadcastSource(next: ShowcaseSource | null): Promis
       stream = await captureScreen();
       src = new ScreenFrameSource(stream);
     }
-    const r = await api.broadcastStart(st.roomId, st.targets, next?.sourceComputerId ?? null);
+    const r = await api.broadcastStart(st.roomId, st.targets, next?.sourceComputerId ?? null, senders);
     if (get().phase !== 'live') throw new Error('cancelled');
+    lastTargetKey = ''; // máy nguồn cũ trở thành máy nhận (và ngược lại) → lần đồng bộ kế tiếp gửi lại danh sách
     // thay vòng phát: dừng nguồn cũ (giữ socket UDP), đóng Remote của máy nguồn cũ
     if (loop) clearInterval(loop);
     if (statsTimer) clearInterval(statsTimer);
@@ -499,9 +580,10 @@ export function initBroadcastSync(): () => void {
         void enqueueRemote(id, () => api.remoteStart(id)).catch(() => {});
       }
       // idempotent: Server khởi động lại vẫn biết phòng đang phát (cùng tập máy + cùng máy nguồn)
-      const r = await api.broadcastStart(roomId, targets, sourceComputerId);
+      // phải gửi lại địa chỉ máy này – không thì Server khởi động lại sẽ báo Agent payload không có senderHosts
+      const r = await api.broadcastStart(roomId, targets, sourceComputerId, senders ?? (await prepareSenders()));
       if (r.group !== group || r.port !== port) {
-        await bridge()!.broadcastStart(loadSettings().nicAddress, r.group, r.port);
+        await bridge()!.broadcastStart(loadSettings().nicAddress, r.group, r.port, targetIps(targets, sourceComputerId));
         set({ group: r.group, port: r.port });
       }
     } catch (e) {

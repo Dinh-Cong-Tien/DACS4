@@ -73,8 +73,8 @@ ipcMain.handle('labmaster:get-screen-source', async () => {
   return primary.id;
 });
 
-ipcMain.handle('labmaster:broadcast-start', (_e, nic: string, group: string, port: number) =>
-  broadcaster.start(nic, group, port),
+ipcMain.handle('labmaster:broadcast-start', (_e, nic: string, group: string, port: number, unicastTargets?: string[]) =>
+  broadcaster.start(nic, group, port, unicastTargets ?? []),
 );
 ipcMain.on('labmaster:broadcast-frame', (_e, buf: ArrayBuffer) => {
   try {
@@ -85,6 +85,9 @@ ipcMain.on('labmaster:broadcast-frame', (_e, buf: ArrayBuffer) => {
   }
 });
 ipcMain.handle('labmaster:broadcast-stop', () => broadcaster.stop());
+// v1.8.1 (docs/01 Mục 7.2): địa chỉ + cổng của socket gửi thẳng – gửi kèm REST broadcast/start cho Server báo Agent.
+ipcMain.handle('labmaster:broadcast-prepare', () => broadcaster.prepareUnicast());
+ipcMain.handle('labmaster:broadcast-targets', (_e, targets: string[]) => broadcaster.setTargets(Array.isArray(targets) ? targets : []));
 ipcMain.handle('labmaster:app-version', () => app.getVersion());
 
 // v1.6 F4: xuất báo cáo buổi học ra PDF – in chính trang đang mở (CSS @media print chỉ giữ bản in A4 `.print-root`)

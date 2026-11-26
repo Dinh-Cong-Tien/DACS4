@@ -244,6 +244,7 @@ Top 30 tiến trình theo RAM (`WorkingSet64`), sắp xếp giảm dần.
 { "group": "239.255.42.99", "port": 5005 }
 ```
 Giá trị lấy từ cấu hình Server (`MULTICAST_GROUP_IP`, `MULTICAST_PORT`). Agent **dùng group/port trong payload**; `MulticastGroup`/`MulticastPort` trong `appsettings.json` chỉ là giá trị dự phòng khi payload rỗng.
+v1.8.1: thêm tùy chọn `senderHosts` (mảng IPv4 của máy Admin, ≤ 16) + `senderPort` – Agent gửi gói chào RX_HELLO về đó để nhận được hình gửi thẳng khi khác mạng (Mục 7.2). Agent cũ bỏ qua 2 trường này.
 
 ### `0x0010 START_REMOTE` – payload tùy chọn (v1.6)
 Mặc định 0 byte như cũ. Từ v1.6 Server có thể gửi kèm JSON:
@@ -410,6 +411,27 @@ Mạng phòng lab (switch cũ, Wi-Fi) thường mất lẻ tẻ 0,1–1% datagra
 - **Chi phí:** +1/8 băng thông (12,5%). Mất 1 mảnh bất kỳ trong mỗi nhóm 8 mảnh vẫn hiển thị được frame.
 - **Tương thích ngược:** bên nhận cũ coi `ChunkIndex ≥ ChunkCount` là sai nên tự bỏ mảnh parity. Bên phát cũ không gửi parity thì bên nhận mới vẫn ráp frame bình thường.
 - Cài đặt: `admin-app/electron/chunker.ts` (`splitFrame`), `agent/LabAgent/Broadcast/FrameAssembler.cs`. Test khôi phục từng vị trí mảnh có ở cả 2 phía.
+
+### 7.2 Gửi thẳng (unicast) cho máy khác mạng + gói chào RX_HELLO (v1.8.1)
+Multicast chỉ đi trong một mạng tầng 2. Máy trạm nối qua **Tailscale / WireGuard** (VPN tầng 3) hoặc ở **subnet khác** không nhận được (`docs/09` Mục 3). Vì vậy:
+- **Admin gửi thêm bản unicast.** Mỗi datagram (đúng định dạng Mục 7 + 7.1, không đổi gì) được gửi thêm bằng unicast tới `IP máy trạm:port` (port = `port` của `BROADCAST_START`, mặc định 5005).
+  - Chỉ gửi cho máy **không cùng mạng** với card phát đã chọn (IP máy lấy từ danh sách máy của phòng = địa chỉ Server thấy ở kết nối TCP). Máy cùng LAN đã nhận multicast nên không gửi trùng.
+  - Chọn card Tailscale (/32) → mọi máy đều được gửi thẳng.
+  - Gửi từ **socket riêng** bind `0.0.0.0:5006` (cổng bận → cổng tạm), không gắn card, để hệ điều hành tự chọn đường (Tailscale, Wi-Fi…).
+  - Băng thông upload của máy giảng viên tăng theo số máy gửi thẳng (~1,5–3 Mbps mỗi máy ở 10 fps).
+- **Địa chỉ của Admin.** `BROADCAST_START` có thêm 2 trường tùy chọn:
+  ```json
+  { "group": "239.255.42.99", "port": 5005, "senderHosts": ["100.73.249.82", "192.168.1.151"], "senderPort": 5006 }
+  ```
+  - `senderHosts`: tối đa 16 IPv4 của máy Admin. `senderPort`: cổng socket gửi thẳng.
+  - Admin gửi 2 trường này trong `POST …/broadcast/start` (`docs/03` Mục 3.1). Server lưu lại cho buổi phát và gửi kèm mọi `BROADCAST_START`, kể cả khi máy kết nối lại (`StateRestorer`).
+  - Không có 2 trường này → hành vi như cũ.
+- **RX_HELLO (Agent → Admin), 4 byte:** `[0x4C 0x48 ('L','H')] [Version: 1B = 0x01] [Reserved: 1B = 0x00]`.
+  - Từ lúc nhận `BROADCAST_START` có `senderHosts` cho tới `BROADCAST_STOP`, Agent gửi RX_HELLO **từ chính socket nhận hình** (cổng `port`) tới mọi `senderHosts:senderPort`. Gửi ngay khi bắt đầu, sau đó mỗi 2 giây.
+  - Mục đích: tường lửa Windows chặn UDP lạ đi vào cổng 5005 (`run_agent.bat` không mở rule). Gói đi ra tạo một "luồng" UDP, nên datagram Admin gửi về từ đúng `IP:5006` được coi là trả lời và được cho vào.
+  - Admin không cần xử lý RX_HELLO (đọc rồi bỏ). Địa chỉ không tới được → lỗi gửi bị bỏ qua.
+- **Bên nhận:** socket nhận bind `0.0.0.0:port` nên nhận cả multicast lẫn unicast. Join multicast thất bại (card VPN từ chối) **không** đóng socket, Agent vẫn nhận unicast. Một máy nhận cùng frame từ cả 2 đường thì mảnh trùng bị bỏ (Mục 7, `FrameAssembler`).
+- Cài đặt: `admin-app/electron/MulticastBroadcaster.ts` (`pickUnicastTargets`, `prepareUnicast`), `agent/LabAgent/Broadcast/BroadcastSenders.cs`, `MulticastReceiver.cs`, Server `BroadcastService.Senders`.
 
 ---
 

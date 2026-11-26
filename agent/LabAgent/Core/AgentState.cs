@@ -37,7 +37,11 @@ public interface ITaskManagerPolicy
 }
 
 /// <summary>Multicast group requested by BROADCAST_START (kept while locked / in an exam).</summary>
-public sealed record BroadcastTarget(IPAddress Group, int Port);
+public sealed record BroadcastTarget(IPAddress Group, int Port)
+{
+    /// <summary>v1.8.1 (docs/01 §7.2): the Admin's UDP endpoints to send RX_HELLO to (empty = old Admin / LAN only).</summary>
+    public IReadOnlyList<IPEndPoint> Senders { get; init; } = Array.Empty<IPEndPoint>();
+}
 
 /// <summary>
 /// The agent's INTENT, separate from the Forms (docs/04 §0, task 1.5). Priority: EXAM (Kiosk) &gt; LOCKED &gt;

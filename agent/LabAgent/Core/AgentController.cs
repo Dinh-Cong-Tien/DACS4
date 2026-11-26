@@ -442,7 +442,8 @@ internal sealed class AgentController : IDisposable
                     break;
                 }
 
-                Post(() => OnBroadcastStart(new BroadcastTarget(group, port)));
+                var target = new BroadcastTarget(group, port) { Senders = BroadcastSenders.Parse(p?.SenderHosts, p?.SenderPort) };
+                Post(() => OnBroadcastStart(target));
                 break;
             }
 
@@ -753,8 +754,8 @@ internal sealed class AgentController : IDisposable
     {
         Interlocked.Exchange(ref _bcLastFrameMs, -1); // a new session: "no frame yet" until the first one arrives
         _state.BroadcastRequested = target; // remembered even while locked / in an exam
-        _multicast.Start(target.Group, target.Port, _client.LocalAddress);
-        Log.Info($"Broadcast requested ({target.Group}:{target.Port})");
+        _multicast.Start(target.Group, target.Port, _client.LocalAddress, target.Senders);
+        Log.Info($"Broadcast requested ({target.Group}:{target.Port}, hello → {target.Senders.Count} Admin address(es))");
         _state.ApplyState(); // BROADCAST (input-locked): viewer shown immediately on every display + hook + DisableTaskMgr
     }
 
