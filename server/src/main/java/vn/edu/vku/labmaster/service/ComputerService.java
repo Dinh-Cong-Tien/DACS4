@@ -136,7 +136,8 @@ public class ComputerService {
                 lockTimers == null ? null : lockTimers.unlockAtLocal(c.getId()),
                 power == null ? null : power.get(c.getId())
                         .map(p -> new vn.edu.vku.labmaster.dto.ComputerDtos.PendingPowerDto(p.action(), p.executeAtLocal()))
-                        .orElse(null));
+                        .orElse(null),
+                c.isLockRequested()); // v1.8.4: ý định khóa (máy ngoại tuyến → "Sẽ khóa khi bật")
     }
 
     // ------------------------------------------------------------------ TCP

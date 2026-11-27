@@ -49,6 +49,24 @@ Thứ tự ưu tiên: **dòng lệnh > `appsettings.json` > mặc định**. Gi�
 - Agent đang chạy (`LabAgent.exe` trong `tasklist`, mọi phiên) → báo và thoát (Mutex `Global\` cũng sẽ chặn bản thứ hai); ở DRYRUN chỉ báo rồi kiểm tra tiếp.
 - Biến môi trường: `LABMASTER_NO_PROMPT=1` bỏ câu hỏi xác nhận **và mọi `pause`** (chạy tự động không bị treo khi lỗi); `LABMASTER_DRYRUN=1` chỉ tìm dotnet + build và in lệnh, **không** khởi động Agent. Mã thoát: 0 = đã khởi động / DRYRUN ổn, 1 = lỗi hoặc hủy.
 
+### 0b. Chế độ ứng dụng (v1.8.2 – máy ở mạng khác, người dùng tự mở / tự thoát)
+Phòng lab dùng mặc định: Agent tự chạy khi đăng nhập (`install_agent.bat`, khóa `HKLM\…\Run`), **không có nút thoát**. Máy ở **mạng khác** (qua Tailscale – `docs/09`) dùng chế độ ứng dụng:
+- **Bật bằng cấu hình:** `appsettings.json` có `"AppMode": true` (mặc định `false` = chế độ phòng lab, hành vi cũ giữ nguyên). Gói `release\AgentApp` (`build_release.bat`, cấu hình lấy từ `scripts\agentapp.appsettings.json`) bật sẵn `AppMode` và ghi `ServerHost` = IP Tailscale của máy chủ.
+- **Cài đặt:** `install_agent_app.bat [<IP máy chủ>]`, **không cần quyền Administrator**:
+  - chép `LabAgent.exe` (self-contained 1 file, không cần .NET) + `appsettings.json` vào `%LOCALAPPDATA%\Programs\HybridLabMaster`;
+  - bật `AppMode` (đặt `ServerHost` nếu có tham số);
+  - tạo biểu tượng **Hybrid LabMaster** trên Desktop + Start Menu;
+  - **không** đăng ký tự chạy;
+  - mở Agent qua `explorer.exe` để Agent không bị gắn với cửa sổ lệnh (`ParentProcessMonitor`).
+- **Gỡ cài đặt:** `uninstall_agent_app.bat` tắt Agent, xóa biểu tượng và file chương trình, giữ lại log.
+- **Khay hệ thống:**
+  - Lúc mở, hiện bong bóng "Đã mở Hybrid LabMaster…".
+  - Menu có thêm **"Thoát Hybrid LabMaster"**. Mục này **bị mờ** ("Thoát (đang bị khóa / thi / trình chiếu)") khi `AgentState.IsInputLocked` (khóa màn hình, Kiosk thi, xem trình chiếu), và được kiểm lại ngay lúc bấm.
+  - Thoát hợp lệ → `ApplicationContext.ExitThread()` → `AgentController.Dispose` đóng phiên TCP → Server đánh dấu máy **Ngoại tuyến**.
+- **Tailscale** không do Agent điều khiển: Tailscale cài như dịch vụ Windows, tự chạy khi bật máy. Agent chỉ là "công tắc" quyết định người quản lý có thấy máy hay không.
+- Trình chiếu tới máy ở mạng khác dùng cách gửi thẳng + RX_HELLO (`docs/01` Mục 7.2), không cần mở tường lửa.
+- Cài đặt: `Core/AppModeExit.cs`, `UI/TrayContext.cs`; test `AppModeTests`.
+
 ### Mô hình luồng
 - **UI thread** (vòng lặp message WinForms): sở hữu mọi Form, **keyboard hook**, `SystemEvents`. Hook WH_KEYBOARD_LL chỉ hoạt động khi thread cài hook có message loop.
 - **Network**: `async/await` trên ThreadPool (đọc gói, PING, METRICS).
@@ -143,6 +161,19 @@ Các phím còn lại đi tới form đang có focus: LockScreen/viewer bài gi�
 ---
 
 ## 3. KIOSK EXAM FORM & LOCK SCREEN FORM
+
+> **v1.8.4 – Khóa máy kiểu "đóng băng" (thay cho màn hình khóa che toàn màn hình):** `LOCK_MACHINE` **không mở `LockScreenForm` nữa**.
+> - **Màn hình giữ nguyên** như người dùng đang dùng.
+> - Hook chặn **mọi** phím và sự kiện chuột **vật lý**:
+>   - `AgentState.IsFreezeLocked` = khóa và không trong Kiosk → `IKeyboardHook.FreezeAll`.
+>   - `WH_KEYBOARD_LL` bỏ mọi phím không có cờ `LLKHF_INJECTED`.
+>   - `WH_MOUSE_LL` (cài cùng hook phím, chỉ chặn khi `FreezeAll`) bỏ mọi sự kiện không có `LLMHF_INJECTED`.
+> - **Thao tác được "tiêm" (`SendInput`) vẫn đi qua**, nên giáo viên vẫn **Điều khiển từ xa** máy đang khóa: Admin App không chặn nút Điều khiển với máy `LOCKED`. Huy hiệu "đang được điều khiển" vẫn hiện.
+> - Lời nhắn, người khóa và giờ tự mở khóa hiện trong **bong bóng khay hệ thống**: `LockNotice.LockedText`, 1 lần mỗi lần khóa. Mở khóa → bong bóng "Máy đã được mở khóa…". Fail-safe dùng bong bóng riêng.
+> - Kiosk thi không bị đóng băng (vẫn gõ được bài), khóa đến lúc thi vẫn hoãn (`PendingLock`). Trình chiếu chỉ chặn tổ hợp phím như cũ.
+> - `DisableTaskMgr` vẫn bật khi khóa. Fail-safe 15 s hạ `Blocking` nên cả 2 hook thả hết.
+> - **Không chặn được Ctrl+Alt+Del** (màn hình bảo mật của Windows – REQUIREMENTS: WON'T HAVE).
+> - Phần mô tả `LockScreenForm` bên dưới chỉ còn giá trị tham khảo (form vẫn trong mã nhưng không được mở khi khóa).
 **Thuộc tính chung:** `FormBorderStyle = None`, `TopMost = true`, `ShowInTaskbar = false`, `StartPosition = Manual`, `Bounds = Screen.PrimaryScreen.Bounds` (che cả Taskbar). LockScreen mở **1 form che cho mỗi màn hình** (`Screen.AllScreens`) để màn hình phụ không dùng được; Kiosk chỉ cần màn hình chính vì có > 1 màn hình là bị che đề (Mục 10). Chặn đóng form: `FormClosing` → `e.Cancel = true` trừ khi cờ `_allowClose` được bật bởi code.
 
 **ExamKioskForm:**
@@ -194,9 +225,9 @@ Mã không có trong bảng → bỏ qua. Mũi tên/Home/End/Delete/PageUp/PageD
 
 ## 5. CHỤP MÀN HÌNH REMOTE (`ScreenCapturer`)
 - Chụp `Screen.PrimaryScreen.Bounds` bằng `Graphics.CopyFromScreen` (yêu cầu DPI aware – Mục 0).
-- Scale về khung **tối đa 1280×720 giữ đúng tỉ lệ màn hình** (v1.7, `ScreenCapturer.FitSize`: 1920×1080 → 1280×720, 1920×1200 → 1152×720, 1280×1024 → 900×720; màn hình nhỏ hơn khung không phóng to; kích thước chẵn), `InterpolationMode.Bilinear`, nén JPEG `EncoderParameter(Encoder.Quality, 55L)`. Đổi độ phân giải → dựng lại bitmap và gửi khung mới ngay. Tọa độ chuột/phím vẫn chuẩn hóa 0–1 nên không đổi.
+- Scale về khung **tối đa 1920×1080 giữ đúng tỉ lệ màn hình** (v1.8.3, trước là 1280×720; `ScreenCapturer.FitSize`: 1920×1080 giữ nguyên, 2560×1440 → 1920×1080, 1920×1200 → 1728×1080, 3840×1080 → 1920×540; màn hình nhỏ hơn khung không phóng to; kích thước chẵn), `InterpolationMode.Bilinear`, nén JPEG chất lượng **80, thích ứng 70–85** (v1.8.5 – trước 55 / 30–65 làm chữ nhòe ở 1080p; khung > 360 KB → −5, < 180 KB → +5). **Màn hình ≤ 1920×1080 được nén thẳng ảnh chụp** (`IsNativeSize`), không vẽ lại qua bộ lọc bilinear (vẽ cùng kích thước vẫn làm chữ nhòe nửa điểm ảnh). Đổi độ phân giải → dựng lại bitmap và gửi khung mới ngay. Tọa độ chuột/phím vẫn chuẩn hóa 0–1 nên không đổi.
 - **Tái sử dụng** `Bitmap`/`Graphics`/`MemoryStream` giữa các frame (không `new` mỗi frame → tránh GC và rò rỉ GDI handle).
-- Nhịp 15 fps (mỗi 66ms). Nếu frame trước chưa gửi xong (khóa ghi socket đang bận) → **bỏ frame** hiện tại, không xếp hàng.
+- Nhịp **20 fps** (mỗi 50ms, v1.8.3 – trước 15 fps) và **ngân sách 2,5 MB/s** (`MaxBytesPerSecond`, ≈ 20 Mbps – v1.8.5, trước 1,5 MB/s): gửi hết ngân sách trong 1 giây → chờ sang giây kế (màn hình đổi liên tục trên mạng chậm giảm fps thay vì nghẽn). Nếu frame trước chưa gửi xong (khóa ghi socket đang bận) → **bỏ frame** hiện tại, không xếp hàng.
 - Thích ứng: frame > 80KB → giảm quality 5 (tối thiểu 35); < 40KB → tăng 5 (tối đa 60).
 - **Bỏ frame không đổi (`FrameChangeDetector`):**
   - Sau khi scale, lấy mẫu ảnh 1280×720 theo lưới **160×90** (mỗi 8 điểm ảnh lấy 1) rồi đổi sang luma nguyên `Y = (77R + 150G + 29B) >> 8`.
@@ -312,7 +343,7 @@ Khi nhận `START_EXAM` mà là VM → **không hiển thị đề**, hiện th�
 | Trạng thái | CPU | RAM (Working Set) |
 | :--- | :--- | :--- |
 | Chạy ngầm (chỉ PING + METRICS) | ≤ 2% | ≤ 60 MB |
-| Đang remote 15 fps | ≤ 15% | ≤ 120 MB |
+| Đang remote 20 fps 1080p (v1.8.3) | ≤ 15% (đo lại trên máy thật – nén 1080p tốn hơn 720p) | ≤ 120 MB |
 | Đang xem broadcast | ≤ 10% | ≤ 120 MB |
 
 ---

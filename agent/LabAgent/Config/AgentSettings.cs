@@ -27,6 +27,12 @@ public sealed class AgentSettings
     /// <summary>UDP port of the server's discovery responder (only used when <see cref="ServerHost"/> is auto).</summary>
     public int DiscoveryPort { get; set; } = 8889;
 
+    /// <summary>
+    /// v1.8.2 "chế độ ứng dụng" (docs/04 §0b): the user opens the agent from a shortcut and may quit it from the tray
+    /// ("Thoát") unless locked / in an exam / watching a broadcast. false (default) = lab mode: auto-start, no exit.
+    /// </summary>
+    public bool AppMode { get; set; }
+
     /// <summary>True when <paramref name="host"/> is empty or "auto" (case-insensitive).</summary>
     public static bool IsAutoHost(string? host)
         => string.IsNullOrWhiteSpace(host) || string.Equals(host.Trim(), AutoHost, StringComparison.OrdinalIgnoreCase);

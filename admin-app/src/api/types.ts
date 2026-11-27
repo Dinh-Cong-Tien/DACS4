@@ -61,6 +61,8 @@ export interface Computer {
   autoUnlockAt?: string | null;
   /** v1.7: lệnh khởi động lại / tắt máy đang đếm ngược trên máy. */
   pendingPower?: PendingPower | null;
+  /** v1.8.4: ý định khóa đã lưu trên máy chủ – máy ngoại tuyến có cờ này sẽ bị khóa ngay khi bật lên. */
+  lockRequested?: boolean | null;
   /** v1.7: chất lượng nhận trình chiếu gần nhất + thời điểm nhận (epoch ms, theo máy giảng viên). */
   broadcastRx?: (BroadcastRx & { at: number }) | null;
 }
@@ -89,12 +91,11 @@ export interface CommandResult {
   messageId?: string | null;
 }
 
-/** v1.7: tùy chọn lệnh – khóa có thời hạn (phút), đếm ngược trước khi tắt / khởi động lại (giây). */
+/** v1.7: tùy chọn lệnh – đếm ngược trước khi tắt / khởi động lại (giây). durationMinutes (khóa có thời hạn) Admin App không gửi nữa từ v1.8.4. */
 export interface CommandOptions {
   durationMinutes?: number;
   delaySeconds?: number;
 }
-export const LOCK_DURATIONS = [5, 10, 15, 30, 45, 60, 90] as const;
 export const POWER_DELAYS = [5, 30, 60, 120, 300] as const;
 
 export interface ProcessInfo {
@@ -263,6 +264,8 @@ export interface StatusEvent {
   timestamp: string;
   /** v1.7: có khi status = LOCKED và khóa có thời hạn. */
   autoUnlockAt?: string | null;
+  /** v1.8.4: có khi khóa / mở khóa một máy ngoại tuyến (ý định khóa áp dụng lúc máy bật lên). */
+  lockRequested?: boolean;
 }
 export interface MetricsEvent extends Metrics {
   computerId: number;

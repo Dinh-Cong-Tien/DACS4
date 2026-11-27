@@ -213,6 +213,9 @@ public class CommandService {
                     if (isLockCmd) {
                         audit.log(user.id(), c.getId(), command, tag(joinDetail("OFFLINE – áp dụng khi máy kết nối lại",
                                 minutesForAudit == null ? null : "autoUnlock=" + minutesForAudit + "m"), auditTag));
+                        // v1.8.4: máy đang tắt – báo ngay cho mọi Admin App để thẻ hiện "Sẽ khóa khi bật" / bỏ hẹn khóa
+                        publisher.publishStatus(c, ComputerStatus.OFFLINE, c.getRoomId(),
+                                Map.of("lockRequested", opcode == Opcode.LOCK_MACHINE));
                     }
                     continue;
                 }

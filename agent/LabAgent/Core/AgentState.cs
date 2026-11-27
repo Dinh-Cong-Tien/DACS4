@@ -20,6 +20,13 @@ public interface IKeyboardHook
     void ReinstallHook();
 
     void UninstallHook();
+
+    /// <summary>
+    /// v1.8.4 khóa máy kiểu "đóng băng" (docs/04 §3): true → swallow EVERY physical key and mouse event (the screen
+    /// stays as it is), while injected input (<c>SendInput</c> of the teacher's remote control) still passes. false →
+    /// only the shortcut set (Kiosk / lecture). Ignored while <see cref="Blocking"/> is false (Fail-safe).
+    /// </summary>
+    bool FreezeAll { get; set; }
 }
 
 /// <summary>
@@ -116,6 +123,12 @@ public sealed class AgentState
     public bool IsInputLocked => _isKioskModeActive || _isScreenLocked || _broadcastRequested != null;
 
     /// <summary>
+    /// v1.8.4 (docs/04 §3): locked and not in the Kiosk → every physical key / mouse event is swallowed, the desktop stays
+    /// visible and the teacher's remote control (injected input) keeps working. The Kiosk outranks the lock (PendingLock).
+    /// </summary>
+    public bool IsFreezeLocked => _isScreenLocked && !_isKioskModeActive;
+
+    /// <summary>
     /// Single entry point after any change (UI thread): promote a deferred lock once the Kiosk is gone,
     /// let the controller show/hide Forms, then <see cref="UpdateHook"/>.
     /// </summary>
@@ -140,6 +153,8 @@ public sealed class AgentState
     public void UpdateHook()
     {
         bool locked = IsInputLocked;
+        // v1.8.4: screen lock = freeze the user's real keyboard + mouse (no cover screen); Kiosk keeps typing answers
+        _hook.FreezeAll = IsFreezeLocked;
         if (locked)
         {
             _hook.InstallHook();

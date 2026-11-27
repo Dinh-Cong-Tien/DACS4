@@ -5,7 +5,7 @@ import type { CommandType, Computer, ComputerStatus } from '../api/types';
 import { BroadcastButton, BroadcastSelectedButton, ShowcaseDialog } from '../components/BroadcastControl';
 import { CommandDialog, MessageDialog, wakeComputers } from '../components/CommandDialogs';
 import { EmptyRoomGuide } from '../components/EmptyRoomGuide';
-import { ComputerCard } from '../components/ComputerCard';
+import { ComputerCard, isLockOn } from '../components/ComputerCard';
 import { AppBlocksButton, FocusModeButton } from '../components/FocusMode';
 import { ProcessModal } from '../components/ProcessModal';
 import { SeatMap } from '../components/SeatMap';
@@ -144,7 +144,7 @@ export default function Dashboard() {
   }, []);
 
   const onLockToggle = useCallback(
-    (c: Computer) => setCmd({ command: c.status === 'LOCKED' ? 'UNLOCK_SCREEN' : 'LOCK_SCREEN', targets: [c] }),
+    (c: Computer) => setCmd({ command: isLockOn(c) ? 'UNLOCK_SCREEN' : 'LOCK_SCREEN', targets: [c] }),
     [],
   );
   const onMessage = useCallback((c: Computer) => setMsgTargets([c]), []);

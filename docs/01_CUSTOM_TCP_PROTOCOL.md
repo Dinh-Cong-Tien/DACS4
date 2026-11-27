@@ -202,6 +202,7 @@ Agent đang thi → tự nộp (`autoSubmitted = true`). Agent không mở Kiosk
 ```
 Payload có thể rỗng (N = 0) → Agent dùng thông báo mặc định.
 - v1.7: `from` (họ tên giáo viên khóa, ≤ 100 ký tự) và `autoUnlockSeconds` (khóa có thời hạn, 1–14 400; thiếu / ngoài khoảng → không đếm ngược). Màn hình khóa hiện "Khóa bởi Nguyễn Văn A lúc 09:30 · Tự mở khóa sau 09:59 (lúc 09:40)". **Server** là bên mở khóa khi hết hạn (gửi `UNLOCK_MACHINE`); đếm ngược trên Agent chỉ để hiển thị. Khi khôi phục sau kết nối lại, Server gửi `autoUnlockSeconds` = số giây **còn lại**.
+- v1.8.4: payload không đổi, chỉ đổi cách Agent khóa. Agent **không che màn hình** nữa: màn hình giữ nguyên, bàn phím và chuột vật lý bị chặn, Điều khiển từ xa vẫn dùng được (`docs/04` Mục 3). `message` / `from` / giờ tự mở khóa hiện trong bong bóng khay hệ thống.
 
 ### `0x0032 REBOOT` / `0x0033 SHUTDOWN` – payload tùy chọn (v1.7)
 ```json

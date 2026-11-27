@@ -1,4 +1,4 @@
-import { Camera, Eye, Loader2, MonitorPlay, MousePointer2, Presentation, Type, WifiOff, X } from 'lucide-react';
+import { Camera, Eye, Loader2, Maximize2, Minimize2, MonitorPlay, MousePointer2, Presentation, Type, WifiOff, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api/endpoints';
@@ -14,6 +14,8 @@ import { ShowcaseDialog, canShowcase } from './BroadcastControl';
 import { StatusPill } from './StatusPill';
 import { cx } from './ui';
 
+const ACTUAL_SIZE_KEY = 'labmaster.remote.actualSize';
+
 type Overlay = null | 'starting' | 'offline' | 'stalled' | 'error';
 
 /** Điều khiển từ xa 1-1 (docs/06 Mục 2, Task 3.2/3.3). */
@@ -26,6 +28,26 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
   // v1.7: độ phân giải thật của khung hình (Agent giữ tỉ lệ màn hình) + băng thông, gửi văn bản
   const [res, setRes] = useState({ w: 1280, h: 720 });
   const [kbps, setKbps] = useState(0);
+  // v1.8.5: "1:1 nét nhất" – hiện khung đúng độ phân giải thật (1 điểm ảnh máy trạm = 1 điểm ảnh màn hình), có thanh cuộn;
+  // tắt = vừa khung cửa sổ nhưng KHÔNG phóng to quá độ phân giải thật (phóng to làm chữ nhòe). Ghi nhớ lựa chọn.
+  const [actual, setActual] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(ACTUAL_SIZE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleActual = () =>
+    setActual((v) => {
+      try {
+        localStorage.setItem(ACTUAL_SIZE_KEY, v ? '0' : '1');
+      } catch {
+        /* không lưu được → chỉ áp cho lần này */
+      }
+      return !v;
+    });
+  const dpr = typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+  const nativeCssW = res.w / dpr; // bề rộng CSS để 1 điểm ảnh khung = 1 điểm ảnh màn hình
   const bytesInSecond = useRef(0);
   const [textOpen, setTextOpen] = useState(false);
   const [text, setText] = useState('');
@@ -370,6 +392,22 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
             </button>
           )}
           <button
+            onClick={toggleActual}
+            aria-pressed={actual}
+            className={cx(
+              'flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition',
+              actual ? 'bg-[#608bff]/20 text-white' : 'text-white/75 hover:bg-white/10 hover:text-white',
+            )}
+            title={
+              actual
+                ? 'Đang xem 1:1 – đúng độ phân giải thật của máy trạm, nét nhất (cuộn để xem phần còn lại). Bấm để thu vừa khung.'
+                : 'Xem 1:1 – mỗi điểm ảnh máy trạm hiện đúng 1 điểm ảnh, chữ nhỏ rõ nhất (có thanh cuộn nếu không vừa)'
+            }
+          >
+            {actual ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            {actual ? 'Vừa khung' : '1:1 nét nhất'}
+          </button>
+          <button
             onClick={() => setTextOpen((v) => !v)}
             disabled={!control || status === 'OFFLINE'}
             aria-pressed={textOpen}
@@ -429,8 +467,16 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
         </form>
       )}
 
-      <div className="flex min-h-0 flex-1 items-center justify-center p-4">
-        <div className="relative w-full" style={{ maxWidth: `min(100%, calc((100vh - ${textOpen ? 158 : 110}px) * ${res.w} / ${res.h}))` }}>
+      <div className={cx('flex min-h-0 flex-1 p-4', actual ? 'overflow-auto' : 'items-center justify-center')}>
+        <div
+          className={cx('relative', actual ? 'm-auto shrink-0' : 'w-full')}
+          style={
+            actual
+              ? { width: `${nativeCssW}px` }
+              : // vừa khung, nhưng không bao giờ phóng to quá độ phân giải thật (màn hình lớn → chữ nhòe)
+                { maxWidth: `min(100%, ${nativeCssW}px, calc((100vh - ${textOpen ? 158 : 110}px) * ${res.w} / ${res.h}))` }
+          }
+        >
           <canvas
             ref={canvasRef}
             width={1280}

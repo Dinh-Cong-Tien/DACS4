@@ -18,7 +18,7 @@ You are developing the **Windows Workstation Agent** for Hybrid LabMaster. Read 
 - HANDSHAKE first, PING every 3s, METRICS every 2s, reconnect every 3s (30s after a rejected handshake), treat >9s without any server packet as a dead connection.
 - **CRITICAL:** 15-second Fail-Safe Watchdog (`../docs/07_FAILSAFE_AND_SECURITY.md`).
 - Lock screen, Kiosk exam form, broadcast lecture lock (viewer on every display until BROADCAST_STOP), `WH_KEYBOARD_LL` hook (Alt+Tab, Alt+Esc, Alt+F4, Win, Ctrl+Esc).
-- Anti-VM via WMI, multi-display detection, screen capture (1280×720 JPEG 15 fps), `SendInput`, process list/kill, reboot/shutdown.
+- Anti-VM via WMI, multi-display detection, screen capture (≤ 1920×1080 JPEG q70–85, 20 fps, ≤ 2.5 MB/s – v1.8.5), `SendInput`, process list/kill, reboot/shutdown.
 - UDP Multicast receiver (`239.255.42.99:5005`) with chunk reassembly (`docs/01` Section 7).
 - Focus mode (`Focus/AppPolicyEnforcer`, v1.6, `docs/04` §13): `APP_POLICY` → background 2 s timer (never the UI thread) closes blacklisted / non-whitelisted windowed apps in the Agent's own session, never the protected list or the Agent itself; reports `APP_BLOCKED` (1 / name / 10 s). Suspended on ≥ 15 s server silence, watchdog fail-safe or a new handshake until a fresh `APP_POLICY`. Tests use the `IProcessPlatform` fake only — never list/kill real processes.
 - Remote indicator text: `START_REMOTE {"showcase":true}` → "Màn hình của bạn đang được chiếu cho cả lớp" (no capture restart). `HANDSHAKE_REQ.windowsUser` = `Environment.UserName` (≤ 100).

@@ -25,13 +25,22 @@ public final class ComputerDtos {
     public record ComputerDto(Integer id, Integer roomId, String computerName, String ipAddress, String macAddress,
                               ComputerStatus status, JsonNode specs, String agentVersion, LocalDateTime lastHeartbeat,
                               MetricsDto latestMetrics, Integer seatRow, Integer seatCol, String windowsUser,
-                              LocalDateTime autoUnlockAt, PendingPowerDto pendingPower) {
+                              LocalDateTime autoUnlockAt, PendingPowerDto pendingPower, Boolean lockRequested) {
         /** Trước v1.7 (không có hẹn mở khóa / lệnh nguồn chờ). */
         public ComputerDto(Integer id, Integer roomId, String computerName, String ipAddress, String macAddress,
                            ComputerStatus status, JsonNode specs, String agentVersion, LocalDateTime lastHeartbeat,
                            MetricsDto latestMetrics, Integer seatRow, Integer seatCol, String windowsUser) {
             this(id, roomId, computerName, ipAddress, macAddress, status, specs, agentVersion, lastHeartbeat, latestMetrics,
-                    seatRow, seatCol, windowsUser, null, null);
+                    seatRow, seatCol, windowsUser, null, null, null);
+        }
+
+        /** v1.7 (chưa có {@code lockRequested} – v1.8.4: ý định khóa, để thẻ máy ngoại tuyến hiện "Sẽ khóa khi bật"). */
+        public ComputerDto(Integer id, Integer roomId, String computerName, String ipAddress, String macAddress,
+                           ComputerStatus status, JsonNode specs, String agentVersion, LocalDateTime lastHeartbeat,
+                           MetricsDto latestMetrics, Integer seatRow, Integer seatCol, String windowsUser,
+                           LocalDateTime autoUnlockAt, PendingPowerDto pendingPower) {
+            this(id, roomId, computerName, ipAddress, macAddress, status, specs, agentVersion, lastHeartbeat, latestMetrics,
+                    seatRow, seatCol, windowsUser, autoUnlockAt, pendingPower, null);
         }
     }
 

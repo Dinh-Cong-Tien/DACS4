@@ -6,29 +6,41 @@ namespace LabAgent.Tests;
 /// <summary>v1.7 remote control: aspect-correct frames and "send text".</summary>
 public class RemoteV17Tests
 {
+    // v1.8.3: khung tối đa 1920×1080 (trước 1280×720) – giữ tỉ lệ, không phóng to, kích thước chẵn
     [Theory]
-    [InlineData(1920, 1080, 1280, 720)]   // 16:9
-    [InlineData(1920, 1200, 1152, 720)]   // 16:10 – no longer stretched
-    [InlineData(1280, 1024, 900, 720)]    // 5:4
-    [InlineData(1024, 768, 1024, 768 - 48)] // 4:3 fits by height: 960×720
-    [InlineData(800, 600, 800, 600)]      // smaller than the box: never upscaled
-    [InlineData(3840, 1080, 1280, 360)]   // ultrawide
+    [InlineData(1920, 1080, 1920, 1080)]  // 16:9 – nguyên bản Full HD
+    [InlineData(2560, 1440, 1920, 1080)]  // 2K 16:9
+    [InlineData(1920, 1200, 1728, 1080)]  // 16:10 – không bị kéo giãn
+    [InlineData(2560, 1600, 1728, 1080)]
+    [InlineData(1366, 768, 1366, 768)]    // nhỏ hơn khung: không phóng to
+    [InlineData(1280, 1024, 1280, 1024)]
+    [InlineData(800, 600, 800, 600)]
+    [InlineData(3840, 1080, 1920, 540)]   // siêu rộng
     public void FitSize(int sw, int sh, int ew, int eh)
     {
         Size s = ScreenCapturer.FitSize(new Size(sw, sh));
-        if (sw == 1024 && sh == 768)
-        {
-            Assert.Equal(new Size(960, 720), s);
-            return;
-        }
-
         Assert.Equal(new Size(ew, eh), s);
         Assert.Equal(0, s.Width % 2);
         Assert.Equal(0, s.Height % 2);
     }
 
     [Fact]
-    public void FitSize_Invalid_Default() => Assert.Equal(new Size(1280, 720), ScreenCapturer.FitSize(Size.Empty));
+    public void FitSize_Invalid_Default() => Assert.Equal(new Size(1920, 1080), ScreenCapturer.FitSize(Size.Empty));
+
+    [Theory]
+    [InlineData(1920, 1080, 1920, 1080, true)]   // laptop Full HD: nén thẳng, không vẽ lại
+    [InlineData(1728, 1080, 1920, 1200, false)]  // phải thu nhỏ
+    public void IsNativeSize(int ow, int oh, int sw, int sh, bool expected)
+        => Assert.Equal(expected, ScreenCapturer.IsNativeSize(new System.Drawing.Size(ow, oh), new System.Drawing.Size(sw, sh)));
+
+    [Theory]
+    [InlineData(0, 0, 100, 0)]                      // chưa gửi gì → không chờ
+    [InlineData(2560 * 1024, 0, 400, 600)]          // hết ngân sách sau 400 ms → chờ nốt 600 ms
+    [InlineData(2560 * 1024 - 1, 0, 400, 0)]        // còn ngân sách
+    [InlineData(5 * 1024 * 1024, 0, 1000, 0)]       // cửa sổ 1 s đã hết → không chờ thêm
+    // (ngân sách v1.8.5 = 2,5 MB/s)
+    public void BudgetWaitMs(long bytes, long startMs, long nowMs, int expected)
+        => Assert.Equal(expected, ScreenCapturer.BudgetWaitMs(bytes, startMs, nowMs));
 
     [Fact]
     public void PlanText_UnicodeEnterTab()

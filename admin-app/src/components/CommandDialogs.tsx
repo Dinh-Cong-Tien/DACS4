@@ -2,7 +2,7 @@ import { Lock, MessageSquareText, Power, RotateCcw, Unlock } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../api/endpoints';
 import { errorMessage } from '../api/http';
-import { LOCK_DURATIONS, MESSAGE_DURATIONS, MESSAGE_MAX, POWER_DELAYS, type CommandType, type Computer } from '../api/types';
+import { MESSAGE_DURATIONS, MESSAGE_MAX, POWER_DELAYS, type CommandType, type Computer } from '../api/types';
 import { fmtClock, fmtDelay, nameLookup, summarize, summarizeMessage, summarizeWake } from '../lib/commandSummary';
 import { useAuth } from '../store/authStore';
 import { useTerms } from '../store/termsStore';
@@ -95,8 +95,7 @@ export function CommandDialog({
   const tm = useTerms();
   const [message, setMessage] = useState('Vui lòng tạm dừng sử dụng máy');
   const [busy, setBusy] = useState(false);
-  // v1.7: khóa có thời hạn (0 = khóa tới khi mở tay) / đếm ngược trước khi tắt, khởi động lại
-  const [lockMinutes, setLockMinutes] = useState(0);
+  // v1.7: đếm ngược trước khi tắt, khởi động lại (v1.8.4: bỏ khóa có thời hạn – khóa tới khi mở tay)
   const [delay, setDelay] = useState<number>(60);
   useEffect(() => {
     if (command) setBusy(false);
@@ -114,7 +113,7 @@ export function CommandDialog({
         targets.map((t) => t.id),
         command,
         command === 'LOCK_SCREEN' ? message.trim().slice(0, 200) : undefined,
-        command === 'LOCK_SCREEN' && lockMinutes > 0 ? { durationMinutes: lockMinutes } : power ? { delaySeconds: delay } : undefined,
+        power ? { delaySeconds: delay } : undefined,
       );
       const base = summarize(r, nameLookup(targets));
       if (power && r.dispatched.length) {
@@ -168,7 +167,7 @@ export function CommandDialog({
       title={targets.length === 1 ? `${TITLE[command]} ${targets[0].computerName}` : `${TITLE[command]} – ${targets.length} máy`}
       subtitle={
         command === 'LOCK_SCREEN'
-          ? `Màn hình ${tm.user} bị che và khóa bàn phím, chuột.`
+          ? `Bàn phím, chuột của ${tm.user} bị chặn tới khi bạn mở khóa.`
           : command === 'UNLOCK_SCREEN'
             ? `${tm.User} sẽ dùng lại được bàn phím và chuột ngay lập tức.`
             : `${tm.User} thấy đồng hồ đếm ngược để lưu bài; quản trị viên có thể hủy trong lúc đếm ngược.`
@@ -189,8 +188,12 @@ export function CommandDialog({
       <div className="space-y-4">
         {command === 'LOCK_SCREEN' && (
           <div>
+            <p className="mb-3 rounded-lg bg-surface2 px-3 py-2 text-xs text-muted">
+              Màn hình máy giữ nguyên như đang dùng, bàn phím và chuột của người dùng bị chặn hoàn toàn. Bạn vẫn{' '}
+              <b className="text-ink">Điều khiển</b> từ xa được máy đang khóa.
+            </p>
             <label className="label" htmlFor="lock-msg">
-              Lời nhắn hiển thị trên màn hình khóa
+              Lời nhắn (hiện trong thông báo ở góc màn hình)
             </label>
             <input
               id="lock-msg"
@@ -205,23 +208,9 @@ export function CommandDialog({
               <span>Để trống sẽ dùng thông báo mặc định.</span>
               <span className="num">{message.length}/200</span>
             </div>
-            <label className="label mt-3" htmlFor="lock-dur">
-              Thời hạn khóa
-            </label>
-            <select id="lock-dur" className="input" value={lockMinutes} onChange={(e) => setLockMinutes(Number(e.target.value))}>
-              <option value={0}>Khóa đến khi mở khóa thủ công</option>
-              {LOCK_DURATIONS.map((m) => (
-                <option key={m} value={m}>
-                  Tự mở khóa sau {m} phút
-                </option>
-              ))}
-            </select>
-            {lockMinutes > 0 && (
-              <div className="mt-1.5 text-2xs text-muted">
-                Màn hình khóa hiện đồng hồ đếm ngược; máy chủ tự mở khóa lúc{' '}
-                <b className="num text-ink">{fmtClock(new Date(Date.now() + lockMinutes * 60_000).toISOString())}</b>. Mở khóa thủ công trước hạn vẫn được.
-              </div>
-            )}
+            <div className="mt-3 text-2xs text-muted">
+              Máy khóa <b className="text-ink">cho tới khi bạn bấm Mở khóa</b> (v1.8.4 – không còn khóa có thời hạn).
+            </div>
           </div>
         )}
         {power && (

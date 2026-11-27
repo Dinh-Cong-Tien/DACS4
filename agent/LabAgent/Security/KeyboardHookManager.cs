@@ -15,7 +15,10 @@ namespace LabAgent.Security;
 public sealed class KeyboardHookManager : Core.IKeyboardHook, IDisposable
 {
     private const int WH_KEYBOARD_LL = 13;
+    private const int WH_MOUSE_LL = 14;
     private const int LLKHF_ALTDOWN = 0x20;
+    private const int LLKHF_INJECTED = 0x10;
+    private const int LLMHF_INJECTED = 0x01;
     private const int VK_TAB = 0x09;
     private const int VK_ESCAPE = 0x1B;
     private const int VK_F4 = 0x73;
@@ -25,13 +28,44 @@ public sealed class KeyboardHookManager : Core.IKeyboardHook, IDisposable
 
     // Rule 1: the delegate lives as long as this object, so the GC can never collect it while the hook is set.
     private readonly LowLevelKeyboardProc _proc;
+    private readonly LowLevelKeyboardProc _mouseProc; // v1.8.4: same signature (nCode, wParam, lParam)
     private IntPtr _hook = IntPtr.Zero;
+    private IntPtr _mouseHook = IntPtr.Zero;
     private volatile bool _blocking;
+    private volatile bool _freezeAll;
     private int _installFailures;
 
     public KeyboardHookManager()
     {
         _proc = HookCallback;
+        _mouseProc = MouseHookCallback;
+    }
+
+    /// <summary>
+    /// v1.8.4 screen lock (docs/04 §3): swallow every PHYSICAL key and mouse event; injected input (remote control via
+    /// SendInput) passes. The WH_MOUSE_LL hook is installed together with the keyboard hook and is a pass-through unless
+    /// this is true. Any thread may set it; the Fail-safe lowering <see cref="Blocking"/> overrides it.
+    /// </summary>
+    public bool FreezeAll
+    {
+        get => _freezeAll;
+        set => _freezeAll = value;
+    }
+
+    public bool IsMouseHookInstalled => _mouseHook != IntPtr.Zero;
+
+    private void InstallMouseHook()
+    {
+        if (_mouseHook != IntPtr.Zero)
+        {
+            return;
+        }
+
+        _mouseHook = SetWindowsHookEx(WH_MOUSE_LL, _mouseProc, GetModuleHandle(null), 0);
+        if (_mouseHook == IntPtr.Zero)
+        {
+            Log.Warn("Mouse hook install failed; will retry", new Win32Exception(Marshal.GetLastWin32Error()));
+        }
     }
 
     /// <summary>When false the callback passes every key through immediately (Fail-safe can flip it from any thread).</summary>
@@ -47,6 +81,7 @@ public sealed class KeyboardHookManager : Core.IKeyboardHook, IDisposable
     public void InstallHook()
     {
         _blocking = true;
+        InstallMouseHook(); // v1.8.4: idempotent, retried on every ApplyState / watchdog tick like the keyboard hook
         if (_hook != IntPtr.Zero)
         {
             return;
@@ -92,6 +127,18 @@ public sealed class KeyboardHookManager : Core.IKeyboardHook, IDisposable
 
         _hook = fresh;
         UnhookWindowsHookEx(old); // fails harmlessly if Windows already removed it
+        // v1.8.4: Windows drops a slow mouse hook the same way – replace it too (new first, then unhook the old one)
+        IntPtr oldMouse = _mouseHook;
+        IntPtr freshMouse = SetWindowsHookEx(WH_MOUSE_LL, _mouseProc, GetModuleHandle(null), 0);
+        if (freshMouse != IntPtr.Zero)
+        {
+            _mouseHook = freshMouse;
+            if (oldMouse != IntPtr.Zero)
+            {
+                UnhookWindowsHookEx(oldMouse);
+            }
+        }
+
         Log.Debug("Keyboard hook reinstalled");
     }
 
@@ -99,6 +146,12 @@ public sealed class KeyboardHookManager : Core.IKeyboardHook, IDisposable
     public void UninstallHook()
     {
         _blocking = false;
+        IntPtr mouse = Interlocked.Exchange(ref _mouseHook, IntPtr.Zero);
+        if (mouse != IntPtr.Zero)
+        {
+            UnhookWindowsHookEx(mouse);
+        }
+
         IntPtr hook = Interlocked.Exchange(ref _hook, IntPtr.Zero);
         if (hook != IntPtr.Zero)
         {
@@ -131,6 +184,12 @@ public sealed class KeyboardHookManager : Core.IKeyboardHook, IDisposable
 
         int vk = Marshal.ReadInt32(lParam);        // KBDLLHOOKSTRUCT.vkCode
         int flags = Marshal.ReadInt32(lParam, 8);  // KBDLLHOOKSTRUCT.flags
+        if (_freezeAll)
+        {
+            // v1.8.4 screen lock: every physical key swallowed, injected keys (remote control) pass
+            return ShouldBlockFrozenKey(flags) ? (IntPtr)1 : CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+        }
+
         bool ctrl = vk == VK_ESCAPE && GetAsyncKeyState(VK_CONTROL) < 0;
         if (ShouldBlock(vk, flags, ctrl))
         {
@@ -138,6 +197,23 @@ public sealed class KeyboardHookManager : Core.IKeyboardHook, IDisposable
         }
 
         return CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+    }
+
+    /// <summary>v1.8.4 (pure): while frozen, a key event is swallowed unless it was injected (SendInput).</summary>
+    public static bool ShouldBlockFrozenKey(int flags) => (flags & LLKHF_INJECTED) == 0;
+
+    /// <summary>v1.8.4 (pure): while frozen, a mouse event is swallowed unless it was injected (SendInput).</summary>
+    public static bool ShouldBlockFrozenMouse(int flags) => (flags & LLMHF_INJECTED) == 0;
+
+    private IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        if (!_blocking || !_freezeAll || nCode < 0)
+        {
+            return CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+        }
+
+        int flags = Marshal.ReadInt32(lParam, 12); // MSLLHOOKSTRUCT.flags (after pt 8 B + mouseData 4 B)
+        return ShouldBlockFrozenMouse(flags) ? (IntPtr)1 : CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
     }
 
     private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);

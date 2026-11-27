@@ -7,9 +7,11 @@ using LabAgent.Logging;
 namespace LabAgent.Remote;
 
 /// <summary>
-/// Remote-desktop capture (docs/04 §5, task 3.1): primary screen → 1280×720 bilinear → change detection
-/// (<see cref="FrameChangeDetector"/>: unchanged frames are not encoded/sent, keyframe 1 s) → JPEG (quality 55, adaptive
-/// 35–60 to keep frames ≤ 80 KB) at ≤ 15 fps on ONE dedicated thread. Bitmaps / Graphics / MemoryStream are reused.
+/// Remote-desktop capture (docs/04 §5, task 3.1): primary screen → fit inside 1920×1080 (v1.8.3, was 1280×720)
+/// bilinear → change detection (<see cref="FrameChangeDetector"/>: unchanged frames are not encoded/sent, keyframe 1 s)
+/// → JPEG (quality 55, adaptive 30–65 to keep frames ≈ 70–140 KB) at ≤ 20 fps (v1.8.3, was 15) and ≤ 1.5 MB/s
+/// (<see cref="MaxBytesPerSecond"/>: busy screens trade fps for sharpness on slow links) on ONE dedicated thread.
+/// Bitmaps / Graphics / MemoryStream are reused.
 /// The sink returns false when the frame was dropped (socket write lock busy) — frames are never queued.
 /// Secure desktop / capture failure / pure-black screen (debounced, <see cref="ScreenAvailabilityTracker"/>) → a
 /// same-size "screen unavailable" placeholder JPEG (<see cref="PlaceholderRenderer"/>) at most once per second instead
@@ -17,14 +19,37 @@ namespace LabAgent.Remote;
 /// </summary>
 public sealed class ScreenCapturer : IDisposable
 {
-    public const int Width = 1280;
-    public const int Height = 720;
-    public const int FrameIntervalMs = 66;
-    public const int InitialQuality = 55;
-    public const int MinQuality = 35;
-    public const int MaxQuality = 60;
-    public const int HighWaterBytes = 80 * 1024;
-    public const int LowWaterBytes = 40 * 1024;
+    public const int Width = 1920;
+    public const int Height = 1080;
+    public const int FrameIntervalMs = 50;
+    // v1.8.5: chữ phải đọc được – chất lượng JPEG 70–85 (trước 30–65 làm chữ nhòe ở 1080p). Màn hình nhiều chữ đổi liên
+    // tục thì giảm fps (ngân sách byte) thay vì giảm độ nét; màn hình đứng yên gần như không tốn (bỏ khung trùng).
+    public const int InitialQuality = 80;
+    public const int MinQuality = 70;
+    public const int MaxQuality = 85;
+    public const int HighWaterBytes = 360 * 1024;
+    public const int LowWaterBytes = 180 * 1024;
+
+    /// <summary>v1.8.5: byte budget per second (≈ 20 Mbps, was 12) – over it the loop waits for the next second.</summary>
+    public const int MaxBytesPerSecond = 2560 * 1024;
+
+    /// <summary>v1.8.5: the capture already has the output size → encode it directly (no resampling blur).</summary>
+    public static bool IsNativeSize(Size output, Size screen) => output.Width == screen.Width && output.Height == screen.Height;
+
+    /// <summary>
+    /// v1.8.3: how long to wait before the next capture so the last second stays under <see cref="MaxBytesPerSecond"/>.
+    /// <paramref name="windowBytes"/> = bytes sent since <paramref name="windowStartMs"/>; 0 = no extra wait.
+    /// </summary>
+    public static int BudgetWaitMs(long windowBytes, long windowStartMs, long nowMs)
+    {
+        long elapsed = nowMs - windowStartMs;
+        if (elapsed >= 1000 || windowBytes < MaxBytesPerSecond)
+        {
+            return 0;
+        }
+
+        return (int)(1000 - elapsed);
+    }
 
     private readonly object _gate = new();
     private Thread? _thread;
@@ -183,6 +208,7 @@ public sealed class ScreenCapturer : IDisposable
         long bytesTotal = 0, bytesMax = 0;
         var clock = Stopwatch.StartNew();
         int consecutiveFailures = 0;
+        long windowStartMs = 0, windowBytes = 0; // v1.8.3 byte budget window (MaxBytesPerSecond)
 
         ImageCodecInfo codec = jpeg;
         int Encode(Bitmap image, int q)
@@ -222,14 +248,22 @@ public sealed class ScreenCapturer : IDisposable
                     // docs/04 §5: secure desktop / black screen → "unavailable" placeholder instead of black/frozen video.
                     byte[]? luma = null;
                     bool captureFailed = false;
+                    // v1.8.5: màn hình ≤ 1920×1080 (đa số laptop) → nén thẳng ảnh chụp, không vẽ lại qua bộ lọc bilinear
+                    // (vẽ cùng kích thước vẫn làm chữ nhòe nửa điểm ảnh). Màn hình lớn hơn mới thu nhỏ.
+                    bool native = IsNativeSize(scaled.Size, bounds.Size);
+                    Bitmap frame = native ? full! : scaled;
                     InputDesktopKind desktop = ScreenAvailability.ProbeInputDesktop();
                     if (desktop != InputDesktopKind.Secure)
                     {
                         try
                         {
                             fullGraphics!.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bounds.Size, CopyPixelOperation.SourceCopy);
-                            scaledGraphics.DrawImage(full, new Rectangle(0, 0, scaled.Width, scaled.Height));
-                            luma = FrameChangeDetector.SampleLuma(scaled);
+                            if (!native)
+                            {
+                                scaledGraphics.DrawImage(full, new Rectangle(0, 0, scaled.Width, scaled.Height));
+                            }
+
+                            luma = FrameChangeDetector.SampleLuma(frame);
                         }
                         catch (Exception ex) when (IsTransientCaptureError(ex))
                         {
@@ -290,13 +324,14 @@ public sealed class ScreenCapturer : IDisposable
                         goto pace;
                     }
 
-                    int length = Encode(scaled, quality);
+                    int length = Encode(frame, quality);
                     if (sink(new ReadOnlyMemory<byte>(buffer.GetBuffer(), 0, length)))
                     {
                         sent++;
                         changes.MarkSent(luma!, now);
                         bytesTotal += length;
                         bytesMax = Math.Max(bytesMax, length);
+                        windowBytes += length;
                     }
                     else
                     {
@@ -342,6 +377,16 @@ public sealed class ScreenCapturer : IDisposable
                 }
 
                 int wait = frameInterval - (int)(clock.ElapsedMilliseconds - frameStart);
+                long nowPace = clock.ElapsedMilliseconds;
+                if (nowPace - windowStartMs >= 1000)
+                {
+                    windowStartMs = nowPace; // new 1 s window for the byte budget
+                    windowBytes = 0;
+                }
+
+                // v1.8.3: budget used up → sleep until this second ends (the next tick then opens a new window)
+                wait = Math.Max(wait, BudgetWaitMs(windowBytes, windowStartMs, nowPace));
+
                 if (wait > 0)
                 {
                     Thread.Sleep(wait);

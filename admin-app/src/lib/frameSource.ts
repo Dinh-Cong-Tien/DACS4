@@ -27,7 +27,7 @@ export interface Rect {
 
 /**
  * Đặt ảnh srcW×srcH vào khung dstW×dstH giữ nguyên tỉ lệ (letterbox / pillarbox), căn giữa, làm tròn pixel.
- * Màn hình sinh viên 1366×768, 1920×1200, 4:3… vẫn hiện đúng tỉ lệ trên khung 1280×720 của bài giảng.
+ * Màn hình sinh viên 1366×768, 1920×1200, 4:3… vẫn hiện đúng tỉ lệ trên khung 1920×1080 của bài giảng (v1.8.3).
  */
 export function letterbox(srcW: number, srcH: number, dstW: number, dstH: number): Rect {
   if (!(srcW > 0 && srcH > 0 && dstW > 0 && dstH > 0)) return { x: 0, y: 0, w: Math.max(0, dstW), h: Math.max(0, dstH) };
@@ -92,7 +92,7 @@ export class ScreenFrameSource implements FrameSource {
 
 /**
  * Màn hình máy sinh viên: nhận JPEG Base64 (luồng Remote), giải mã bằng createImageBitmap (chỉ giữ frame mới nhất,
- * đang giải mã thì bỏ frame đến), vẽ letterbox lên canvas 1280×720 riêng. `draw` sao chép canvas đó → mất hình thì
+ * đang giải mã thì bỏ frame đến), vẽ letterbox lên canvas riêng (1920×1080 từ v1.8.3). `draw` sao chép canvas đó → mất hình thì
  * vẫn giữ frame cuối (keyframe 1 s của pipeline vẫn gửi frame cuối cho máy nhận).
  */
 export class RemoteJpegFrameSource implements FrameSource {

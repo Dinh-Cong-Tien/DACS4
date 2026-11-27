@@ -143,7 +143,7 @@ function Preview({ stream, canvas }: { stream: MediaStream | null; canvas: HTMLC
   useEffect(() => {
     if (ref.current) ref.current.srcObject = stream;
   }, [stream]);
-  // Nguồn STUDENT: sao chép canvas 1280×720 của pipeline xuống ô nhỏ 2 lần/giây (rẻ, không decode lại JPEG).
+  // Nguồn STUDENT: sao chép canvas 1920×1080 của pipeline xuống ô nhỏ 2 lần/giây (rẻ, không decode lại JPEG).
   useEffect(() => {
     if (!canvas) return;
     const draw = () => {

@@ -114,12 +114,27 @@ async function cancelPowerOf(c: Computer) {
  * v1.7: dòng nhỏ dưới nhãn trạng thái – khóa có thời hạn ("Mở lúc 09:35") hoặc lệnh nguồn đang đếm ngược
  * ("Tắt lúc 09:31:05", đỏ). Không có gì → không chiếm chỗ.
  */
+/**
+ * v1.8.4: nút Khóa / Mở khóa – máy đang khóa, hoặc máy đang tắt đã được ra lệnh khóa (sẽ khóa khi bật) → "Mở khóa"
+ * (với máy tắt = hủy hẹn khóa). Dùng chung cho thẻ, menu và trang Giám sát.
+ */
+export function isLockOn(c: Computer): boolean {
+  return c.status === 'LOCKED' || (c.status === 'OFFLINE' && !!c.lockRequested);
+}
+
 function TimerChip({ c }: { c: Computer }) {
   if (c.pendingPower) {
     const reboot = c.pendingPower.action === 'REBOOT';
     return (
       <span className="num text-[10px] font-medium leading-3 text-crit" title={`Máy sẽ ${reboot ? 'khởi động lại' : 'tắt'} lúc ${fmtClock(c.pendingPower.executeAt, true)} – quản trị viên có thể hủy trong menu …`}>
         {reboot ? 'Khởi động lại' : 'Tắt'} {fmtClock(c.pendingPower.executeAt)}
+      </span>
+    );
+  }
+  if (c.status === 'OFFLINE' && c.lockRequested) {
+    return (
+      <span className="text-[10px] font-medium leading-3 text-warn" title="Đã ra lệnh khóa khi máy đang tắt – máy sẽ bị khóa ngay khi bật lên. Bấm Mở khóa để hủy.">
+        Sẽ khóa khi bật
       </span>
     );
   }
@@ -153,7 +168,7 @@ export function ComputerMenuItems({
   const t = useTerms();
   const offline = c.status === 'OFFLINE';
   const inExam = c.status === 'IN_EXAM';
-  const locked = c.status === 'LOCKED';
+  const locked = isLockOn(c); // v1.8.4: máy tắt đã hẹn khóa cũng tính là đang khóa → nút Mở khóa (hủy hẹn)
   const pick = (fn: () => void) => (e: React.MouseEvent) => {
     e.stopPropagation();
     close();
@@ -249,7 +264,7 @@ export const ComputerCard = memo(function ComputerCard({
 }: Props) {
   const offline = c.status === 'OFFLINE';
   const inExam = c.status === 'IN_EXAM';
-  const locked = c.status === 'LOCKED';
+  const locked = isLockOn(c); // v1.8.4: máy tắt đã hẹn khóa cũng tính là đang khóa → nút Mở khóa (hủy hẹn)
   const t = useTerms();
   const person = usePersonAt(c.id);
   const anySeated = useAnySeated();

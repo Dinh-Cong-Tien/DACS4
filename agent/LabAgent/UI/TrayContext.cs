@@ -5,8 +5,8 @@ using LabAgent.UI.Controls;
 namespace LabAgent.UI;
 
 /// <summary>
-/// Hidden agent: tray icon only. The menu has a single "Thông tin" item — there is deliberately no
-/// Exit item for students.
+/// Hidden agent: tray icon only. Lab mode: the menu has a single "Thông tin" item — there is deliberately no
+/// Exit item for students. v1.8.2 AppMode adds "Thoát" (disabled while input-locked, docs/04 §0b).
 /// </summary>
 internal sealed class TrayContext : ApplicationContext
 {
@@ -35,6 +35,14 @@ internal sealed class TrayContext : ApplicationContext
         _menu.Items.Add(_studentItem);       // v1.8: "Vào buổi…" / "Đang chờ duyệt…" / "Rời buổi (…)"
         _menu.Items.Add(_studentSeparator);
         _menu.Items.Add("Thông tin", null, (_, _) => ShowAbout());
+        if (settings.AppMode)
+        {
+            // v1.8.2 chế độ ứng dụng: người dùng tự mở / tự thoát (lab mode: không có mục này)
+            _menu.Items.Add(new ToolStripSeparator());
+            _menu.Items.Add(_exitItem);
+            _exitItem.Click += (_, _) => OnExitClick();
+            _menu.Opening += (_, _) => RefreshExitItem();
+        }
 
         _notifyIcon = new NotifyIcon
         {
@@ -44,6 +52,34 @@ internal sealed class TrayContext : ApplicationContext
             Visible = true,
         };
         _notifyIcon.DoubleClick += (_, _) => ShowAbout();
+        if (settings.AppMode)
+        {
+            _notifyIcon.ShowBalloonTip(6000, "Hybrid LabMaster", Core.AppModeExit.StartedBalloon, ToolTipIcon.Info);
+        }
+    }
+
+    private readonly ToolStripMenuItem _exitItem = new() { Text = Core.AppModeExit.ExitText };
+
+    /// <summary>v1.8.2: true while the machine is input-locked (set by AgentController). UI thread only.</summary>
+    public Func<bool>? IsInputLocked { get; set; }
+
+    private void RefreshExitItem()
+    {
+        (string text, bool enabled) = Core.AppModeExit.Item(IsInputLocked?.Invoke() ?? false);
+        _exitItem.Text = text;
+        _exitItem.Enabled = enabled;
+    }
+
+    private void OnExitClick()
+    {
+        if (IsInputLocked?.Invoke() ?? false)
+        {
+            RefreshExitItem(); // state changed while the menu was open
+            return;
+        }
+
+        Logging.Log.Info("App mode: user chose Thoát – exiting");
+        ExitThread(); // Application.Run returns → AgentController.Dispose closes the TCP session → Server: offline
     }
 
     /// <summary>Connection status shown in the tooltip and the About box. UI thread only.</summary>

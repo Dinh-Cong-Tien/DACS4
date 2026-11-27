@@ -17,6 +17,13 @@ REM v1.4: kiem tra duong mang toi Server khi chay khac mang (docs/09 Muc 6)
 copy /Y scripts\check_connection.bat release\Agent\ >nul
 copy /Y scripts\check_connection.ps1 release\Agent\ >nul
 
+REM v1.8.2 che do ung dung (docs/04 Muc 0b): may o MANG KHAC tu mo bang bieu tuong / tu Thoat, cai khong can Administrator.
+REM appsettings lay tu scripts\agentapp.appsettings.json (ServerHost = IP Tailscale may chu, AppMode = true).
+dotnet publish agent\LabAgent\LabAgent.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o release\AgentApp || goto :fail
+copy /Y scripts\agentapp.appsettings.json release\AgentApp\appsettings.json >nul || goto :fail
+copy /Y scripts\install_agent_app.bat release\AgentApp\ >nul
+copy /Y scripts\uninstall_agent_app.bat release\AgentApp\ >nul
+
 echo === [2/3] Server ===
 pushd server
 call mvnw.cmd -B clean package -DskipTests || (popd & goto :fail)

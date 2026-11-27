@@ -12,7 +12,7 @@ You are developing the **Admin Desktop Application** for Teachers and Lab Techni
 - Login (JWT), role-aware UI (hide ADMIN-only actions for TEACHER).
 - Responsive card grid of 40–50 computers with live CPU/RAM/Disk and status badges; lock/unlock, process manager.
 - Remote Desktop modal: draw Base64 JPEG frames from `/topic/remote/{id}` on `<canvas>`, send input events to `/app/remote/{id}/input` using `KeyboardEvent.code` and coordinates normalized by the canvas **CSS** size.
-- Screen broadcast: `desktopCapturer` (main) → `getUserMedia` (renderer) → JPEG 10 fps → IPC → chunk ≤ 1200 B → `dgram` to `239.255.42.99:5005` on the selected NIC (`docs/01` Section 7).
+- Screen broadcast: `desktopCapturer` (main) → `getUserMedia` (renderer) → JPEG 1920×1080 20 fps (worker pool, v1.8.3) → IPC → chunk ≤ 1200 B → `dgram` to `239.255.42.99:5005` on the selected NIC (`docs/01` Section 7).
 - Exam management: upload JSON exams, start/end, red alert popups + sound, realtime scoreboard, CSV export.
 
 ## 3. Build & Run Commands

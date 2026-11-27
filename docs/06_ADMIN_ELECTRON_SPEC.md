@@ -69,11 +69,11 @@ interface LabmasterBridge {
    const stream = await navigator.mediaDevices.getUserMedia({
      audio: false,
      video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id,
-                           maxWidth: 1280, maxHeight: 720, maxFrameRate: 10 } } as any,
+                           maxWidth: 1920, maxHeight: 1080, maxFrameRate: 20 } } as any,   // v1.8.3 (trước 1280×720, 10)
    });
    ```
 3. Lấy luồng thành công **mới** gọi REST `POST /api/v1/rooms/{roomId}/broadcast/start` → nhận `{group, port}` → `broadcastStart(nicAddress, group, port)`. Lỗi ở bất kỳ bước nào → báo lỗi, dừng track, **không** gọi REST (tránh 40 máy mở cửa sổ đen).
-   Gắn luồng vào `<video>` ẩn; `setInterval` 100ms (**10 fps**) vẽ lên `OffscreenCanvas(1280, 720)` → `convertToBlob({ type: 'image/jpeg', quality: 0.5 })` → `arrayBuffer()` → `window.labmaster.broadcastFrame(buf)`. Frame trước chưa encode xong → bỏ tick này.
+   Gắn luồng vào `<video>` ẩn; `setInterval` 50ms (**20 fps**, v1.8.3 – trước 100ms/10 fps) vẽ lên `OffscreenCanvas(1920, 1080)` (trước 1280×720) → chụp `createImageBitmap` → **pool 2–3 Web Worker** (`lib/jpegEncoderPool.ts`, worker dựng từ Blob URL, CSP bản đóng gói có `worker-src 'self' blob:`) nén `convertToBlob({ type: 'image/jpeg', quality })` song song (nén 1 khung 1080p ~70 ms nên nén lần lượt chỉ được ~10–13 fps) → khung xong được gửi **đúng thứ tự** (khung cũ xong sau khung mới thì bỏ) → `window.labmaster.broadcastFrame(buf)`. Mọi worker bận → bỏ tick. Không tạo được worker → nén trên luồng chính như cũ.
 4. Main (`MulticastBroadcaster.ts`):
    ```ts
    const socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
@@ -96,8 +96,8 @@ interface LabmasterBridge {
 - Khi giáo viên trình chiếu slide đứng yên, băng thông giảm từ ~4 Mbps xuống ~0,4 Mbps (1 keyframe/giây).
 
 **Sửa lỗi mất gói:** mỗi nhóm 8 mảnh có thêm 1 mảnh XOR parity (`docs/01` Mục 7.1).
-**Ngân sách byte (bảo đảm ≤ 5 Mbps):** đếm tổng byte **thật trên dây** (JPEG + header 12B/mảnh + mảnh parity, hàm `wireBytes`) đã gửi trong cửa sổ trượt 1 giây; nếu gửi frame tiếp theo làm vượt **560 KB/s** (≈ 4,6 Mbps payload, ≈ 4,8 Mbps tính cả header) → bỏ tick đó. Nhờ vậy màn hình nhiều chi tiết (frame 80–120KB ở quality 0.3) chỉ làm giảm fps (xuống ~5–7 fps) chứ không làm vượt băng thông.
-**Băng thông mục tiêu:** ≤ 5 Mbps và **không đổi theo số máy nhận** (luận điểm chính của ADR-001). Trường hợp thường: 50KB × 10 fps ≈ 4,1 Mbps payload + ~5% header UDP/IP/Ethernet ≈ 4,3 Mbps.
+**Ngân sách byte (v1.8.5: LAN ≤ ~21 Mbps; có máy khác mạng được gửi thẳng ≤ ~8 Mbps; v1.8.3: 12,6; trước ≤ 5 Mbps):** đếm tổng byte **thật trên dây** (JPEG + header 12B/mảnh + mảnh parity, hàm `wireBytes`) đã gửi trong cửa sổ trượt 1 giây; nếu gửi frame tiếp theo (cộng các khung đang nén) làm vượt **2,5 MB/s** (hoặc **1 MB/s** khi main process báo có máy khác mạng – UDP qua Tailscale / Internet không tự giảm tốc, gửi quá là mất gói) → bỏ tick đó. Chất lượng thích ứng **0.6–0.85** (v1.8.5, trước 0.3–0.7 làm chữ nhòe) giữ khung ≈ 100–200 KB (> 200 KB → −0.05, < 100 KB → +0.05). Màn hình đứng yên gần như không tốn (bộ phát hiện thay đổi bỏ khung trùng, keyframe 1 s); màn hình nhiều chi tiết đổi liên tục chỉ làm giảm fps chứ không vượt ngân sách.
+**Băng thông mục tiêu:** ≤ ~12,6 Mbps (v1.8.3) và **không đổi theo số máy nhận trong LAN** (máy khác mạng được gửi thẳng thì mỗi máy cộng thêm 1 luồng – `docs/01` Mục 7.2) (luận điểm chính của ADR-001). Trường hợp thường: 50KB × 10 fps ≈ 4,1 Mbps payload + ~5% header UDP/IP/Ethernet ≈ 4,3 Mbps.
 
 ### 1.1 Chiếu màn hình sinh viên cho cả lớp – Student Showcase (v1.6 F1)
 - **Điểm bắt đầu:** nút **"Trình chiếu màn hình máy này"** trên header `RemoteDesktopModal` và mục cùng tên trong menu `⋯` của thẻ máy / ô sơ đồ phòng (chỉ máy `ONLINE` – không ngoại tuyến, không `IN_EXAM`, không `LOCKED`; đang có buổi chiếu khác → nút mờ, có `title` giải thích). Hộp xác nhận (`ShowcaseDialog` trong `BroadcastControl.tsx`): "Chiếu màn hình của PC05 cho cả lớp? Các máy khác trong phòng sẽ chuyển sang màn hình của PC05 và bị khóa thao tác cho tới khi bạn bấm Dừng chiếu. PC05 vẫn dùng bình thường."
@@ -124,6 +124,7 @@ interface LabmasterBridge {
   bitmap.close();
   ```
 - `<canvas width={1280} height={720} tabIndex={0} className="w-full h-auto">`, tự focus khi mở để nhận phím.
+- v1.8.5: canvas lấy đúng kích thước khung nhận được. Chế độ **Vừa khung** (mặc định) co vừa cửa sổ nhưng **không phóng to** quá độ phân giải thật (`res.w / devicePixelRatio`). Nút **"1:1 nét nhất"** hiện đúng từng điểm ảnh, có thanh cuộn. Tọa độ chuột vẫn chuẩn hóa theo kích thước CSS của canvas nên click đúng ở cả hai chế độ. Lựa chọn lưu `localStorage[labmaster.remote.actualSize]`.
 - **Tọa độ:** `x = e.nativeEvent.offsetX / canvas.clientWidth`, `y = e.nativeEvent.offsetY / canvas.clientHeight` (dùng kích thước **hiển thị CSS**, không dùng `canvas.width`).
 - Sự kiện gửi qua `/app/remote/{computerId}/input` theo định dạng `INPUT_EVENT` (`docs/01` Mục 3): `mousemove` (throttle 30 lần/s), `mousedown`, `mouseup`, `wheel` (`delta = -Math.sign(e.deltaY) * 120`, `docs/01` Mục 3), `keydown`, `keyup` (dùng `e.code`, bỏ qua `e.repeat` không cần thiết). `preventDefault()` cho phím và chặn `contextmenu`.
 - Hiển thị FPS nhận được ở góc modal. (Độ trễ đo bằng quay video theo TC06, không tự tính được vì frame không mang thời điểm chụp.)

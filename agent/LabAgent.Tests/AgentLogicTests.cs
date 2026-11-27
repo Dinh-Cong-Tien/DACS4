@@ -39,6 +39,8 @@ internal sealed class FakeHook : IKeyboardHook
         Blocking = false;
         IsInstalled = false;
     }
+
+    public bool FreezeAll { get; set; }
 }
 
 public class AgentStateTests
@@ -251,11 +253,11 @@ public class AntiVmTests
 public class CaptureAndProcessTests
 {
     [Theory]
-    [InlineData(55, 90 * 1024, 50)]
-    [InlineData(35, 90 * 1024, 35)]
-    [InlineData(55, 30 * 1024, 60)]
-    [InlineData(60, 10 * 1024, 60)]
-    [InlineData(55, 60 * 1024, 55)]
+    [InlineData(80, 400 * 1024, 75)]  // v1.8.5: > 360 KB → −5
+    [InlineData(70, 400 * 1024, 70)]  // min 70 (chữ vẫn đọc được)
+    [InlineData(80, 100 * 1024, 85)]  // < 180 KB → +5
+    [InlineData(85, 10 * 1024, 85)]   // max 85
+    [InlineData(80, 250 * 1024, 80)]
     public void AdaptQuality(int quality, int bytes, int expected) => Assert.Equal(expected, ScreenCapturer.AdaptQuality(quality, bytes));
 
     [Theory]

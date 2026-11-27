@@ -263,7 +263,7 @@ export function ScheduleFormModal({
           </Field>
         )}
         {f.action === 'LOCK_SCREEN' && (
-          <Field label="Lời nhắn trên màn hình khóa (tùy chọn)" error={shown.params}>
+          <Field label="Lời nhắn khi khóa (tùy chọn)" error={shown.params}>
             <input className="field" maxLength={200} value={f.params?.message ?? ''} onChange={(e) => set({ params: { ...f.params, message: e.target.value } })} placeholder="Ví dụ: Hết giờ thực hành" />
           </Field>
         )}

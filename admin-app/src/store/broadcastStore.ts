@@ -12,6 +12,7 @@ import { RemoteJpegFrameSource, ScreenFrameSource, type FrameSource } from '../l
 import { enqueueRemote, holdRemote } from '../lib/remoteSession';
 import { loadSettings, saveSettings } from '../lib/settings';
 import { pickBroadcastNic } from '../lib/subnet';
+import { JpegEncoderPool } from '../lib/jpegEncoderPool';
 import { onBeforeLogout, useAuth } from './authStore';
 import { onStatusChange, useComputers } from './computerStore';
 
@@ -48,7 +49,7 @@ interface BroadcastState {
   conflict: { ownerUsername: string; roomId: number; forRoom: number; forTargets: number[] | null; forSource: ShowcaseSource | null } | null;
   /** Xem trước nguồn TEACHER. */
   stream: MediaStream | null;
-  /** Xem trước nguồn STUDENT (canvas 1280×720 đã letterbox). */
+  /** Xem trước nguồn STUDENT (canvas 1920×1080 đã letterbox). */
   previewCanvas: HTMLCanvasElement | null;
   /** Buổi phát hiện tại trên Server (của bất kỳ ai) – từ /topic/broadcast. */
   serverActive: BroadcastEvent | null;
@@ -66,7 +67,7 @@ export const useBroadcast = create<BroadcastState>(() => ({
   startedAt: null,
   fps: 0,
   kbps: 0,
-  quality: 0.5,
+  quality: 0.75,
   lastFrameKb: 0,
   skipped: 0,
   dispatched: 0,
@@ -90,8 +91,27 @@ let pausedFrame: ArrayBuffer | null = null;
 let pausedSentAt = 0;
 export const PAUSE_BANNER = () => `${getTerms().Manager} đang tạm dừng trình chiếu – vui lòng chờ`;
 
-// Ngân sách tính theo byte THẬT trên dây (header + parity FEC) → ≤ ~4,6 Mbps (AC: ≤ 5 Mbps).
-const BUDGET_BYTES_PER_SEC = 560 * 1024;
+/** v1.8.3: khung phát Full HD 1920×1080, tối đa 20 khung/giây (trước 1280×720, 10 fps). */
+export const BC_W = 1920;
+export const BC_H = 1080;
+export const BC_FPS = 20;
+// Ngân sách tính theo byte THẬT trên dây (header + parity FEC) → ≤ ~21 Mbps (v1.8.5; v1.8.3: 12,6; trước 4,6 Mbps). Màn hình đứng yên
+// gần như không tốn (bộ phát hiện thay đổi bỏ khung trùng); chỉ khi màn hình đổi liên tục mới chạm ngân sách.
+const BUDGET_BYTES_PER_SEC = 2560 * 1024;
+/**
+ * v1.8.5: có máy KHÁC MẠNG (gửi thẳng qua Tailscale / Internet – UDP không tự giảm tốc như TCP, gửi quá đường truyền là
+ * mất gói, mất khung) → ngân sách ~8 Mbps. Chất lượng vẫn ≥ 0.6 nên chữ vẫn nét, chỉ giảm fps khi màn hình đổi nhiều.
+ */
+const REMOTE_BUDGET_BYTES_PER_SEC = 1024 * 1024;
+/** Số máy đang được gửi thẳng (main process trả về khi bắt đầu / đồng bộ danh sách máy). */
+let remoteTargets = 0;
+const budget = () => (remoteTargets > 0 ? REMOTE_BUDGET_BYTES_PER_SEC : BUDGET_BYTES_PER_SEC);
+const setRemote = (n: number | void) => {
+  remoteTargets = typeof n === 'number' ? n : 0;
+};
+/** Chất lượng JPEG thích ứng 0.6–0.85 (v1.8.5: chữ phải nét) giữ khung ≈ 100–200 KB; màn hình đổi liên tục thì giảm fps, không giảm độ nét. */
+const FRAME_HIGH = 200 * 1024;
+const FRAME_LOW = 100 * 1024;
 const detector = new FrameChangeDetector();
 const set = useBroadcast.setState;
 const get = useBroadcast.getState;
@@ -129,14 +149,14 @@ async function captureScreen(): Promise<MediaStream> {
   return navigator.mediaDevices.getUserMedia({
     audio: false,
     video: {
-      mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id, maxWidth: 1280, maxHeight: 720, maxFrameRate: 10 },
+      mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id, maxWidth: BC_W, maxHeight: BC_H, maxFrameRate: BC_FPS },
     } as any,
   });
 }
 
 /** Mở luồng Remote của máy nguồn (subscribe trước rồi mới remote/start, như RemoteDesktopModal). */
 async function openRemoteFeed(id: number): Promise<RemoteFeed> {
-  const src = new RemoteJpegFrameSource(1280, 720);
+  const src = new RemoteJpegFrameSource(BC_W, BC_H);
   const unsub = realtime.subscribe(`/topic/remote/${id}`, (f: RemoteFrame) => src.push(f.jpegBase64));
   const release = holdRemote(id);
   // Máy nguồn rớt mạng rồi vào lại → gọi lại start (Server cũng tự gửi lại START_REMOTE khi còn người xem).
@@ -200,7 +220,7 @@ function startTargetSync() {
     const key = ips.slice().sort().join(',');
     if (key === lastTargetKey) return;
     lastTargetKey = key;
-    void bridge()?.broadcastSetTargets?.(ips)?.catch(() => {});
+    void bridge()?.broadcastSetTargets?.(ips)?.then(setRemote).catch(() => {});
   };
   sync();
   targetsTimer = setInterval(sync, 3000);
@@ -210,6 +230,7 @@ function stopPipeline() {
   if (targetsTimer) clearInterval(targetsTimer);
   targetsTimer = null;
   senders = null; // socket gửi thẳng đóng cùng broadcastStop
+  remoteTargets = 0;
   source?.stop();
   source = null;
   if (loop) clearInterval(loop);
@@ -218,14 +239,27 @@ function stopPipeline() {
   closeRemoteFeed(remoteFeed);
   remoteFeed = null;
   encoding = false;
+  pool?.close();
+  pool = null;
+  inflightBytes = 0;
   sent = [];
   detector.reset();
   pausedFrame = null;
 }
 
+/** v1.8.3: bộ nén JPEG song song (null = nén trên luồng chính như cũ). */
+let pool: JpegEncoderPool | null = null;
+let inflightBytes = 0;
+let encodeSeq = 0;
+let deliveredSeq = 0;
+
 function startFrameLoop(src: FrameSource) {
   source = src;
-  const canvas = new OffscreenCanvas(1280, 720);
+  pool?.close(); // đổi nguồn: worker của vòng cũ dừng, khung cũ đang nén bị bỏ
+  pool = JpegEncoderPool.create();
+  inflightBytes = 0;
+  encodeSeq = deliveredSeq = 0;
+  const canvas = new OffscreenCanvas(BC_W, BC_H);
   const ctx = canvas.getContext('2d')!;
   const small = new OffscreenCanvas(DIFF_W, DIFF_H);
   const sctx = small.getContext('2d', { willReadFrequently: true })!;
@@ -239,12 +273,12 @@ function startFrameLoop(src: FrameSource) {
         encoding = true;
         try {
           ctx.fillStyle = 'rgba(15, 21, 35, 0.86)';
-          ctx.fillRect(0, 720 - 64, 1280, 64);
+          ctx.fillRect(0, BC_H - 88, BC_W, 88);
           ctx.fillStyle = '#ffffff';
-          ctx.font = '600 26px "Segoe UI", sans-serif';
+          ctx.font = '600 36px "Segoe UI", sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(`⏸  ${PAUSE_BANNER()}`, 640, 720 - 32);
+          ctx.fillText(`⏸  ${PAUSE_BANNER()}`, BC_W / 2, BC_H - 44);
           pausedFrame = await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.6 })).arrayBuffer();
           pausedSentAt = 0;
         } catch (e) {
@@ -265,10 +299,11 @@ function startFrameLoop(src: FrameSource) {
       pausedFrame = null;
       detector.reset(); // tiếp tục: gửi ngay khung mới dù màn hình giống lúc dừng
     }
+    if (pool && !pool.hasIdle) return; // v1.8.3: mọi worker đang nén → bỏ tick
     sent = sent.filter((s) => now - s.t < 1000);
-    const used = sent.reduce((a, s) => a + s.bytes, 0);
-    const expected = wireBytes(get().lastFrameKb * 1024 || 40 * 1024);
-    if (used + expected > BUDGET_BYTES_PER_SEC) return; // vượt ngân sách 560 KB/s → bỏ tick
+    const used = sent.reduce((a, s) => a + s.bytes, 0) + inflightBytes;
+    const expected = wireBytes(get().lastFrameKb * 1024 || 70 * 1024);
+    if (used + expected > budget()) return; // vượt ngân sách (LAN 2,5 MB/s · có máy khác mạng 1 MB/s) → bỏ tick
     encoding = true;
     try {
       // Màn hình không đổi → không tốn CPU nén JPEG, không tốn băng thông (vẫn có keyframe 1 s)
@@ -278,29 +313,53 @@ function startFrameLoop(src: FrameSource) {
         set({ skipped: detector.skipped });
         return;
       }
-      src.draw(ctx, 1280, 720);
+      src.draw(ctx, BC_W, BC_H);
       const q = get().quality;
+      const seq = ++encodeSeq;
+      if (pool) {
+        // v1.8.3: chụp khung thành ImageBitmap (rẻ) rồi giao worker nén – tick sau không phải chờ khung này nén xong
+        const job = pool.encode(await createImageBitmap(canvas), BC_W, BC_H, q);
+        if (!job) return;
+        detector.markSent(luma, now); // không giao lại đúng hình này khi nó còn đang nén
+        inflightBytes += expected;
+        job
+          .then((buf) => deliver(buf, q, seq))
+          .catch((e) => {
+            if ((e as Error).message !== 'closed') console.warn('[broadcast] encode lỗi', e);
+          })
+          .finally(() => {
+            inflightBytes = Math.max(0, inflightBytes - expected);
+          });
+        return;
+      }
       const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: q });
-      const buf = await blob.arrayBuffer();
-      if (get().phase !== 'live') return;
-      const wire = wireBytes(buf.byteLength);
-      if (used + wire > BUDGET_BYTES_PER_SEC) return;
-      bridge()?.broadcastFrame(buf);
-      detector.markSent(luma, now);
-      sent.push({ t: performance.now(), bytes: wire });
-      framesThisSecond++;
-      bytesThisSecond += wire;
-      // Chất lượng thích ứng: > 50KB giảm 0.05 (≥ 0.3); < 25KB tăng 0.05 (≤ 0.6).
-      let nq = q;
-      if (buf.byteLength > 50 * 1024) nq = Math.max(0.3, q - 0.05);
-      else if (buf.byteLength < 25 * 1024) nq = Math.min(0.6, q + 0.05);
-      set({ quality: Math.round(nq * 100) / 100, lastFrameKb: Math.round(buf.byteLength / 102.4) / 10 });
+      if (deliver(await blob.arrayBuffer(), q, seq)) detector.markSent(luma, now);
     } catch (e) {
       console.warn('[broadcast] encode lỗi', e);
     } finally {
       encoding = false;
     }
-  }, 100);
+  }, Math.round(1000 / BC_FPS));
+
+  /** Gửi 1 khung đã nén (đúng thứ tự: khung cũ hoàn thành sau khung mới thì bỏ). @return true nếu đã gửi. */
+  function deliver(buf: ArrayBuffer, q: number, seq: number): boolean {
+    if (get().phase !== 'live' || source !== src || seq < deliveredSeq) return false;
+    const t = performance.now();
+    sent = sent.filter((s) => t - s.t < 1000);
+    const wire = wireBytes(buf.byteLength);
+    if (sent.reduce((a, s) => a + s.bytes, 0) + wire > budget()) return false;
+    deliveredSeq = seq;
+    bridge()?.broadcastFrame(buf);
+    sent.push({ t, bytes: wire });
+    framesThisSecond++;
+    bytesThisSecond += wire;
+    // Chất lượng thích ứng (1080p, v1.8.5): > 200KB giảm 0.05 (≥ 0.6); < 100KB tăng 0.05 (≤ 0.85).
+    let nq = q;
+    if (buf.byteLength > FRAME_HIGH) nq = Math.max(0.6, q - 0.05);
+    else if (buf.byteLength < FRAME_LOW) nq = Math.min(0.85, q + 0.05);
+    set({ quality: Math.round(nq * 100) / 100, lastFrameKb: Math.round(buf.byteLength / 102.4) / 10 });
+    return true;
+  }
 
   statsTimer = setInterval(() => {
     const stalled = src instanceof RemoteJpegFrameSource ? src.stall.stalled(performance.now()) : false;
@@ -421,7 +480,7 @@ export async function startBroadcast(roomId: number, targets: number[] | null = 
     restStarted = true;
     if (cancelled()) throw new Error('cancelled');
     const nic = loadSettings().nicAddress;
-    await bridge()!.broadcastStart(nic, r.group, r.port, targetIps(tg, showcase?.sourceComputerId ?? null));
+    setRemote(await bridge()!.broadcastStart(nic, r.group, r.port, targetIps(tg, showcase?.sourceComputerId ?? null)));
     udpStarted = true;
     if (cancelled()) throw new Error('cancelled');
     detector.reset();
@@ -435,7 +494,7 @@ export async function startBroadcast(roomId: number, targets: number[] | null = 
       dispatched: r.dispatched,
       group: r.group,
       port: r.port,
-      quality: 0.5,
+      quality: 0.75,
     });
     stream?.getVideoTracks()[0]?.addEventListener('ended', () => void stopBroadcast(true));
     startFrameLoop(src);
@@ -583,7 +642,7 @@ export function initBroadcastSync(): () => void {
       // phải gửi lại địa chỉ máy này – không thì Server khởi động lại sẽ báo Agent payload không có senderHosts
       const r = await api.broadcastStart(roomId, targets, sourceComputerId, senders ?? (await prepareSenders()));
       if (r.group !== group || r.port !== port) {
-        await bridge()!.broadcastStart(loadSettings().nicAddress, r.group, r.port, targetIps(targets, sourceComputerId));
+        setRemote(await bridge()!.broadcastStart(loadSettings().nicAddress, r.group, r.port, targetIps(targets, sourceComputerId)));
         set({ group: r.group, port: r.port });
       }
     } catch (e) {

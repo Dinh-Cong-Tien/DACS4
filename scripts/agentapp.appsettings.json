@@ -1,0 +1,10 @@
+{
+  "ServerHost": "100.73.249.82",
+  "ServerPort": 8888,
+  "SecretToken": "VKU_DACS4_LABMASTER_SECRET_2026",
+  "RoomId": 1,
+  "MulticastGroup": "239.255.42.99",
+  "MulticastPort": 5005,
+  "DiscoveryPort": 8889,
+  "AppMode": true
+}

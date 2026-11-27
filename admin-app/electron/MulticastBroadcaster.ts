@@ -112,15 +112,16 @@ export class MulticastBroadcaster {
     return { hosts: localNics().map((n) => n.address).slice(0, 16), port: this.uniPort };
   }
 
-  /** Cập nhật danh sách máy (đổi IP, máy mới vào phòng) mà không mở lại socket. */
-  setTargets(targets: string[]) {
+  /** Cập nhật danh sách máy (đổi IP, máy mới vào phòng) mà không mở lại socket. @return số máy được gửi thẳng. */
+  setTargets(targets: string[]): number {
     this.unicastTargets = pickUnicastTargets(targets, this.nic, localNics());
+    return this.unicastTargets.length;
   }
 
-  async start(nicAddress: string, group: string, port: number, unicastTargets: string[] = []): Promise<void> {
+  /** @return số máy khác mạng được gửi thẳng (v1.8.5: renderer hạ ngân sách băng thông khi > 0). */
+  async start(nicAddress: string, group: string, port: number, unicastTargets: string[] = []): Promise<number> {
     if (this.socket && this.ready && this.nic === nicAddress && this.group === group && this.port === port) {
-      this.setTargets(unicastTargets);
-      return;
+      return this.setTargets(unicastTargets);
     }
     await this.stopMulticast();
     this.nic = nicAddress;
@@ -160,6 +161,7 @@ export class MulticastBroadcaster {
       this.framesThisSecond = 0;
       this.bytesThisSecond = 0;
     }, 1000);
+    return this.unicastTargets.length;
   }
 
   private bindSocket(socket: dgram.Socket, nicAddress: string): Promise<void> {

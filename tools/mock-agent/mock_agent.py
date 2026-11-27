@@ -231,8 +231,10 @@ class MockAgent:
         if self.remote and now - self.last_frame >= 0.2:  # ~5 fps
             self.send_raw(OP_SCREEN_FRAME, to_jpeg(render_screen(self.agent_id, self.name, self.screen_mode()), quality=60))
             self.last_frame = now
-        if self.thumb and now - self.last_thumb >= self.thumb["interval"]:
-            jpeg = to_jpeg(render_screen(self.agent_id, self.name, self.screen_mode()), self.thumb["width"], 50)
+        # Đọc 1 lần: luồng đọc có thể gán self.thumb = None (STOP_THUMBNAILS) giữa chừng → 'NoneType' not subscriptable
+        thumb = self.thumb
+        if thumb and now - self.last_thumb >= thumb["interval"]:
+            jpeg = to_jpeg(render_screen(self.agent_id, self.name, self.screen_mode()), thumb["width"], 50)
             if len(jpeg) <= 64 * 1024:
                 self.send_raw(OP_THUMBNAIL_FRAME, jpeg)
             self.last_thumb = now
@@ -414,6 +416,12 @@ class MockAgent:
             # v1.7: log only the "type text" events (mouse moves would flood the log)
             if isinstance(data, dict) and data.get("type") == "text":
                 self.log(f"INPUT_TEXT {data.get('text')!r}")
+            elif isinstance(data, dict) and data.get("action") == "down":
+                # clicks / key presses only (moves would flood the log) – lets tests prove remote input arrives
+                if data.get("type") == "mouse":
+                    self.log(f"INPUT_MOUSE down btn={data.get('btn')} x={data.get('x')} y={data.get('y')}")
+                elif data.get("type") == "key":
+                    self.log(f"INPUT_KEY down {data.get('code')}")
         elif opcode == OP_GET_PROCESSES:
             self.send(OP_PROCESS_LIST, {
                 "requestId": data["requestId"],

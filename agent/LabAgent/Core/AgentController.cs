@@ -150,6 +150,7 @@ internal sealed class AgentController : IDisposable
         Log.Info($"LabAgent {GetVersion()} starting on {_machineName}, server {(AgentSettings.IsAutoHost(_settings.ServerHost) ? $"auto (UDP discovery :{_settings.DiscoveryPort})" : $"{_settings.ServerHost}:{_settings.ServerPort}")}, room {_settings.RoomId}" +
                  (_testLock ? " [--test-lock]" : string.Empty) + (_testRemote ? " [--test-remote]" : string.Empty));
         _tray.ConnectionStatus = "Đang kết nối tới máy chủ...";
+        _tray.IsInputLocked = () => _state.IsInputLocked; // v1.8.2 chế độ ứng dụng: không cho Thoát khi đang bị quản lý
         _watchdog.Start();
         _viewerTimer.Start();
         _client.Start();
@@ -582,6 +583,7 @@ internal sealed class AgentController : IDisposable
         _failSafeJournal.Record(DateTimeOffset.Now, silence, states);
 
         _state.ClearForFailSafe(); // also forgets the broadcast: StateRestorer re-sends BROADCAST_START on reconnect
+        _frozenNotified = false;   // v1.8.4: the fail-safe balloon explains the unlock – no extra "đã mở khóa" balloon
         try
         {
             _multicast.Stop();
@@ -668,25 +670,41 @@ internal sealed class AgentController : IDisposable
         }
         else if (_state.IsScreenLocked)
         {
-            if (_lockGroup is { IsOpen: true })
-            {
-                _lockGroup.UpdateMessage(_state.LockMessage, _state.LockInfo);
-            }
-            else
-            {
-                _lockGroup = ShowLockGroup();
-                _state.RefreshHook(); // coming from the Kiosk the hook was installed during the build (no-op otherwise)
-            }
-
-            SetLockDisplayWatch(true);
-
-            _viewer.Close();          // after the lock screens are up: no desktop gap
+            // v1.8.4 (docs/04 §3): "đóng băng" – NO cover screen. The desktop stays exactly as the user left it, the hook
+            // (AgentState.IsFreezeLocked) swallows every physical key / mouse event, and the teacher's remote control
+            // (injected SendInput) still works. A tray balloon tells the user why nothing responds.
+            CloseLockScreens();
+            _viewer.Close();
+            NotifyFrozen();
         }
         else
         {
             UpdateViewer();           // lecture first (BROADCAST), then the lock screens close: no desktop gap
             CloseLockScreens();
+            if (_frozenNotified)
+            {
+                _frozenNotified = false;
+                _tray.ShowStudentBalloon(LockNotice.UnlockedText());
+            }
         }
+    }
+
+    /// <summary>v1.8.4: one balloon per lock (repeated only when the lock text changes, e.g. LOCK_MACHINE again).</summary>
+    private bool _frozenNotified;
+
+    private string? _frozenNoticeText;
+
+    private void NotifyFrozen()
+    {
+        string text = LockNotice.LockedText(_state.LockMessage, _state.LockInfo, AgentTerms.Current.Manager);
+        if (_frozenNotified && text == _frozenNoticeText)
+        {
+            return;
+        }
+
+        _frozenNotified = true;
+        _frozenNoticeText = text;
+        _tray.ShowStudentBalloon(text, warning: true);
     }
 
     private LockScreenGroup ShowLockGroup()
@@ -871,7 +889,8 @@ internal sealed class AgentController : IDisposable
 
         try
         {
-            _remoteIndicator.SetScreenState(_state.IsScreenLocked, _state.IsKioskModeActive);
+            // v1.8.4: the lock no longer covers the desktop → the "đang được điều khiển" badge shows while locked too
+            _remoteIndicator.SetScreenState(locked: false, _state.IsKioskModeActive);
             if (!_remoteIndicator.BadgeVisible)
             {
                 if (_remoteBadge is { IsDisposed: false, Visible: true })

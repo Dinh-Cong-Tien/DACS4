@@ -336,7 +336,7 @@ export default function Overview() {
       <div className="grid gap-4 pb-4 lg:grid-cols-3">
         <Card title="Thao tác cả phòng" subtitle={room ? `${room.roomName} · ${c.total} máy` : 'Chưa chọn phòng máy'} icon={<Building2 className="h-4 w-4" />} bodyClassName="p-2">
           <div className="space-y-1">
-            <QuickAction icon={<Lock className="h-[18px] w-[18px]" />} tone="warn" title="Khóa cả phòng" desc={all.length ? 'Che màn hình, chặn bàn phím và chuột' : 'Phòng chưa có máy nào'} disabled={!all.length} onClick={() => setCmd({ command: 'LOCK_SCREEN', targets: all })} />
+            <QuickAction icon={<Lock className="h-[18px] w-[18px]" />} tone="warn" title="Khóa cả phòng" desc={all.length ? 'Giữ nguyên màn hình, chặn bàn phím và chuột' : 'Phòng chưa có máy nào'} disabled={!all.length} onClick={() => setCmd({ command: 'LOCK_SCREEN', targets: all })} />
             <QuickAction icon={<Unlock className="h-[18px] w-[18px]" />} tone="ok" title="Mở khóa cả phòng" desc={all.length ? `Trả lại quyền sử dụng cho ${tm.user}` : 'Phòng chưa có máy nào'} disabled={!all.length} onClick={() => setCmd({ command: 'UNLOCK_SCREEN', targets: all })} />
             <QuickAction
               icon={<Zap className="h-[18px] w-[18px]" />}

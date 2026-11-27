@@ -96,6 +96,8 @@ export function applyStatus(computers: Record<number, Computer>, order: number[]
     status: e.status,
     // v1.7: khóa có thời hạn – LOCKED mang hạn mới (hoặc không hạn), mở khóa / online xóa hạn, mất kết nối giữ nguyên
     autoUnlockAt: e.status === 'LOCKED' ? (e.autoUnlockAt ?? null) : e.status === 'OFFLINE' ? prev.autoUnlockAt : null,
+    // v1.8.4: ý định khóa – sự kiện mang cờ → dùng; LOCKED = đang khóa; ONLINE = đã mở; còn lại (OFFLINE / IN_EXAM) giữ nguyên
+    lockRequested: e.lockRequested ?? (e.status === 'LOCKED' ? true : e.status === 'ONLINE' ? false : prev.lockRequested),
     ipAddress: e.ipAddress || prev.ipAddress,
     latestMetrics: e.status === 'OFFLINE' ? null : prev.latestMetrics,
     lastHeartbeat: e.status === 'OFFLINE' ? prev.lastHeartbeat : e.timestamp,
