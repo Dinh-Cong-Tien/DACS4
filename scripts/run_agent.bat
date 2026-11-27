@@ -25,8 +25,8 @@ echo    - KHOA MAN HINH, TAT MAY / KHOI DONG LAI, mo che do THI (Kiosk, chan
 echo      Alt+Tab / phim Windows), xem va dieu khien man hinh tu xa, tat tien trinh.
 echo  An toan: neu mat ket noi may chu qua 15 giay, Agent TU MO KHOA man hinh
 echo  va tra lai ban phim (Fail-safe).
-echo  Agent chay an duoi khay he thong; KHONG co nut thoat cho sinh vien.
-echo  De dung: Task Manager - ket thuc LabAgent.exe (hoac dang xuat Windows).
+echo  Agent chay an duoi khay he thong (goc phai duoi man hinh).
+echo  De tat: chuot phai bieu tuong Hybrid LabMaster o khay - Thoat Hybrid LabMaster.
 echo ============================================================================
 
 REM Agent chi cho phep 1 ban (Mutex Global) - ban thu hai se tu thoat im lang, nen bao truoc.
@@ -91,14 +91,15 @@ echo     Hoac tren may co SDK chay scripts\build_release.bat roi copy thu muc re
 goto :end_fail
 
 :launch
-echo Khoi dong: "%EXE%" %*
+echo Khoi dong: "%EXE%" --app-mode %*
 if "%LABMASTER_DRYRUN%"=="1" (
     echo [DRYRUN] Khong khoi dong Agent.
     exit /b 0
 )
 REM appsettings.json nam canh LabAgent.exe. Agent la ung dung an (icon o khay he thong).
 REM "start" tach tien trinh: cua so cmd dong duoc ma Agent van chay.
-start "" "%EXE%" %*
+REM v1.8.6: --app-mode = khay he thong co muc "Thoat" (docs/04 Muc 0b); ban cai phong lab khong co.
+start "" "%EXE%" --app-mode %*
 if errorlevel 1 (
     echo [!] Khong khoi dong duoc "%EXE%".
     goto :end_fail
@@ -108,7 +109,8 @@ echo      Log: %LOCALAPPDATA%\HybridLabMaster\logs
 echo ============================================================================
 echo  [OK] Agent dang hoat dong va ket noi voi Server!
 echo.
-echo  * DE DUNG AGENT: Chi can BAM NUT [X] DONG CUA SO CMD NAY hoac nhan Ctrl+C.
+echo  * DE TAT AGENT: chuot phai bieu tuong Hybrid LabMaster o khay he thong - Thoat,
+echo    hoac BAM NUT [X] DONG CUA SO CMD NAY / nhan phim bat ky.
 echo  * Khi dong cua so, Agent se TU DONG TAT va chuyen trang thai sang OFFLINE!
 echo ============================================================================
 if not "%LABMASTER_NO_PROMPT%"=="1" (

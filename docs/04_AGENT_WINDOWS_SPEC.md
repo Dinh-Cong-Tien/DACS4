@@ -51,7 +51,7 @@ Thứ tự ưu tiên: **dòng lệnh > `appsettings.json` > mặc định**. Gi�
 
 ### 0b. Chế độ ứng dụng (v1.8.2 – máy ở mạng khác, người dùng tự mở / tự thoát)
 Phòng lab dùng mặc định: Agent tự chạy khi đăng nhập (`install_agent.bat`, khóa `HKLM\…\Run`), **không có nút thoát**. Máy ở **mạng khác** (qua Tailscale – `docs/09`) dùng chế độ ứng dụng:
-- **Bật bằng cấu hình:** `appsettings.json` có `"AppMode": true` (mặc định `false` = chế độ phòng lab, hành vi cũ giữ nguyên). Gói `release\AgentApp` (`build_release.bat`, cấu hình lấy từ `scripts\agentapp.appsettings.json`) bật sẵn `AppMode` và ghi `ServerHost` = IP Tailscale của máy chủ.
+- **Bật bằng tham số** `--app-mode` (v1.8.6 – `scriptsun_agent.bat` luôn truyền, nên chạy bằng script là có nút Thoát; tham số chỉ bật, không tắt cấu hình) **hoặc bằng cấu hình:** `appsettings.json` có `"AppMode": true` (mặc định `false` = chế độ phòng lab, hành vi cũ giữ nguyên). Gói `release\AgentApp` (`build_release.bat`, cấu hình lấy từ `scripts\agentapp.appsettings.json`) bật sẵn `AppMode` và ghi `ServerHost` = IP Tailscale của máy chủ.
 - **Cài đặt:** `install_agent_app.bat [<IP máy chủ>]`, **không cần quyền Administrator**:
   - chép `LabAgent.exe` (self-contained 1 file, không cần .NET) + `appsettings.json` vào `%LOCALAPPDATA%\Programs\HybridLabMaster`;
   - bật `AppMode` (đặt `ServerHost` nếu có tham số);

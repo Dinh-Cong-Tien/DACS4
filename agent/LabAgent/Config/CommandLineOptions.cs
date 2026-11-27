@@ -19,13 +19,23 @@ public sealed class CommandLineOptions
 
     public List<string> Errors { get; } = new();
 
+    /// <summary>
+    /// v1.8.6 <c>--app-mode</c>: bật "chế độ ứng dụng" (docs/04 §0b – khay hệ thống có "Thoát") mà không sửa
+    /// appsettings.json. <c>scripts\run_agent.bat</c> luôn truyền cờ này; bản cài phòng lab không truyền.
+    /// </summary>
+    public bool AppMode { get; private set; }
+
     public static CommandLineOptions Parse(IReadOnlyList<string> args)
     {
         var o = new CommandLineOptions();
         for (int i = 0; i < args.Count; i++)
         {
             string arg = args[i].Trim();
-            if (TrySplit(arg, "--server", args, ref i, out string? serverValue, o))
+            if (string.Equals(arg, "--app-mode", StringComparison.OrdinalIgnoreCase))
+            {
+                o.AppMode = true;
+            }
+            else if (TrySplit(arg, "--server", args, ref i, out string? serverValue, o))
             {
                 if (serverValue != null)
                 {
@@ -64,6 +74,11 @@ public sealed class CommandLineOptions
         if (RoomId != null)
         {
             settings.RoomId = RoomId.Value;
+        }
+
+        if (AppMode)
+        {
+            settings.AppMode = true; // chỉ bật, không bao giờ tắt chế độ ứng dụng đã ghi trong appsettings.json
         }
     }
 

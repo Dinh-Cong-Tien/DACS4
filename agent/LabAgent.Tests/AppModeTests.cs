@@ -20,6 +20,33 @@ public class AppModeTests
     }
 
     [Fact]
+    public void Cli_AppMode_TurnsOnExit_AndKeepsServer()
+    {
+        CommandLineOptions o = CommandLineOptions.Parse(new[] { "--app-mode", "--server", "100.73.249.82" });
+        var s = new AgentSettings();
+        o.ApplyTo(s);
+        Assert.True(s.AppMode);
+        Assert.Equal("100.73.249.82", s.ServerHost);
+        Assert.Empty(o.Errors);
+    }
+
+    [Fact]
+    public void Cli_NoFlag_LabModeStays()
+    {
+        var s = new AgentSettings();
+        CommandLineOptions.Parse(new[] { "--server", "10.0.0.5" }).ApplyTo(s);
+        Assert.False(s.AppMode); // bản cài phòng lab (không truyền cờ) vẫn không có nút Thoát
+    }
+
+    [Fact]
+    public void Cli_NoFlag_DoesNotDisableConfiguredAppMode()
+    {
+        var s = new AgentSettings { AppMode = true }; // gói release\AgentApp
+        CommandLineOptions.Parse(Array.Empty<string>()).ApplyTo(s);
+        Assert.True(s.AppMode);
+    }
+
+    [Fact]
     public void Settings_DefaultIsLabMode()
     {
         string path = Path.Combine(Path.GetTempPath(), "lm_appmode_" + Guid.NewGuid().ToString("N") + ".json");
