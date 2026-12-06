@@ -26,6 +26,14 @@ public class MetricService {
     private final ComputerStatusPublisher publisher;
     private final AlertService alerts;
 
+    private ActivityTracker activity;
+
+    /** v1.12 (setter – giữ test cũ): ứng dụng đang dùng + thời gian rảnh (docs/03 Mục 17.1). */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV112(ActivityTracker activity) {
+        this.activity = activity;
+    }
+
     public MetricService(SystemMetricRepository repo, ComputerStatusPublisher publisher, AlertService alerts) {
         this.repo = repo;
         this.publisher = publisher;
@@ -54,12 +62,22 @@ public class MetricService {
     }
 
     public void record(ClientSession session, double cpu, double ram, double disk, Map<String, Object> broadcast) {
+        record(session, cpu, ram, disk, broadcast, null, null);
+    }
+
+    /**
+     * v1.12: {@code activeApp} / {@code idleSeconds} đã kiểm tra (null = không biết / không có cửa sổ) → ActivityTracker
+     * (chỉ bộ nhớ + hàng đợi, không chặn luồng đọc) và thêm vào sự kiện {@code /topic/computers/metrics}.
+     */
+    public void record(ClientSession session, double cpu, double ram, double disk, Map<String, Object> broadcast,
+                       vn.edu.vku.labmaster.dto.ActivityDtos.ActiveAppDto activeApp, Integer idleSeconds) {
         Integer id = session.computerId();
         // Gói đến "trễ" của phiên đã bị dọn (OfflineScanner / bị phiên mới thay thế): bỏ qua, nếu không sẽ ghi lại
         // latest (vừa forget) và có thể mở cảnh báo cho máy đã OFFLINE.
         if (id == null || session.isClosed()) return;
         Latest m = new Latest(clamp(cpu), clamp(ram), clamp(disk));
         latest.put(id, m);
+        if (activity != null) activity.onSample(id, session.roomId(), activeApp, idleSeconds);
 
         Map<String, Object> ev = new LinkedHashMap<>();
         ev.put("computerId", id);
@@ -67,6 +85,8 @@ public class MetricService {
         ev.put("ramPercent", m.ramPercent());
         ev.put("diskPercent", m.diskPercent());
         if (broadcast != null) ev.put("broadcast", broadcast);
+        ev.put("activeApp", activeApp);     // v1.12 (null = không biết / không có cửa sổ)
+        ev.put("idleSeconds", idleSeconds); // v1.12
         ev.put("timestamp", LocalDateTime.now());
         publisher.send("/topic/computers/metrics", session.roomId(), ev);
         // v1.3: cảnh báo vượt ngưỡng; kiểm tra phiên còn sống lần nữa TRONG khóa của AlertService (đua với onDisconnect)

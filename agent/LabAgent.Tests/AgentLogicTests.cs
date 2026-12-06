@@ -41,6 +41,10 @@ internal sealed class FakeHook : IKeyboardHook
     }
 
     public bool FreezeAll { get; set; }
+
+    public bool BlockInjected { get; set; }
+
+    public bool BlockAllKeys { get; set; }
 }
 
 public class AgentStateTests

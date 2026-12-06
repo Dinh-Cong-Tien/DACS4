@@ -71,7 +71,10 @@ export function ScheduleFormModal({
 }) {
   const tm = useTerms();
   const admin = isAdmin(useAuth((s) => s.user));
-  const roomName = useComputers((s) => s.rooms.find((r) => r.id === roomId)?.roomName);
+  const rooms = useComputers((s) => s.rooms);
+  const [targetRoom, setTargetRoom] = useState<number | 'ALL'>(roomId);
+  const effectiveRoomId = targetRoom === 'ALL' ? roomId : targetRoom;
+  const roomName = targetRoom === 'ALL' ? `Tất cả ${rooms.length} phòng máy` : rooms.find((r) => r.id === effectiveRoomId)?.roomName;
   const [f, setF] = useState<ScheduleInput>(() =>
     edit
       ? {
@@ -94,12 +97,17 @@ export function ScheduleFormModal({
   const needsExam = !!SCHEDULE_ACTIONS[f.action].needsExam;
 
   useEffect(() => {
-    if (!needsExam || exams) return;
+    if (needsExam && targetRoom === 'ALL') setTargetRoom(roomId);
+  }, [needsExam, targetRoom, roomId]);
+
+  useEffect(() => {
+    if (!needsExam) return;
+    setExams(null);
     api
-      .exams(roomId)
+      .exams(effectiveRoomId)
       .then((l) => setExams(l.filter((e) => e.status !== 'FINISHED')))
       .catch(() => setExams([]));
-  }, [needsExam, exams, roomId]);
+  }, [needsExam, effectiveRoomId]);
 
   // Bỏ trống tên → dùng tên của hành động (đúng chữ mờ đang hiện trong ô), không bắt nhập lại.
   const name = f.name.trim() || SCHEDULE_ACTIONS[f.action].label;
@@ -135,9 +143,15 @@ export function ScheduleFormModal({
       params: paramsFor(f),
     };
     try {
-      const s = edit ? await api.updateSchedule(edit.id, body) : await api.createSchedule(body);
-      toast('success', edit ? 'Đã lưu lịch' : 'Đã tạo lịch', `${body.name} · ${formatRecurrence(body)}`);
-      onSaved(s);
+      if (!edit && targetRoom === 'ALL') {
+        const created = await Promise.all(rooms.map((r) => api.createSchedule({ ...body, roomId: r.id })));
+        toast('success', `Đã tạo lịch cho ${created.length} phòng`, `${body.name} · ${formatRecurrence(body)}`);
+        onSaved(created[0]);
+      } else {
+        const s = edit ? await api.updateSchedule(edit.id, body) : await api.createSchedule({ ...body, roomId: effectiveRoomId });
+        toast('success', edit ? 'Đã lưu lịch' : 'Đã tạo lịch', `${body.name} · ${formatRecurrence(body)}`);
+        onSaved(s);
+      }
     } catch (e) {
       setErr(errorMessage(e));
     } finally {
@@ -187,6 +201,23 @@ export function ScheduleFormModal({
               </button>
             ))}
           </div>
+        )}
+
+        {!edit && admin && rooms.length > 1 && (
+          <Field label="Phạm vi áp dụng">
+            <select
+              className="field"
+              value={targetRoom}
+              onChange={(e) => setTargetRoom(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
+            >
+              {!needsExam && <option value="ALL">Tất cả phòng máy ({rooms.length} phòng)</option>}
+              {rooms.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.roomName}
+                </option>
+              ))}
+            </select>
+          </Field>
         )}
 
         <div className="grid gap-4 sm:grid-cols-2">

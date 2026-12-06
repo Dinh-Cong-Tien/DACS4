@@ -15,7 +15,8 @@ import java.util.List;
 
 /**
  * Hẹn giờ tự động (v1.6 – F3, docs/03 Mục 12). Quyền theo phòng của lịch; tạo / sửa / xóa / chạy ngay lịch SHUTDOWN chỉ
- * ADMIN (403 FORBIDDEN).
+ * ADMIN (403 FORBIDDEN); v1.14: tạo / sửa / chạy ngay lịch GIẢNG DẠY ({@code ScheduleAction.isTeaching}) chỉ TEACHER,
+ * ADMIN vẫn xem và xóa được (ScheduleService).
  */
 @RestController
 @RequestMapping("/api/v1/schedules")

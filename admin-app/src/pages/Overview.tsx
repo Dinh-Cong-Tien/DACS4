@@ -52,6 +52,7 @@ import { isAdmin, useAuth } from '../store/authStore';
 import { useBroadcast } from '../store/broadcastStore';
 import { useComputers, useRoomNameOf } from '../store/computerStore';
 import { useTerms } from '../store/termsStore';
+import AdminOverview from './AdminOverview';
 
 /** Độ rộng thanh (chính xác) và nhãn phần trăm (làm tròn, không hiện "0.0%"). */
 const pct = (n: number, total: number) => (total ? `${(n / total) * 100}%` : '0%');
@@ -59,11 +60,16 @@ const pctLabel = (n: number, total: number) => (total ? `${Math.round((n / total
 const avg = (list: Computer[], pick: (c: Computer) => number) => (list.length ? list.reduce((a, c) => a + pick(c), 0) / list.length : null);
 
 export default function Overview() {
+  const user = useAuth((s) => s.user)!;
+  if (isAdmin(user)) return <AdminOverview />;
+  return <TeacherOverview />;
+}
+
+function TeacherOverview() {
   const tm = useTerms();
   const roomNameOf = useRoomNameOf();
   const navigate = useNavigate();
-  const user = useAuth((s) => s.user)!;
-  const admin = isAdmin(user);
+  const admin = false;
   const { rooms, roomId, computers, order, loaded } = useComputers();
   const exam = useExamWatch((s) => s.exam);
   const bPhase = useBroadcast((s) => s.phase);
@@ -122,7 +128,7 @@ export default function Overview() {
         : 'Dùng nút Trình chiếu ở đầu trang';
 
   const byType = useMemo(() => {
-    const m: Record<ViolationType, number> = { VM_DETECTED: 0, MULTI_MONITOR: 0, FOCUS_LOST: 0, AGENT_DISCONNECTED: 0 };
+    const m: Record<ViolationType, number> = { VM_DETECTED: 0, MULTI_MONITOR: 0, FOCUS_LOST: 0, AGENT_DISCONNECTED: 0, TOOL_BLOCKED: 0, USB_DEVICE: 0 };
     for (const a of history) m[a.violationType] = (m[a.violationType] ?? 0) + 1;
     return m;
   }, [history]);

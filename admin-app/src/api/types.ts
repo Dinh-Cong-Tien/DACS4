@@ -65,6 +65,16 @@ export interface Computer {
   lockRequested?: boolean | null;
   /** v1.7: chất lượng nhận trình chiếu gần nhất + thời điểm nhận (epoch ms, theo máy giảng viên). */
   broadcastRx?: (BroadcastRx & { at: number }) | null;
+  /** v1.12 (docs/03 Mục 17.1): ứng dụng đang ở phía trước (null khi offline / Agent cũ; Server cũ: không có). */
+  activeApp?: ActiveApp | null;
+  /** v1.12: số giây không thao tác bàn phím / chuột (null khi offline / Agent cũ). */
+  idleSeconds?: number | null;
+}
+
+/** v1.12: cửa sổ đang ở phía trước của máy trạm. */
+export interface ActiveApp {
+  process: string;
+  title: string | null;
 }
 
 export interface PendingPower {
@@ -111,24 +121,190 @@ export interface ProcessInfo {
 }
 
 export type ExamStatus = 'DRAFT' | 'ACTIVE' | 'ENDING' | 'FINISHED';
+/** v1.9: loại câu hỏi (docs/02 Mục 4). Thiếu = SINGLE. */
+export type QuestionType = 'SINGLE' | 'MULTIPLE' | 'TRUE_FALSE' | 'SHORT';
 export interface ExamQuestion {
   id: number;
   question: string;
-  options: string[];
-  correctAnswer: string;
+  /** v1.9: thiếu = SINGLE. */
+  type?: QuestionType;
+  /** SINGLE/MULTIPLE: 2–6 phương án. TRUE_FALSE: Server tự đặt ["A. Đúng","B. Sai"]. SHORT: không có. */
+  options?: string[];
+  /** SINGLE/TRUE_FALSE: 1 chữ cái; MULTIPLE: chuỗi chữ cái ("AC"); SHORT: mảng cách viết được chấp nhận. */
+  correctAnswer: string | string[];
+  /** v1.9: trọng số 0.25–100, thiếu = 1. */
+  points?: number;
+  /** v1.9: data:image/png|jpeg;base64,… (≤ 512 KB sau giải mã). */
+  image?: string;
+  /** v1.17: chỉ để thống kê / hiển thị – không bao giờ gửi xuống máy. */
+  bankId?: number | null;
+  topic?: string | null;
+  difficulty?: Difficulty | null;
+}
+/** v1.17: một phần của đề (mỗi máy nhận đúng `pick` câu từ mỗi phần). */
+export interface ExamSection {
+  name: string;
+  pick: number;
+  points?: number | null;
+  questionIds: number[];
+}
+/** v1.9: exam_data – `pickCount` = ngân hàng câu hỏi (mỗi máy nhận ngẫu nhiên pickCount câu). v1.17: sections / variants / source. */
+export interface ExamData {
+  questions: ExamQuestion[];
+  pickCount?: number;
+  sections?: ExamSection[];
+  variants?: { count: number; assignment: 'SEAT' };
+  source?: { type: 'BANK' | string; matrix?: MatrixRow[] };
+}
+
+// ---------------- v1.17: ngân hàng câu hỏi + ma trận đề + mã đề (docs/03 Mục 21) ----------------
+export type Difficulty = 'EASY' | 'MEDIUM' | 'HARD';
+export type BankScope = 'mine' | 'shared' | 'all';
+/** Nội dung 1 câu định dạng v1.9 KHÔNG có "id". */
+export interface BankContent {
+  type: QuestionType;
+  question: string;
+  options?: string[];
+  correctAnswer: string | string[];
+  points?: number;
+  image?: string;
+}
+export interface BankQuestion {
+  id: number;
+  ownerId: number | null;
+  ownerUsername: string | null;
+  mine: boolean;
+  topic: string;
+  difficulty: Difficulty;
+  type: QuestionType;
+  shared: boolean;
+  content: BankContent;
+  timesUsed: number;
+  attempts: number;
+  /** 0..1 hoặc null (chưa có lượt làm). */
+  correctRate: number | null;
+  actualDifficulty: Difficulty | null;
+  mismatch: boolean;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+export interface BankPage {
+  items: BankQuestion[];
+  total: number;
+  page: number;
+  size: number;
+}
+export interface BankQuery {
+  scope?: BankScope;
+  topic?: string;
+  difficulty?: Difficulty;
+  type?: QuestionType;
+  q?: string;
+  mismatch?: boolean;
+  page?: number;
+  size?: number;
+}
+export interface BankTopic {
+  topic: string;
+  total: number;
+  mine: number;
+  easy: number;
+  medium: number;
+  hard: number;
+}
+export interface BankInput {
+  topic: string;
+  difficulty: Difficulty;
+  shared: boolean;
+  content: BankContent;
+}
+export type BankBulkAction = 'SHARE' | 'UNSHARE' | 'DELETE' | 'SET_TOPIC' | 'SET_DIFFICULTY';
+export interface BankImportBody {
+  defaultTopic?: string;
+  defaultDifficulty?: Difficulty;
+  shared: boolean;
+  items: { topic?: string; difficulty?: Difficulty; content: BankContent }[];
+}
+export interface BankImportResult {
+  created: number;
+  duplicates: { index: number; existingId: number }[];
+  errors: { index: number; message: string }[];
+}
+/** Một dòng ma trận đề: difficulty null = mọi độ khó; points thiếu = giữ điểm từng câu. */
+export interface MatrixRow {
+  topic: string;
+  difficulty: Difficulty | null;
+  count: number;
+  points?: number | null;
+}
+export interface MatrixCheck {
+  rows: { index: number; available: number; ok: boolean; message: string | null }[];
+  totalQuestions: number;
+  totalPoints: number;
+  ok: boolean;
+}
+export type ExamMode = 'LEGACY' | 'PER_MACHINE' | 'VARIANTS';
+export interface FromBankBody {
+  roomId: number;
+  title: string;
+  durationMinutes: number;
+  matrix: MatrixRow[];
+  mode: 'PER_MACHINE' | 'VARIANTS';
+  variantCount?: number;
+}
+export interface VariantAssignment {
+  computerId: number;
+  computerName: string;
+  variantCode: number;
+  seatRow: number | null;
+  seatCol: number | null;
+  planned?: boolean;
+}
+export interface ExamVariants {
+  mode: ExamMode;
+  count: number;
+  sections: { name: string; pick: number; poolSize: number }[];
+  assignments: VariantAssignment[];
+  layout: { rows: number; cols: number } | null;
+  /** true = chưa bắt đầu – phân bổ dự kiến theo sơ đồ hiện tại. */
+  planned?: boolean;
+}
+export interface PreviewQuestion {
+  displayIndex: number;
+  id: number;
+  type: QuestionType;
+  question: string;
+  options?: string[] | null;
+  correctAnswer: string | string[];
+  points: number;
+  topic?: string | null;
+  difficulty?: Difficulty | null;
+  image?: string | null;
+}
+export interface ExamPreview {
+  variantCode: number | null;
+  questions: PreviewQuestion[];
 }
 export interface ExamSummary {
   id: number;
+  /** Có trong ExamSummary của Server (dùng khi gộp nhiều phòng – "Giám sát đào tạo"). */
+  roomId?: number;
   title: string;
   durationMinutes: number;
   status: ExamStatus;
   startedAt: string | null;
   endedAt: string | null;
   submissionCount: number;
+  createdAt?: string | null;
+  /** v1.18: tên đăng nhập người tạo (Server cũ / tài khoản đã xóa: null → hiện giảng viên phụ trách phòng). */
+  createdByUsername?: string | null;
+  /** v1.17: cách phát đề + số mã đề (Server cũ: không có). */
+  mode?: ExamMode;
+  variantCount?: number | null;
 }
 export interface ExamDetail extends ExamSummary {
   roomId: number;
-  examData: { questions: ExamQuestion[] };
+  examData: ExamData;
 }
 export interface Submission {
   computerId: number;
@@ -140,8 +316,16 @@ export interface Submission {
   score: number;
   autoSubmitted: boolean;
   submittedAt: string;
+  // v1.15 – chống gian lận (docs/03 4.6). Server cũ không gửi → undefined.
+  riskScore?: number;
+  riskLevel?: RiskLevel;
+  verdict?: IntegrityVerdict | null;
+  voidScore?: boolean;
+  finalScore?: number | null;
+  /** v1.17: mã đề (null nếu không phải chế độ MÃ ĐỀ). */
+  variantCode?: number | null;
 }
-export type ViolationType = 'VM_DETECTED' | 'MULTI_MONITOR' | 'FOCUS_LOST' | 'AGENT_DISCONNECTED';
+export type ViolationType = 'VM_DETECTED' | 'MULTI_MONITOR' | 'FOCUS_LOST' | 'AGENT_DISCONNECTED' | 'TOOL_BLOCKED' | 'USB_DEVICE';
 export interface Violation {
   computerId: number;
   computerName: string;
@@ -156,6 +340,61 @@ export interface ExamResults {
   submissions: Submission[];
   violations: Violation[];
   notSubmitted: { computerId: number; computerName: string }[];
+}
+
+// --- v1.9: phân tích sau thi (docs/03 Mục 4.7) ---
+export interface ExamAnalyticsQuestion {
+  id: number;
+  type: QuestionType;
+  question: string;
+  points: number;
+  /** Số bài nộp CÓ câu này (ngân hàng câu hỏi: mỗi máy một tập). */
+  attempts: number;
+  correct: number;
+  blank: number;
+  /** 0..1 */
+  correctRate: number;
+  correctAnswer: string | string[];
+  /** Câu chọn: số lần mỗi chữ cái GỐC được chọn. */
+  distribution: Record<string, number>;
+  /** Câu SHORT: ≤ 5 câu trả lời SAI phổ biến nhất. */
+  topAnswers: { text: string; count: number }[];
+  /** v1.17 (null nếu câu không từ ngân hàng). */
+  topic?: string | null;
+  difficulty?: Difficulty | null;
+  bankId?: number | null;
+}
+export interface ExamAnalyticsAnswer {
+  value: string | null;
+  correct: boolean;
+}
+export interface ExamAnalyticsRow {
+  computerName: string;
+  studentCode: string;
+  studentName: string;
+  score: number;
+  durationSeconds: number | null;
+  /** Khóa = id câu (chuỗi). Thiếu khóa = máy không nhận câu đó (ngân hàng câu hỏi). */
+  answers: Record<string, ExamAnalyticsAnswer>;
+}
+export interface ExamAnalytics {
+  examId: number;
+  submissions: number;
+  maxPoints: number;
+  avgScore: number;
+  medianScore: number;
+  minScore: number;
+  maxScore: number;
+  avgDurationSeconds: number;
+  /** 10 khoảng điểm [0,1) … [9,10]. */
+  histogram: { from: number; to: number; count: number }[];
+  /** Sắp theo correctRate tăng dần (câu khó nhất trước). */
+  questions: ExamAnalyticsQuestion[];
+  rows: ExamAnalyticsRow[];
+  /** v1.17: so sánh giữa các mã đề (rỗng nếu không MÃ ĐỀ). */
+  byVariant?: { variantCode: number; submissions: number; avgScore: number; minScore: number; maxScore: number }[];
+  /** v1.17: tỉ lệ đúng theo chủ đề. */
+  byTopic?: { topic: string; attempts: number; correctRate: number }[];
 }
 
 // --- Quản trị (docs/03 Mục 7, chỉ ADMIN) ---
@@ -272,6 +511,9 @@ export interface MetricsEvent extends Metrics {
   timestamp: string;
   /** v1.7: máy đang được trình chiếu báo chất lượng nhận hình (chỉ có khi đang chiếu tới máy đó). */
   broadcast?: BroadcastRx | null;
+  /** v1.12 (docs/03 Mục 17.1): Server cũ không gửi → giữ giá trị trước. */
+  activeApp?: ActiveApp | null;
+  idleSeconds?: number | null;
 }
 
 /** v1.7: chất lượng nhận trình chiếu Multicast của 1 máy (METRICS_REPORT.broadcast). */
@@ -283,6 +525,14 @@ export interface BroadcastRx {
 }
 export interface AlertEvent extends Violation {
   examId: number;
+  // v1.15 (tùy chọn – Server cũ không gửi)
+  violationId?: number | null;
+  eventId?: string | null;
+  /** INFO = chỉ ghi nhận (không tính điểm, không hú còi). Thiếu = WARN. */
+  severity?: ViolationSeverity;
+  /** Điểm / mức rủi ro MỚI của máy đó sau vi phạm này. */
+  riskScore?: number;
+  riskLevel?: RiskLevel;
 }
 export interface SubmissionEvent extends Submission {
   examId: number;
@@ -483,7 +733,191 @@ export interface SessionReport {
   commands: { time: string; username: string | null; action: string; target: string | null; details: string | null }[];
   /** v1.8: điểm danh theo danh sách lớp – null khi buổi không gắn lớp và không có ai vào buổi (Server cũ: không có). */
   roster?: RosterReport | null;
+  /** v1.11 (docs/03 Mục 16.5): tin nhắn 2 chiều & giơ tay trong buổi (Server cũ: không có). */
+  communication?: SessionCommunication | null;
+  /** v1.13 (docs/03 Mục 18.5): 5 ứng dụng dùng nhiều nhất của buổi (Server cũ: không có). */
+  topApps?: AppUsageApp[] | null;
 }
+
+// ---------------- v1.13: chuyên cần lớp, thống kê, thời gian dùng ứng dụng, ngoại lệ (docs/03 Mục 18) ----------------
+
+/** Trạng thái 1 người ở 1 buổi có lớp (EXCUSED = vắng có phép – chỉ có khi sửa tay). */
+export type ClassAttendanceStatus = 'PRESENT' | 'LATE' | 'ABSENT' | 'EXCUSED';
+export interface ClassAttendanceCell {
+  status: ClassAttendanceStatus;
+  overridden: boolean;
+  note: string | null;
+}
+export interface ClassAttendanceSession {
+  id: number;
+  title: string;
+  startedAt: string;
+  endedAt: string | null;
+}
+export interface ClassAttendanceStudent {
+  studentCode: string;
+  fullName: string;
+  /** key = sessionId (chuỗi). Thiếu ô = chưa có dữ liệu (coi như vắng). */
+  cells: Record<string, ClassAttendanceCell>;
+  present: number;
+  late: number;
+  absent: number;
+  excused: number;
+  /** 0..1; null khi chưa có buổi tính được. */
+  rate: number | null;
+  atRisk: boolean;
+}
+/** 18.1 – sessions cũ → mới. */
+export interface ClassAttendance {
+  classId: number;
+  className: string;
+  sessions: ClassAttendanceSession[];
+  students: ClassAttendanceStudent[];
+  summary: { sessions: number; students: number; avgRate: number | null; atRisk: number };
+}
+/** 18.2 – body; status null = xóa ghi đè (trở lại tự động). */
+export interface RosterAttendanceEdit {
+  studentCode: string;
+  status: ClassAttendanceStatus | null;
+  note?: string | null;
+}
+export interface RosterAttendanceCellResult {
+  studentCode: string;
+  sessionId: number;
+  status: ClassAttendanceStatus;
+  overridden: boolean;
+  note: string | null;
+}
+/** 18.3 */
+export interface StudentProfile {
+  studentCode: string;
+  fullName: string;
+  activated: boolean;
+  stats: {
+    sessions: number;
+    present: number;
+    late: number;
+    absent: number;
+    excused: number;
+    rate: number | null;
+    atRisk: boolean;
+    avgScore: number | null;
+    workspacesSubmitted: number;
+    workspacesTotal: number;
+  };
+  attendance: {
+    sessionId: number;
+    title: string;
+    startedAt: string;
+    status: ClassAttendanceStatus;
+    overridden: boolean;
+    note: string | null;
+    computerName: string | null;
+    joinedAt: string | null;
+    leftAt: string | null;
+  }[];
+  exams: { examId: number; title: string; startedAt: string | null; score: number | null; correctCount: number | null; totalQuestions: number | null; submitted: boolean }[];
+  workspaces: { workspaceId: number; title: string; startedAt: string | null; submitted: boolean; submittedAt: string | null; lateSeconds: number | null }[];
+}
+/** 18.4 – 1 buổi trong biểu đồ (cũ → mới). */
+export interface ClassStatsSession {
+  id: number;
+  title: string;
+  startedAt: string;
+  rosterTotal: number;
+  present: number;
+  late: number;
+  absent: number;
+  excused: number;
+  rate: number | null;
+  exams: { examId: number; title: string; submissions: number; avgScore: number | null }[];
+  violations: number;
+  appBlocks: number;
+  handRaises: number;
+  studentMessages: number;
+  usbWarnings?: number;
+}
+export interface ClassStats {
+  sessions: ClassStatsSession[];
+}
+/** 18.5 – policy theo chính sách HIỆN TẠI của phòng. */
+export type AppUsagePolicy = 'BLOCKED' | 'ALLOWED' | 'NONE';
+export interface AppUsageApp {
+  process: string;
+  seconds: number;
+  computers?: number;
+  policy?: AppUsagePolicy;
+}
+export interface AppUsage {
+  sessionId: number;
+  totalSeconds: number;
+  apps: AppUsageApp[];
+  computers: { computerId: number; computerName: string; totalSeconds: number; apps: { process: string; seconds: number }[] }[];
+}
+/** 18.6 – ngoại lệ kiểm soát ứng dụng theo máy (`exempt` = extraProcesses rỗng = miễn hoàn toàn). */
+export interface AppPolicyException {
+  computerId: number;
+  computerName?: string | null;
+  extraProcesses: string[];
+  note: string | null;
+  exempt?: boolean;
+}
+
+export interface SessionCommunication {
+  /** Đếm theo message_id (1 tin gửi 30 máy = 1). */
+  teacherMessages: number;
+  studentMessages: number;
+  handRaises: number;
+  /** null khi chưa có lần giơ tay nào được hạ. */
+  avgHandWaitSeconds: number | null;
+}
+
+// ---------------- v1.11: tin nhắn 2 chiều & giơ tay (docs/03 Mục 16) ----------------
+
+export type MessageDirection = 'TEACHER' | 'STUDENT';
+export type MessageLevel = 'INFO' | 'WARNING' | 'URGENT';
+
+/** 16.1 – 1 dòng / máy nhận (tin TEACHER gửi N máy = N dòng cùng `messageId`). */
+export interface RoomMessage {
+  id: number;
+  roomId: number;
+  computerId: number;
+  computerName: string;
+  sessionId: number | null;
+  direction: MessageDirection;
+  /** "m-…" của lệnh SEND_MESSAGE (tin TEACHER); null với tin STUDENT. */
+  messageId: string | null;
+  /** Tin STUDENT trả lời tin TEACHER nào (messageId). */
+  replyTo: string | null;
+  /** Tên giảng viên gửi (tin TEACHER). */
+  senderName: string | null;
+  studentCode: string | null;
+  studentName: string | null;
+  level: MessageLevel | null;
+  body: string;
+  /** TEACHER: lúc máy bấm "Đã hiểu"; STUDENT: lúc giảng viên đánh dấu đã đọc. */
+  readAt: string | null;
+  createdAt: string;
+}
+
+export type RoomMessageEvent =
+  | { event: 'NEW'; message: RoomMessage }
+  | { event: 'READ'; computerId: number; ids: number[] };
+
+/** 16.4 – hàng chờ giơ tay. `position` 1 = giơ tay sớm nhất. */
+export interface RaisedHand {
+  computerId: number;
+  computerName: string;
+  studentCode: string | null;
+  studentName: string | null;
+  note: string | null;
+  raisedAt: string;
+  position: number;
+}
+
+export type HandEvent =
+  | { event: 'RAISED'; hand: RaisedHand }
+  | { event: 'LOWERED'; computerId: number; reason?: string | null };
 
 // ---------------- v1.8: danh sách lớp, mã phòng, phòng chờ (docs/03 Mục 14) ----------------
 
@@ -565,6 +999,8 @@ export interface AppPolicy {
   message: string | null;
   updatedByUsername?: string | null;
   updatedAt?: string | null;
+  /** v1.13 (18.6): ngoại lệ theo máy – undefined = Server cũ chưa hỗ trợ. */
+  exceptions?: AppPolicyException[];
 }
 export interface AppBlockEvent {
   id: number;
@@ -576,4 +1012,453 @@ export interface AppBlockEvent {
   action: 'KILLED' | 'FAILED';
   error: string | null;
   createdAt: string;
+}
+
+// ---------------- v1.10: Bài tập thực hành – phát & thu bài (docs/03 Mục 15) ----------------
+export type WorkspaceStatus = 'DRAFT' | 'RUNNING' | 'COLLECTING' | 'CLOSED';
+/** Trạng thái từng máy (bảng workspace_submissions); null = chưa phát tới máy (máy ngoại tuyến lúc phát). */
+export type WorkspaceRowState = 'SENT' | 'READY' | 'DOWNLOAD_FAILED' | 'SUBMITTED' | 'SUBMIT_FAILED';
+export interface WorkspaceCounts {
+  total: number;
+  ready: number;
+  submitted: number;
+  failed: number;
+}
+/** 15.2 – một dòng danh sách. */
+export interface WorkspaceSummary {
+  id: number;
+  roomId: number;
+  title: string;
+  folderName: string;
+  durationMinutes: number;
+  status: WorkspaceStatus;
+  fileName: string | null;
+  fileSize: number | null;
+  fileCount: number | null;
+  createdAt: string;
+  startedAt: string | null;
+  deadlineAt: string | null;
+  collectRequestedAt: string | null;
+  closedAt: string | null;
+  /** Id tài khoản tạo bài (docs/03 Mục 15.2 – số, không phải tên đăng nhập). */
+  createdBy: number | null;
+  /** v1.18: tên đăng nhập người tạo (Server cũ / tài khoản đã xóa: không có / null). */
+  createdByUsername?: string | null;
+  counts: WorkspaceCounts;
+  /** v1.16 – bài tập có cấu hình chấm tự động (Server cũ: không có). */
+  gradingEnabled?: boolean;
+}
+/** 15.3 – một máy trong bảng chi tiết. */
+export interface WorkspaceRow {
+  computerId: number;
+  computerName: string;
+  online: boolean;
+  state: WorkspaceRowState | null;
+  detail: string | null;
+  studentCode: string | null;
+  studentName: string | null;
+  downloadedAt: string | null;
+  submittedAt: string | null;
+  lateSeconds: number | null;
+  fileSize: number | null;
+  fileCount: number | null;
+  fileName: string | null;
+  /** v1.16 – điểm máy chấm của bài nộp (null = chưa chấm / không chấm; Server cũ: không có). */
+  grade?: WorkspaceRowGrade | null;
+}
+/** 15.3 – chi tiết = danh sách + giờ Server + từng máy. */
+export interface WorkspaceDetail extends WorkspaceSummary {
+  serverNow: string;
+  rows: WorkspaceRow[];
+}
+/** 15.4 start / collect. */
+export interface WorkspaceDispatch {
+  dispatched: number;
+  skippedOffline: number[];
+}
+/** STOMP `/topic/workspaces/{id}/progress` – `row` = null khi bài tập đổi trạng thái / gia hạn. */
+export interface WorkspaceProgressEvent {
+  workspaceId: number;
+  status: WorkspaceStatus;
+  deadlineAt: string | null;
+  row: WorkspaceRow | null;
+}
+
+// ---------------- v1.16: chấm tự động Java + phân tích độ giống (docs/03 Mục 20) ----------------
+export type GradingCompareMode = 'LINES' | 'TOKENS' | 'EXACT';
+export interface GradingTest {
+  name: string;
+  input: string;
+  expected: string;
+  points: number;
+  /** Chỉ là nhãn hiển thị (giảng viên vẫn thấy hết). */
+  hidden: boolean;
+}
+export interface GradingConfig {
+  language: 'JAVA';
+  /** null = tự tìm lớp có main. */
+  mainClass: string | null;
+  maxScore: number;
+  timeLimitMs: number;
+  compareMode: GradingCompareMode;
+  tests: GradingTest[];
+}
+/** 20.1 / 20.2 */
+export interface GradingInfo {
+  config: GradingConfig | null;
+  javaAvailable: boolean;
+  javaVersion: string | null;
+}
+export type GradeStatus = 'QUEUED' | 'RUNNING' | 'DONE' | 'COMPILE_ERROR' | 'NO_SOURCE' | 'ERROR';
+export type TestRunStatus = 'PASSED' | 'WRONG_ANSWER' | 'TIME_LIMIT' | 'RUNTIME_ERROR' | 'OUTPUT_LIMIT' | 'OK';
+/** 15.3 rows[].grade */
+export interface WorkspaceRowGrade {
+  status: GradeStatus | null;
+  score: number | null;
+  finalScore: number | null;
+  maxScore: number | null;
+  passed: number | null;
+  total: number | null;
+}
+/** 20.4 – một bài nộp. `finalScore = overrideScore ?? score`. */
+export interface GradeRow {
+  computerId: number;
+  computerName: string;
+  studentCode: string | null;
+  studentName: string | null;
+  /** null = chưa chấm (chưa cấu hình / chưa xếp hàng). */
+  status: GradeStatus | null;
+  score: number | null;
+  finalScore: number | null;
+  maxScore: number | null;
+  passed: number | null;
+  total: number | null;
+  gradedAt: string | null;
+  overrideScore: number | null;
+  overrideNote: string | null;
+  overrideBy: string | number | null;
+  submittedAt: string | null;
+}
+export interface GradeSummary {
+  graded: number;
+  queued: number;
+  compileErrors: number;
+  avgScore: number | null;
+  fullScore: number;
+}
+export interface WorkspaceGrades {
+  maxScore: number | null;
+  summary: GradeSummary;
+  rows: GradeRow[];
+}
+export interface GradeTestResult {
+  name: string;
+  status: TestRunStatus | string;
+  points: number | null;
+  earned: number | null;
+  timeMs: number | null;
+  input?: string | null;
+  expected?: string | null;
+  actual: string | null;
+  stderr: string | null;
+  hidden?: boolean;
+}
+/** 20.5 */
+export interface GradeDetail extends GradeRow {
+  compileOutput: string | null;
+  mainClass: string | null;
+  results: GradeTestResult[] | null;
+}
+/** 20.3 */
+export interface SolutionFile {
+  path: string;
+  content: string;
+}
+export interface RunSolutionBody {
+  files?: SolutionFile[];
+  code?: string;
+  config?: GradingConfig;
+}
+export interface RunSolutionOutput {
+  name: string;
+  status: TestRunStatus | string;
+  actual: string | null;
+  timeMs: number | null;
+  stderr: string | null;
+}
+export interface RunSolutionResult {
+  compileOk: boolean;
+  compileOutput: string | null;
+  mainClass: string | null;
+  outputs: RunSolutionOutput[];
+}
+/** STOMP `/topic/workspaces/{id}/grading`: đổi trạng thái chấm 1 bài, hoặc `type: "SIMILARITY_DONE"`. */
+export interface GradingEvent {
+  workspaceId: number;
+  type?: 'SIMILARITY_DONE' | string;
+  computerId?: number;
+  status?: GradeStatus;
+  score?: number | null;
+  passed?: number | null;
+  total?: number | null;
+}
+export type SimilarityLevel = 'NONE' | 'LOW' | 'REVIEW' | 'HIGH';
+export type SimilarityReviewStatus = 'PENDING' | 'NOT_COPIED' | 'SUSPECTED';
+export type SimilarityStatus = 'NONE' | 'RUNNING' | 'DONE' | 'ERROR';
+export interface SimilarityPerson {
+  computerId: number;
+  computerName: string;
+  studentCode: string | null;
+  studentName: string | null;
+}
+export interface SimilarityReason {
+  code: 'STRUCTURE' | 'COMMENT' | 'IDENT' | 'LITERAL' | 'VERBATIM' | 'COMMON' | string;
+  text: string;
+}
+export interface SimilarityPair {
+  a: SimilarityPerson;
+  b: SimilarityPerson;
+  structural: number;
+  verbatim: number;
+  level: SimilarityLevel;
+  reasons: SimilarityReason[];
+  reviewStatus: SimilarityReviewStatus;
+  reviewNote: string | null;
+  reviewedBy: string | number | null;
+  reviewedAt: string | null;
+}
+export interface SimilaritySkipped {
+  computerId: number;
+  computerName: string;
+  reason: string;
+}
+/** 20.9 */
+export interface WorkspaceSimilarity {
+  status: SimilarityStatus;
+  computedAt: string | null;
+  compared: number;
+  baseline: { median: number; p90: number } | null;
+  pairs: SimilarityPair[];
+  skipped: SimilaritySkipped[];
+  /** Thông báo khi status = ERROR (nếu Server gửi). */
+  message?: string | null;
+}
+export interface SimilarityMatch {
+  fileA: string;
+  linesA: [number, number];
+  fileB: string;
+  linesB: [number, number];
+}
+/** 20.10 */
+export interface SimilarityPairDetail extends SimilarityPair {
+  filesA: SolutionFile[];
+  filesB: SolutionFile[];
+  matches: SimilarityMatch[];
+}
+
+// ---- v1.12: giám sát chuyên sâu (docs/03 Mục 17) ----
+export type ActivitySeverity = 'INFO' | 'WARN' | 'CRIT';
+export type ActivityType =
+  | 'ONLINE'
+  | 'OFFLINE'
+  | 'IDLE_START'
+  | 'IDLE_END'
+  | 'USB_IN'
+  | 'USB_OUT'
+  | 'LOCK'
+  | 'UNLOCK'
+  | 'REMOTE_START'
+  | 'REMOTE_STOP'
+  | 'EXAM_START'
+  | 'EXAM_SUBMIT'
+  | 'VIOLATION'
+  | 'APP_BLOCKED'
+  | 'HAND_RAISE'
+  | 'MESSAGE';
+export interface TimelineEvent {
+  type: ActivityType;
+  severity: ActivitySeverity;
+  detail: string | null;
+  at: string;
+}
+export interface AppUsageSegment {
+  process: string;
+  title: string | null;
+  startedAt: string;
+  endedAt: string;
+  seconds: number;
+}
+/** GET /computers/{id}/timeline (17.2). */
+export interface ComputerTimeline {
+  computerId: number;
+  computerName: string;
+  from: string;
+  to: string;
+  events: TimelineEvent[];
+  apps: AppUsageSegment[];
+  summary: {
+    onlineSeconds: number;
+    idleSeconds: number;
+    topApps: { process: string; seconds: number }[];
+    usbCount: number;
+    violations: number;
+  };
+}
+export type UsbDeviceClass = 'HID' | 'STORAGE' | 'PHONE' | 'NETWORK' | 'AUDIO' | 'CAMERA' | 'BLUETOOTH' | 'OTHER';
+/** GET /rooms/{roomId}/usb-events (17.3). */
+export interface UsbEventRow {
+  computerId: number;
+  computerName: string;
+  action: 'INSERT' | 'REMOVE';
+  deviceClass: UsbDeviceClass | string;
+  name: string | null;
+  severity: ActivitySeverity;
+  at: string;
+}
+/** /topic/remote/{id}/info (17.4). */
+export interface RemoteMonitor {
+  index: number;
+  name?: string | null;
+  width: number;
+  height: number;
+  primary?: boolean;
+}
+/** v1.18 – chế độ chất lượng Điều khiển từ xa (docs/03 Mục 17.4). */
+export type RemoteQualityMode = 'AUTO' | 'HIGH' | 'BALANCED' | 'LOW';
+/** v1.18 – mức Agent đang áp dụng (REMOTE_INFO.quality – Agent cũ: không có). */
+export interface RemoteAgentQuality {
+  mode: RemoteQualityMode;
+  level: number;
+  serverLevel: number | null;
+  localLevel: number | null;
+  width: number | null;
+  height: number | null;
+  maxFps: number | null;
+}
+/** v1.18 – sự kiện QUALITY ≈ 2 s / lần khi có hình (đã kiểm bằng lib/remoteQuality.parseQualityEvent). */
+export interface RemoteQualityEvent {
+  type: 'QUALITY';
+  computerId: number;
+  mode: RemoteQualityMode;
+  /** Mức Server yêu cầu (0 nét nhất … 4 mạng rất yếu). */
+  level: number;
+  /** Mức Agent đang áp dụng; Agent cũ → null. */
+  agentLevel: number | null;
+  width: number | null;
+  height: number | null;
+  /** Độ trễ khứ hồi Server → Admin → ack (ms); Admin cũ / chưa có mẫu → null. */
+  rttMs: number | null;
+  queueMs: number | null;
+  deliveredFps: number | null;
+  droppedPct: number | null;
+  kbps: number | null;
+  window: number | null;
+}
+export type RemoteInfoEvent =
+  | { type: 'MONITORS'; monitors: RemoteMonitor[]; current: number; quality?: RemoteAgentQuality }
+  | { type: 'CLIPBOARD'; text: string; truncated?: boolean }
+  | RemoteQualityEvent;
+
+// ---------------- v1.15: chống gian lận – điểm rủi ro, bằng chứng, xem xét (docs/03 Mục 19) ----------------
+export type RiskLevel = 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH';
+export type ViolationSeverity = 'WARN' | 'INFO';
+export type ReviewStatus = 'PENDING' | 'CONFIRMED' | 'DISMISSED';
+export type IntegrityVerdict = 'CLEAN' | 'WARNING' | 'CHEATING';
+export type EvidenceKind = 'VIOLATION' | 'MANUAL';
+
+/** 1 người (máy) trong 19.1 – cũng là phản hồi của 19.4 / 19.5. */
+export interface IntegrityStudent {
+  computerId: number;
+  computerName: string;
+  studentCode: string | null;
+  studentName: string | null;
+  submitted: boolean;
+  score: number | null;
+  finalScore: number | null;
+  riskScore: number;
+  riskLevel: RiskLevel;
+  /** Chỉ đếm WARN chưa DISMISSED. */
+  counts: Partial<Record<ViolationType, number>>;
+  pendingCount: number;
+  evidenceCount: number;
+  lastViolationAt: string | null;
+  verdict: IntegrityVerdict | null;
+  voidScore: boolean;
+  verdictNote: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+}
+export interface IntegritySummary {
+  high: number;
+  medium: number;
+  low: number;
+  none: number;
+  pendingReviews: number;
+  evidenceCount: number;
+  cheating: number;
+}
+/** 19.1 `GET /exams/{id}/integrity`. */
+export interface ExamIntegrity {
+  examId: number;
+  examStatus: ExamStatus;
+  startedAt: string | null;
+  weights: Partial<Record<ViolationType, number>>;
+  summary: IntegritySummary;
+  students: IntegrityStudent[];
+}
+export interface EvidenceItem {
+  id: number;
+  kind: EvidenceKind;
+  capturedAt: string | null;
+  foregroundProcess: string | null;
+  foregroundTitle: string | null;
+  screens: number | null;
+  sizeBytes: number;
+  /** MANUAL: tên người bấm chụp. */
+  requestedBy?: string | null;
+  violationType?: ViolationType | null;
+}
+export interface IntegrityEvent {
+  id: number;
+  type: ViolationType;
+  severity: ViolationSeverity;
+  details: string | null;
+  detectedAt: string;
+  offsetSeconds: number | null;
+  reviewStatus: ReviewStatus;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  evidence: EvidenceItem[];
+}
+/** 19.2 `GET /exams/{id}/integrity/{computerId}`. */
+export interface IntegrityDetail extends IntegrityStudent {
+  breakdown: { type: ViolationType; count: number; points: number }[];
+  events: IntegrityEvent[];
+  manualEvidence: EvidenceItem[];
+}
+/** 19.5 body. verdict null = xóa kết luận. */
+export interface VerdictBody {
+  verdict: IntegrityVerdict | null;
+  voidScore: boolean;
+  note: string | null;
+}
+/** 19.6 */
+export interface CaptureEvidenceResult {
+  dispatched: number[];
+  skippedOffline: number[];
+  skippedRateLimited: number[];
+}
+/** `/topic/exams/{id}/evidence` */
+export interface EvidenceTopicEvent {
+  examId: number;
+  computerId: number;
+  evidenceId: number;
+  violationId: number | null;
+  kind: EvidenceKind;
+  capturedAt: string | null;
+}
+/** `/topic/exams/{id}/integrity` (sau xem xét / kết luận). */
+export interface IntegrityTopicEvent {
+  examId: number;
+  computerId: number;
 }

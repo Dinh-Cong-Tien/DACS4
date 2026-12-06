@@ -1,5 +1,6 @@
 package vn.edu.vku.labmaster.repository;
 
+import java.time.LocalDateTime;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -43,4 +44,10 @@ public interface ExamRepository extends JpaRepository<Exam, Integer> {
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = "UPDATE exams SET status = 'FINISHED', ended_at = now() WHERE id = :id AND status = 'ENDING'", nativeQuery = true)
     int markFinished(@Param("id") Integer id);
+
+    /** v1.13: ca thi của các phòng bắt đầu trong [from, to] (lọc tiếp theo từng buổi trong bộ nhớ). */
+    @Query("select e from Exam e where e.roomId in :rooms and e.startedAt >= :from and e.startedAt <= :to "
+            + "order by e.startedAt asc, e.id asc")
+    List<Exam> findStartedInRooms(@Param("rooms") Collection<Integer> rooms, @Param("from") LocalDateTime from,
+                                  @Param("to") LocalDateTime to);
 }

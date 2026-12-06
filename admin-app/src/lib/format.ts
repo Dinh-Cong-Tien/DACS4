@@ -58,6 +58,8 @@ export const VIOLATION_LABEL: Record<ViolationType, string> = {
   MULTI_MONITOR: 'Cắm thêm màn hình',
   FOCUS_LOST: 'Rời cửa sổ thi',
   AGENT_DISCONNECTED: 'Mất kết nối giữa giờ',
+  TOOL_BLOCKED: 'Dùng công cụ trái phép',
+  USB_DEVICE: 'Cắm thiết bị USB',
 };
 
 export const AUDIT_ACTION_LABEL: Record<string, string> = {
@@ -126,6 +128,16 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   get STUDENT_ACTIVATE() {
     return `Kích hoạt tài khoản ${getTerms().user}`;
   },
+  // v1.10 – bài tập thực hành
+  WORKSPACE_CREATE: 'Tạo bài tập',
+  WORKSPACE_START: 'Phát đề bài tập',
+  WORKSPACE_EXTEND: 'Gia hạn bài tập',
+  WORKSPACE_COLLECT: 'Thu bài tập',
+  WORKSPACE_CLOSE: 'Kết thúc bài tập',
+  WORKSPACE_DELETE: 'Xóa bài tập',
+  // v1.13 – chuyên cần lớp, ngoại lệ kiểm soát ứng dụng
+  EDIT_ROSTER_ATTENDANCE: 'Sửa chuyên cần lớp',
+  APP_POLICY_EXCEPTIONS: 'Ngoại lệ kiểm soát ứng dụng',
 };
 
 /** Tông màu nhãn thao tác (nhật ký, lịch sử lệnh). */
@@ -164,6 +176,14 @@ export const AUDIT_ACTION_TONE: Record<string, 'ok' | 'warn' | 'crit' | 'info' |
   PARTICIPANT_ADMIT: 'ok',
   PARTICIPANT_REJECT: 'warn',
   STUDENT_ACTIVATE: 'ok',
+  WORKSPACE_CREATE: 'info',
+  WORKSPACE_START: 'info',
+  WORKSPACE_EXTEND: 'info',
+  WORKSPACE_COLLECT: 'info',
+  WORKSPACE_CLOSE: 'info',
+  WORKSPACE_DELETE: 'crit',
+  EDIT_ROSTER_ATTENDANCE: 'info',
+  APP_POLICY_EXCEPTIONS: 'warn',
 };
 
 /** Các thao tác được coi là "lệnh" trong trang Lịch sử lệnh (docs/03 v1.3). */

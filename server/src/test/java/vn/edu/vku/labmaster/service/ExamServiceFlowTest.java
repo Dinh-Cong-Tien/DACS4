@@ -47,7 +47,7 @@ class ExamServiceFlowTest {
     void setUp() {
         service = new ExamService(exams, submissions, violations, computers, rooms, registry, new RoomLocks(),
                 publisher, audit, timers, new vn.edu.vku.labmaster.config.LabmasterProperties(null, "x", 1, null, null,
-                new vn.edu.vku.labmaster.config.LabmasterProperties.ExamOptions(false), null));
+                new vn.edu.vku.labmaster.config.LabmasterProperties.ExamOptions(false), null, null, null));
         pc1 = new RecordingSession(1, "00:00:00:00:00:01", 1, "LAB01-PC01");
         registry.register(pc1);
         when(computers.findById(1)).thenReturn(Optional.empty());
@@ -93,7 +93,7 @@ class ExamServiceFlowTest {
     void shuffledExam_shownLettersAreMappedBackBeforeScoring() {
         ExamService shuffled = new ExamService(exams, submissions, violations, computers, rooms, registry, new RoomLocks(),
                 publisher, audit, timers, new vn.edu.vku.labmaster.config.LabmasterProperties(null, "x", 1, null, null,
-                new vn.edu.vku.labmaster.config.LabmasterProperties.ExamOptions(true), null));
+                new vn.edu.vku.labmaster.config.LabmasterProperties.ExamOptions(true), null, null, null));
         Exam e = exam(7, 1, ExamStatus.ACTIVE, LocalDateTime.now(), 15);
         // Thí sinh chọn đúng nội dung đáp án trên màn hình máy của mình (chữ cái hiển thị đã bị xáo)
         StringBuilder answers = new StringBuilder("[");
@@ -189,6 +189,20 @@ class ExamServiceFlowTest {
     }
 
     @Test
+    void violation_usbDevice_v112_acceptedFromAgent_andLoggedToTimeline() {
+        exam(7, 1, ExamStatus.ACTIVE, LocalDateTime.now(), 15);
+        ActivityLog activity = mock(ActivityLog.class);
+        service.setV112(activity);
+        when(violations.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        service.onViolation(pc1, ExamLogicTest.json("{\"examId\":7,\"violationType\":\"USB_DEVICE\",\"details\":\"STORAGE SanDisk\"}"));
+        verify(violations).save(argThat(v -> v.getViolationType() == vn.edu.vku.labmaster.entity.ViolationType.USB_DEVICE
+                && "STORAGE SanDisk".equals(v.getDetails())));
+        verify(publisher).send(eq("/topic/exams/7/alerts"), any(), any());
+        verify(activity).record(eq(pc1), eq(vn.edu.vku.labmaster.entity.ActivityType.VIOLATION),
+                eq(vn.edu.vku.labmaster.entity.ActivitySeverity.CRIT), eq("USB_DEVICE · STORAGE SanDisk"));
+    }
+
+    @Test
     void violation_unknownType_ignored_validType_savedAndAlerted() {
         exam(7, 1, ExamStatus.ACTIVE, LocalDateTime.now(), 15);
         service.onViolation(pc1, ExamLogicTest.json("{\"examId\":7,\"violationType\":\"AGENT_DISCONNECTED\"}"));
@@ -198,5 +212,123 @@ class ExamServiceFlowTest {
         verify(violations).save(any());
         verify(publisher).send(eq("/topic/exams/7/alerts"), any(), any());
         assertThat(Json.MAPPER).isNotNull();
+    }
+
+    // ------------------------------------------------------------------ v1.15
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void violation_v115_eventIdSeverity_savedAndAlertCarriesRisk() {
+        exam(7, 1, ExamStatus.ACTIVE, LocalDateTime.now(), 15);
+        when(violations.save(any())).thenAnswer(inv -> {
+            vn.edu.vku.labmaster.entity.ExamViolation v = inv.getArgument(0);
+            v.setId(55L);
+            return v;
+        });
+        service.onViolation(pc1, ExamLogicTest.json(
+                "{\"examId\":7,\"violationType\":\"USB_DEVICE\",\"details\":\"STORAGE\",\"eventId\":\"e-3f9a1c2b\",\"severity\":\"WARN\"}"));
+        verify(violations).save(argThat(v -> "e-3f9a1c2b".equals(v.getEventId())
+                && v.getSeverity() == vn.edu.vku.labmaster.entity.ViolationSeverity.WARN
+                && v.getReviewStatus() == vn.edu.vku.labmaster.entity.ReviewStatus.PENDING));
+        org.mockito.ArgumentCaptor<Object> ev = org.mockito.ArgumentCaptor.forClass(Object.class);
+        verify(publisher).send(eq("/topic/exams/7/alerts"), eq(1), ev.capture());
+        java.util.Map<String, Object> m = (java.util.Map<String, Object>) ev.getValue();
+        assertThat(m).containsEntry("violationId", 55L).containsEntry("eventId", "e-3f9a1c2b").containsEntry("severity", "WARN")
+                .containsEntry("riskScore", 25).containsEntry("riskLevel", "LOW");
+    }
+
+    @Test
+    void violation_v115_severityInfo_explicit_andLegacyInference_badEventIdDropped() {
+        exam(7, 1, ExamStatus.ACTIVE, LocalDateTime.now(), 15);
+        when(violations.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        // Agent cũ: không có severity, TOOL_BLOCKED "Khi phát đề…" → INFO
+        service.onViolation(pc1, ExamLogicTest.json(
+                "{\"examId\":7,\"violationType\":\"TOOL_BLOCKED\",\"details\":\"Khi phát đề đã tắt 2 chương trình đang chạy: a, b\"}"));
+        // Agent cũ: TOOL_BLOCKED khác → WARN; eventId sai định dạng → null
+        service.onViolation(pc1, ExamLogicTest.json(
+                "{\"examId\":7,\"violationType\":\"TOOL_BLOCKED\",\"details\":\"Đã tắt cmd.exe\",\"eventId\":\"bad id!\"}"));
+        // tường minh INFO
+        service.onViolation(pc1, ExamLogicTest.json(
+                "{\"examId\":7,\"violationType\":\"FOCUS_LOST\",\"severity\":\"INFO\"}"));
+        org.mockito.ArgumentCaptor<vn.edu.vku.labmaster.entity.ExamViolation> c =
+                org.mockito.ArgumentCaptor.forClass(vn.edu.vku.labmaster.entity.ExamViolation.class);
+        verify(violations, times(3)).save(c.capture());
+        assertThat(c.getAllValues()).extracting(vn.edu.vku.labmaster.entity.ExamViolation::getSeverity).containsExactly(
+                vn.edu.vku.labmaster.entity.ViolationSeverity.INFO, vn.edu.vku.labmaster.entity.ViolationSeverity.WARN,
+                vn.edu.vku.labmaster.entity.ViolationSeverity.INFO);
+        assertThat(c.getAllValues().get(1).getEventId()).isNull();
+        assertThat(ExamService.inferLegacySeverity(vn.edu.vku.labmaster.entity.ViolationType.FOCUS_LOST, "Khi phát đề"))
+                .isEqualTo(vn.edu.vku.labmaster.entity.ViolationSeverity.WARN);
+    }
+
+    @Test
+    void results_v115_submissionCarriesRiskVerdictAndFinalScore() {
+        Exam e = exam(7, 1, ExamStatus.FINISHED, LocalDateTime.now().minusMinutes(20), 15);
+        ExamSubmission sub = new ExamSubmission();
+        sub.setExamId(7);
+        sub.setComputerId(1);
+        sub.setStudentCode("22IT123");
+        sub.setStudentName("A");
+        sub.setScore(new java.math.BigDecimal("8.00"));
+        when(submissions.findByExamIdOrderBySubmittedAtAsc(7)).thenReturn(List.of(sub));
+        when(computers.findByRoomIdOrderByComputerNameAsc(1)).thenReturn(List.of());
+        vn.edu.vku.labmaster.entity.ExamViolation vm = new vn.edu.vku.labmaster.entity.ExamViolation(7, 1,
+                vn.edu.vku.labmaster.entity.ViolationType.VM_DETECTED, "x", null, null);
+        when(violations.findByExamIdOrderByDetectedAtDesc(7)).thenReturn(List.of(vm));
+        ExamIntegrityReviewRepository reviews = mock(ExamIntegrityReviewRepository.class);
+        vn.edu.vku.labmaster.entity.ExamIntegrityReview r = new vn.edu.vku.labmaster.entity.ExamIntegrityReview(7, 1);
+        r.setVerdict(vn.edu.vku.labmaster.entity.IntegrityVerdict.CHEATING);
+        r.setVoidScore(true);
+        when(reviews.findByExamId(7)).thenReturn(List.of(r));
+        service.setV115(reviews);
+        var dto = service.results(e.getId()).submissions().get(0);
+        assertThat(dto.riskScore()).isEqualTo(40);
+        assertThat(dto.riskLevel()).isEqualTo("MEDIUM");
+        assertThat(dto.verdict()).isEqualTo("CHEATING");
+        assertThat(dto.voidScore()).isTrue();
+        assertThat(dto.score()).isEqualByComparingTo("8.00");
+        assertThat(dto.finalScore()).isEqualByComparingTo("0");
+    }
+
+    // ------------------------------------------------------------ v1.18 – tên người tạo
+
+    private static vn.edu.vku.labmaster.entity.User user(int id, String name) {
+        vn.edu.vku.labmaster.entity.User u = new vn.edu.vku.labmaster.entity.User();
+        ReflectionTestUtils.setField(u, "id", id);
+        u.setUsername(name);
+        return u;
+    }
+
+    @Test
+    void v118_listAndDetailCarryCreatorUsername() {
+        Exam a = exam(7, 1, ExamStatus.DRAFT, null, 30);
+        a.setCreatedBy(5);
+        Exam b = exam(8, 1, ExamStatus.DRAFT, null, 30);
+        b.setCreatedBy(99); // tài khoản đã xóa
+        Exam c = exam(9, 1, ExamStatus.DRAFT, null, 30); // created_by NULL
+        when(exams.findByRoomIdOrderByCreatedAtDesc(1)).thenReturn(List.of(a, b, c));
+        UserRepository users = mock(UserRepository.class);
+        when(users.findAllById(any())).thenAnswer(inv -> {
+            java.util.List<vn.edu.vku.labmaster.entity.User> out = new java.util.ArrayList<>();
+            for (Object id : (Iterable<?>) inv.getArgument(0)) if (Integer.valueOf(5).equals(id)) out.add(user(5, "gv.nam"));
+            return out;
+        });
+        service.setV118(users);
+
+        var list = service.list(1, null, null);
+        assertThat(list).extracting(s -> s.createdByUsername()).containsExactly("gv.nam", null, null);
+        // 1 truy vấn cho cả danh sách (không N+1)
+        verify(users, times(1)).findAllById(any());
+        assertThat(service.detail(7).createdByUsername()).isEqualTo("gv.nam");
+        assertThat(service.detail(9).createdByUsername()).isNull();
+    }
+
+    @Test
+    void v118_withoutUserRepositoryCreatorIsNull() {
+        Exam a = exam(7, 1, ExamStatus.DRAFT, null, 30);
+        a.setCreatedBy(5);
+        when(exams.findByRoomIdOrderByCreatedAtDesc(1)).thenReturn(List.of(a));
+        assertThat(service.list(1, null, null).get(0).createdByUsername()).isNull();
+        assertThat(service.detail(7).createdByUsername()).isNull();
     }
 }

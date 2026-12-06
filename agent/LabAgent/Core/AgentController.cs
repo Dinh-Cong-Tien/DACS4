@@ -1,6 +1,7 @@
 ﻿using System.Net;
 using System.Text.Json;
 using LabAgent.Broadcast;
+using LabAgent.Chat;
 using LabAgent.Config;
 using LabAgent.Exam;
 using LabAgent.Focus;
@@ -10,6 +11,7 @@ using LabAgent.Net;
 using LabAgent.Remote;
 using LabAgent.Security;
 using LabAgent.UI;
+using LabAgent.Workspace;
 
 namespace LabAgent.Core;
 
@@ -42,6 +44,11 @@ internal sealed class AgentController : IDisposable
     private readonly KeepAwake _keepAwake = new(); // UI thread only (SetThreadExecutionState is per thread, docs/04 §5)
     private volatile bool _connected;
     private readonly InputSimulator _input = new();
+
+    // v1.12 "Giám sát chuyên sâu & Điều khiển nâng cao" (docs/04 §17)
+    private readonly ActivityProbe _activity = new();    // metrics timer thread only
+    private readonly UsbWatcher _usb = new();            // own thread-pool timer, WMI never on the UI thread
+    private readonly ClipboardBridge _clipboard = new(); // UI (STA) thread only
     private readonly MulticastReceiver _multicast;
     private readonly System.Windows.Forms.Timer _viewerTimer = new() { Interval = 1000 };
     private readonly AppPolicyEnforcer _focus;
@@ -75,6 +82,20 @@ internal sealed class AgentController : IDisposable
     private long? _dismissedSessionId; // the user closed the join window (or left) for this session: no auto-open
     private string? _lastGreetedKey;   // "sessionId|CODE" already greeted: no second balloon after a reconnect
 
+    // v1.10 practice exercise (docs/04 §15): manager thread-safe, timer window UI thread only.
+    private readonly HttpWorkspaceClient _workspaceHttp = new();
+    private readonly WorkspaceManager _workspace;
+    private volatile WorkspaceServer? _workspaceServer; // TCP host + computerId of the accepted handshake
+    private WorkspaceTimerForm? _workspaceForm;
+
+    // v1.11 "Nhắn giảng viên & Giơ tay" (docs/04 §16): UI thread only.
+    private readonly ChatLog _chatLog = new();
+    private readonly HandState _hand = new();
+    private readonly SendThrottle _messageThrottle = new();          // 1 message / 2 s (Server: same limit)
+    private readonly SendThrottle _handThrottle = new(intervalMs: 1000);
+    private ChatForm? _chatForm;
+    private HandBadgeForm? _handBadge;
+
     // --test-remote capture (encode only, not sent) currently running; START_REMOTE replaces it with the real sink.
     private volatile bool _testCaptureActive;
     private bool _disposed;
@@ -89,6 +110,15 @@ internal sealed class AgentController : IDisposable
         }
 
         _ui = SynchronizationContext.Current!;
+        // v1.18: capture thread → effective level / frame size changed (≤ 1 / s) → REMOTE_INFO with "quality".
+        // _client.Post only queues the async write: the capture thread never blocks on it and never touches UI.
+        _capturer.QualityInfoChanged = () =>
+        {
+            if (IsStreaming)
+            {
+                SendRemoteInfo("quality");
+            }
+        };
         _testLock = args.Any(a => string.Equals(a, "--test-lock", StringComparison.OrdinalIgnoreCase));
         _testRemote = args.Any(a => string.Equals(a, "--test-remote", StringComparison.OrdinalIgnoreCase));
 
@@ -120,24 +150,41 @@ internal sealed class AgentController : IDisposable
         _multicast = new MulticastReceiver(OnMulticastFrame);
         _focus = CreateFocusEnforcer();
         _exam.StudentPrefill = () => StudentStatus.KioskPrefill(_presence.Current); // v1.8
+        _workspace = new WorkspaceManager(_workspaceHttp,
+            status => _client.SendAsync(Opcodes.WorkspaceStatus, ProtocolJson.Serialize(status)), // write lock inside
+            () => _workspaceServer,
+            () => Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+        _workspace.Changed += view => Post(() => ApplyWorkspace(view));
         _tray.JoinSessionRequested += OnTrayJoin;
         _tray.LeaveSessionRequested += OnTrayLeave;
+        _tray.HandToggleRequested += OnTrayHandToggle;
+        _tray.ChatRequested += OnTrayChat;
         AgentTerms.Changed += OnTermsChanged;
 
         // Synchronous on the network thread, before the reader loop starts: the APP_POLICY the Server sends right
         // after the handshake must not be wiped by this reset (docs/04 §13).
         _client.Connected += (_, _) => _focus.OnNewConnection();
         _client.Connected += (_, resp) => Core.AgentTerms.Apply(resp.Terms); // v1.7: display words from the server
+        // v1.10: starter / submission go over HTTP to the same host the TCP client is connected to (docs/01 0x0090)
+        _client.Connected += (_, resp) => _workspaceServer =
+            resp.ComputerId is long cid && !string.IsNullOrEmpty(_client.CurrentEndpoint.Host)
+                ? new WorkspaceServer(_client.CurrentEndpoint.Host, cid)
+                : null;
         _client.Connected += (id, _) => _ui.Post(_ => OnConnected(id), null);
         _client.Disconnected += OnDisconnected;
         _client.PacketReceived += Dispatch;
+        _input.TargetProvider = RemoteInputTarget; // v1.12: input follows the streamed display
+        _usb.DeviceChanged += OnUsbDevice;         // v1.12: USB_EVENT (+ EXAM_VIOLATION USB_DEVICE in a Kiosk exam)
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged; // v1.12: REMOTE_INFO again
         _client.StatusChanged += status => _ui.Post(_ => { if (!_disposed) _tray.ConnectionStatus = status; }, null);
         _viewerTimer.Tick += (_, _) =>
         {
             UpdateViewer();                  // waiting overlay after 5 s without frames, displays, foreground
             ApplyRemoteIndicator();          // backstop: Kiosk / lock shown between two ApplyState calls
             CheckLockScreensCoverDisplays(); // 1 s poll backing up DisplaySettingsChanged
+            UpdateWorkspaceVisibility();     // backstop: Kiosk opened / closed between two ApplyState calls
             UpdateKeepAwake();               // capture loops may also stop on their own (crash / stop)
+            UpdateChatUi();                  // backstop: Kiosk opened / closed, remote badge moved
         };
 
         // docs/07 §1: the hook must be removed however the process ends.
@@ -151,9 +198,11 @@ internal sealed class AgentController : IDisposable
                  (_testLock ? " [--test-lock]" : string.Empty) + (_testRemote ? " [--test-remote]" : string.Empty));
         _tray.ConnectionStatus = "Đang kết nối tới máy chủ...";
         _tray.IsInputLocked = () => _state.IsInputLocked; // v1.8.2 chế độ ứng dụng: không cho Thoát khi đang bị quản lý
+        UpdateChatUi(); // v1.11: tray items visible but greyed out until connected
         _watchdog.Start();
         _viewerTimer.Start();
         _client.Start();
+        _usb.Start(); // start-up snapshot (not reported), then only changes (docs/04 §17)
     }
 
     public void Dispose()
@@ -164,6 +213,9 @@ internal sealed class AgentController : IDisposable
         }
 
         _disposed = true;
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; // static event: must unsubscribe
+        _usb.DeviceChanged -= OnUsbDevice;
+        _usb.Dispose();
         _watchdog.Dispose();
         _focus.Dispose();
         _viewerTimer.Dispose();
@@ -180,9 +232,19 @@ internal sealed class AgentController : IDisposable
         _messagePopup?.Dispose();
         _powerPopup?.Dispose();
         _joinForm?.Dispose();
+        _workspace.Dispose();
+        _workspaceForm?.Dispose();
+        _workspaceForm = null;
+        _workspaceHttp.Dispose();
         _tray.JoinSessionRequested -= OnTrayJoin;
         _tray.LeaveSessionRequested -= OnTrayLeave;
+        _tray.HandToggleRequested -= OnTrayHandToggle;
+        _tray.ChatRequested -= OnTrayChat;
         AgentTerms.Changed -= OnTermsChanged;
+        _chatForm?.Dispose();
+        _chatForm = null;
+        _handBadge?.Dispose();
+        _handBadge = null;
         _remoteBadge?.Dispose();
         Interlocked.Exchange(ref _pendingFrame, null)?.Dispose();
         _hook.UninstallHook();
@@ -207,6 +269,7 @@ internal sealed class AgentController : IDisposable
         _exam.OnConnected(connectionId);
         _connected = true;
         _remoteIndicator.SetConnected(true);
+        UpdateChatUi(); // v1.11: the Server re-sends HAND_STATE SYNC when the hand is still raised
         if (!_firstHandshakeDone)
         {
             _firstHandshakeDone = true;
@@ -242,6 +305,8 @@ internal sealed class AgentController : IDisposable
             ApplyRemoteIndicator();
             UpdateKeepAwake();                    // captures stopped → normal power policy again
             ResetStudent("TCP connection lost");  // v1.8: the server re-sends STUDENT_STATUS after the handshake
+            _hand.Reset();                        // v1.11: restored by HAND_STATE SYNC after the next handshake
+            UpdateChatUi();
         });
     }
 
@@ -284,9 +349,15 @@ internal sealed class AgentController : IDisposable
                     _capturer.Stop("--test-remote replaced by START_REMOTE");
                 }
 
+                if (!_capturer.IsRunning)
+                {
+                    _capturer.MonitorIndex = 0; // v1.12: a new session streams the primary display first
+                }
+
                 if (_capturer.Start(frame => _client.TrySendImmediate(Opcodes.ScreenFrame, frame.Span), "START_REMOTE"))
                 {
                     Post(() => OnRemoteIndicatorStart(showcase)); // docs/04 §5.2: tell the student the teacher is watching
+                    SendRemoteInfo("START_REMOTE");               // v1.12: displays + the one streamed
                 }
 
                 Post(UpdateKeepAwake);
@@ -308,6 +379,65 @@ internal sealed class AgentController : IDisposable
             case Opcodes.InputEvent:
                 _input.Handle(packet.Payload);
                 break;
+
+            case Opcodes.RemoteMonitor:
+            {
+                // v1.12: only while streaming; unknown index → keep the current display, still answer REMOTE_INFO
+                if (!IsStreaming)
+                {
+                    Log.Info("REMOTE_MONITOR ignored: not streaming");
+                    break;
+                }
+
+                int? index = ProtocolJson.TryParse<RemoteMonitorPayload>(packet.Payload, "REMOTE_MONITOR")?.Index;
+                int count = RemoteMonitors.Current().Count;
+                if (index is { } i && i >= 0 && i < count)
+                {
+                    if (i != _capturer.MonitorIndex)
+                    {
+                        _input.ReleaseAll(); // nothing held down across the switch
+                        _capturer.MonitorIndex = i;
+                        Log.Info($"Remote: streaming display {i}");
+                    }
+                }
+                else
+                {
+                    Log.Warn($"REMOTE_MONITOR with unknown index {index?.ToString() ?? "null"} ignored ({count} display(s))");
+                }
+
+                SendRemoteInfo("REMOTE_MONITOR");
+                break;
+            }
+
+            case Opcodes.RemoteQuality:
+            {
+                // v1.18 (docs/04 §5.3): network thread → governor fields under a tiny lock (never blocks). Streaming →
+                // the capture loop applies it at its next frame; not streaming → remembered for a START_REMOTE ≤ 5 s later.
+                if (!RemoteQualityPayload.TryRead(packet.Payload, out RemoteQualityMode mode, out int level))
+                {
+                    Log.Warn("Invalid REMOTE_QUALITY payload ignored (level missing or not a whole number)");
+                    break;
+                }
+
+                _capturer.Quality.SetServer(mode, level, Environment.TickCount64);
+                Log.Info($"REMOTE_QUALITY: {RemoteQualityModes.ToWire(mode)} level {level}" +
+                         (IsStreaming ? string.Empty : " (not streaming: remembered for the next START_REMOTE)"));
+                break;
+            }
+
+            case Opcodes.ClipboardSet:
+            {
+                string? text = ProtocolJson.TryParse<ClipboardSetPayload>(packet.Payload, "CLIPBOARD_SET")?.Text;
+                Post(() => _ = _clipboard.SetAsync(text, IsClipboardAllowed)); // STA UI thread, retried while locked
+                break;
+            }
+
+            case Opcodes.ClipboardGet:
+            {
+                string? requestId = ProtocolJson.TryParse<ClipboardGetPayload>(packet.Payload, "CLIPBOARD_GET")?.RequestId;
+                Post(() => _ = ReplyClipboardAsync(requestId));
+                break;
+            }
 
             case Opcodes.StartThumbnails:
             {
@@ -362,6 +492,18 @@ internal sealed class AgentController : IDisposable
                 break;
             }
 
+            case Opcodes.CaptureEvidence:
+            {
+                // v1.15: teacher's "Chụp màn hình ngay" – handled only while sitting that exam (Kiosk)
+                CaptureEvidenceRequest? p = ProtocolJson.TryParse<CaptureEvidenceRequest>(packet.Payload, "CAPTURE_EVIDENCE");
+                if (p != null)
+                {
+                    Post(() => _exam.OnCaptureEvidence(p));
+                }
+
+                break;
+            }
+
             case Opcodes.Reboot:
             case Opcodes.Shutdown:
             {
@@ -400,7 +542,25 @@ internal sealed class AgentController : IDisposable
                     break;
                 }
 
-                Post(() => ShowTeacherMessage(message));
+                Post(() =>
+                {
+                    _chatLog.AddTeacher(message.Message, message.From, DateTimeOffset.Now, message.MessageId); // v1.11
+                    ShowTeacherMessage(message);
+                });
+                break;
+            }
+
+            case Opcodes.HandState:
+            {
+                // v1.11: malformed JSON / no "raised" → WARN + ignore (docs/01 §2)
+                HandUpdate? update = HandUpdate.FromPayload(ProtocolJson.TryParse<HandStatePayload>(packet.Payload, "HAND_STATE"));
+                if (update == null)
+                {
+                    Log.Warn($"HAND_STATE without a usable payload ignored ({packet.Payload.Length} B)");
+                    break;
+                }
+
+                Post(() => OnHandState(update));
                 break;
             }
 
@@ -486,6 +646,42 @@ internal sealed class AgentController : IDisposable
 
                 StudentStatus status = StudentStatus.FromPayload(sp);
                 Post(() => OnStudentStatus(status));
+                break;
+            }
+
+            case Opcodes.WorkspaceStart:
+            {
+                // v1.10: disk / HTTP work on the thread pool – never on this reader thread nor the UI thread
+                WorkspaceStartPayload? wp = ProtocolJson.TryParse<WorkspaceStartPayload>(packet.Payload, "WORKSPACE_START");
+                if (wp == null)
+                {
+                    Log.Warn($"WORKSPACE_START without a usable payload ignored ({packet.Payload.Length} B)");
+                    break;
+                }
+
+                _ = Task.Run(() => _workspace.StartAsync(wp));
+                break;
+            }
+
+            case Opcodes.WorkspaceCollect:
+            {
+                long? id = ProtocolJson.TryParse<WorkspaceCollectPayload>(packet.Payload, "WORKSPACE_COLLECT")?.WorkspaceId;
+                if (id is > 0)
+                {
+                    _ = Task.Run(() => _workspace.CollectAsync(id.Value));
+                }
+
+                break;
+            }
+
+            case Opcodes.WorkspaceEnd:
+            {
+                long? id = ProtocolJson.TryParse<WorkspaceEndPayload>(packet.Payload, "WORKSPACE_END")?.WorkspaceId;
+                if (id is > 0)
+                {
+                    _workspace.End(id.Value); // Changed(null) → the timer closes on the UI thread
+                }
+
                 break;
             }
 
@@ -660,6 +856,9 @@ internal sealed class AgentController : IDisposable
             return;
         }
 
+        _focus.SetExamLockdown(_state.IsKioskModeActive); // v1.8.9: đang thi → đóng mọi ứng dụng khác (UltraViewer, Zalo…)
+        UpdateWorkspaceVisibility(); // v1.10: the exercise timer hides during a Kiosk exam
+        UpdateChatUi();              // v1.11: chat window closed, hand badge hidden, tray items hidden during a Kiosk exam
         ApplyRemoteIndicator(); // first: hidden before a lock screen is built, never over the Lock / Kiosk
         CloseJoinWindowIfBlocked(); // v1.8: the join window never stays behind / over the Lock, Kiosk or lecture
 
@@ -800,7 +999,70 @@ internal sealed class AgentController : IDisposable
         bool active = _state.BroadcastRequested != null && _multicast.IsRunning;
         BroadcastRxDto? rx = _reception.Sample(active, Environment.TickCount64, Interlocked.Read(ref _bcFramesTotal),
             _multicast.DroppedFrames, Interlocked.Read(ref _bcLastFrameMs));
-        return rx == null ? m : m with { Broadcast = rx };
+        (ActiveAppDto? app, long idle) = _activity.Sample(); // v1.12 activeApp + idleSeconds
+        return m with { Broadcast = rx, ActiveApp = new ActiveAppField(app), IdleSeconds = idle };
+    }
+
+    // =====================================================================
+    // v1.12 multi-monitor Remote, clipboard, USB (docs/04 §17)
+    // =====================================================================
+
+    private bool IsStreaming => _capturer.IsRunning && !_testCaptureActive;
+
+    /// <summary>Only while streaming and never in a Kiosk exam (docs/01 0x0019–0x001B).</summary>
+    private bool IsClipboardAllowed => ClipboardBridge.IsAllowed(IsStreaming, _state.IsKioskModeActive || _exam.IsKioskOpen);
+
+    /// <summary>Network thread: the streamed display's bounds for <see cref="InputSimulator"/>.</summary>
+    private InputTarget? RemoteInputTarget()
+    {
+        List<MonitorInfo> monitors = RemoteMonitors.Current();
+        int index = RemoteMonitors.Resolve(_capturer.MonitorIndex, monitors.Count);
+        return new InputTarget(monitors[index].Bounds, RemoteMonitors.VirtualBounds(monitors));
+    }
+
+    /// <summary>Any thread: REMOTE_INFO with the current display list (write lock inside SendAsync).</summary>
+    private void SendRemoteInfo(string reason)
+    {
+        List<MonitorInfo> monitors = RemoteMonitors.Current();
+        // v1.18: "quality" in every REMOTE_INFO while streaming; omitted otherwise (same JSON as v1.17)
+        RemoteQualityInfo? quality = IsStreaming ? _capturer.QualityInfo() : null;
+        RemoteInfoPayload info = RemoteMonitors.ToPayload(monitors, _capturer.MonitorIndex, quality);
+        Log.Info($"REMOTE_INFO ({reason}): {monitors.Count} display(s), streaming {info.Current}" +
+                 (quality == null ? string.Empty : $", quality {quality.Mode} level {quality.Level} {quality.Width}x{quality.Height}"));
+        _client.Post(Opcodes.RemoteInfo, ProtocolJson.Serialize(info));
+    }
+
+    /// <summary>SystemEvents thread: displays added / removed / resized while streaming → tell the teacher.</summary>
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e) => Post(() =>
+    {
+        if (IsStreaming)
+        {
+            SendRemoteInfo("display settings changed");
+        }
+    });
+
+    /// <summary>UI thread: CLIPBOARD_GET → CLIPBOARD_DATA ("" when not allowed / no text).</summary>
+    private async Task ReplyClipboardAsync(string? requestId)
+    {
+        try
+        {
+            ClipboardDataPayload reply = await _clipboard.GetAsync(requestId, IsClipboardAllowed);
+            await _client.SendAsync(Opcodes.ClipboardData, ProtocolJson.Serialize(reply));
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("CLIPBOARD_GET reply failed", ex);
+        }
+    }
+
+    /// <summary>Thread pool (UsbWatcher): USB_EVENT to the server; STORAGE / PHONE / NETWORK in a Kiosk exam → violation.</summary>
+    private void OnUsbDevice(UsbEventPayload e)
+    {
+        _client.Post(Opcodes.UsbEvent, ProtocolJson.Serialize(e));
+        if (e.Action == UsbEventPayload.Insert && UsbClassifier.IsExamViolation(e.DeviceClass))
+        {
+            Post(() => _exam.ReportUsbDevice(e.DeviceClass, e.Name));
+        }
     }
 
     /// <summary>Receive thread: keep only the newest decoded frame and post at most one UI update at a time.</summary>
@@ -936,8 +1198,10 @@ internal sealed class AgentController : IDisposable
         if (_messagePopup == null || _messagePopup.IsDisposed)
         {
             // v1.7: "Đã hiểu" → MESSAGE_ACK {messageId} (write lock inside SendAsync; dropped when offline)
-            _messagePopup = new MessagePopupForm(id =>
-                _client.Post(Opcodes.MessageAck, ProtocolJson.Serialize(new MessageAckPayload(id))));
+            _messagePopup = new MessagePopupForm(
+                id => _client.Post(Opcodes.MessageAck, ProtocolJson.Serialize(new MessageAckPayload(id))),
+                replyTo => OpenChat(replyTo),                    // v1.11 "Trả lời"
+                () => !_disposed && _connected && !IsChatBlocked);
         }
 
         _messagePopup.ShowMessage(message); // single instance: a newer message replaces the text and restarts the timer
@@ -1017,6 +1281,7 @@ internal sealed class AgentController : IDisposable
         }
 
         _tray.SetStudentItem(StudentJoinPolicy.TrayItem(next));
+        PrefillWorkspaceStudent(); // v1.10: Mã / Họ tên in the exercise timer
     }
 
     /// <summary>Disconnect / fail-safe: "no session" until the server says otherwise. Never throws.</summary>
@@ -1129,6 +1394,299 @@ internal sealed class AgentController : IDisposable
     private void OnTermsChanged() => Post(() => _tray.SetStudentItem(StudentJoinPolicy.TrayItem(_presence.Current)));
 
     // =====================================================================
+    // v1.10 practice exercise timer (UI thread) – independent of AgentState, the hook and the fail-safe
+    // =====================================================================
+
+    private bool IsWorkspaceHidden => _state.IsKioskModeActive || _exam.IsKioskOpen;
+
+    private void ApplyWorkspace(WorkspaceView? view)
+    {
+        if (view == null)
+        {
+            CloseWorkspaceForm();
+            return;
+        }
+
+        if (_workspaceForm is { IsDisposed: false } && _workspaceForm.WorkspaceId != view.WorkspaceId)
+        {
+            CloseWorkspaceForm(); // another exercise: the old timer closes (its folder stays)
+        }
+
+        if (_workspaceForm == null || _workspaceForm.IsDisposed)
+        {
+            _workspaceForm = new WorkspaceTimerForm((code, name) => _workspace.SetStudent(code, name));
+            _workspaceForm.SetView(view);
+            PrefillWorkspaceStudent();
+        }
+        else
+        {
+            _workspaceForm.SetView(view);
+        }
+
+        UpdateWorkspaceVisibility();
+    }
+
+    private void UpdateWorkspaceVisibility()
+    {
+        if (_disposed || _workspaceForm is not { IsDisposed: false } form)
+        {
+            return;
+        }
+
+        try
+        {
+            if (IsWorkspaceHidden)
+            {
+                form.HideTimer();
+            }
+            else if (!form.Visible)
+            {
+                form.ShowTimer();
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Workspace timer update failed", ex);
+        }
+    }
+
+    private void PrefillWorkspaceStudent()
+    {
+        if (_workspaceForm is not { IsDisposed: false } form)
+        {
+            return;
+        }
+
+        StudentIdentity? who = StudentStatus.KioskPrefill(_presence.Current);
+        if (who != null)
+        {
+            form.Prefill(who.Code, who.Name);
+        }
+    }
+
+    private void CloseWorkspaceForm()
+    {
+        WorkspaceTimerForm? form = _workspaceForm;
+        _workspaceForm = null;
+        if (form is { IsDisposed: false })
+        {
+            try
+            {
+                form.Close();
+                form.Dispose();
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Closing the workspace timer failed", ex);
+            }
+        }
+    }
+
+    // =====================================================================
+    // v1.11 "Nhắn giảng viên & Giơ tay" (UI thread, docs/04 §16) – independent of AgentState, the hook and the fail-safe
+    // =====================================================================
+
+    /// <summary>No chat window / hand badge / tray items during a Kiosk exam (the Server ignores them there too).</summary>
+    private bool IsChatBlocked => _state.IsKioskModeActive || _exam.IsKioskOpen;
+
+    /// <summary>
+    /// Applies connection / exam / hand state to the tray, the chat window and the badge. Idempotent and cheap (also run
+    /// by the 1 s tick). Never throws: it runs inside ApplyState, including the fail-safe path.
+    /// </summary>
+    private void UpdateChatUi()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            bool blocked = IsChatBlocked;
+            bool connected = _connected;
+            HandStatus hand = _hand.Current;
+            _tray.SetChatItems(ChatTrayRules.Compute(connected, blocked, hand.Raised));
+
+            if (blocked)
+            {
+                CloseChatForm();
+            }
+            else if (_chatForm is { IsDisposed: false } form)
+            {
+                form.SetConnected(connected);
+                form.SetHand(hand);
+            }
+
+            if (hand.Raised && connected && !blocked)
+            {
+                _handBadge ??= new HandBadgeForm(OnBadgeClicked);
+                int? below = _remoteBadge is { IsDisposed: false, Visible: true } rb ? rb.Bounds.Bottom : null;
+                _handBadge.ShowBadge(HandState.BadgeText(hand), below);
+            }
+            else
+            {
+                _handBadge?.HideBadge();
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Chat / hand UI update failed", ex);
+        }
+    }
+
+    private void OnHandState(HandUpdate update)
+    {
+        HandEffect effect = _hand.Apply(update);
+        Log.Info($"HAND_STATE raised={update.Raised} position={update.Position} reason={update.Reason}" +
+                 (update.LoweredBy != null ? $" by='{update.LoweredBy}'" : string.Empty));
+        if (effect.Toast != null && !IsChatBlocked)
+        {
+            _tray.ShowStudentBalloon(effect.Toast);
+        }
+
+        UpdateChatUi();
+    }
+
+    /// <summary>Opens (or brings up) the single chat window; <paramref name="replyTo"/> = teacher messageId being answered.</summary>
+    private void OpenChat(string? replyTo)
+    {
+        if (_disposed || IsChatBlocked)
+        {
+            return;
+        }
+
+        if (_chatForm is not { IsDisposed: false } form)
+        {
+            form = new ChatForm(_chatLog, SendStudentMessage, SendHandRaise);
+            ChatForm created = form;
+            created.FormClosed += (_, _) =>
+            {
+                if (ReferenceEquals(_chatForm, created))
+                {
+                    _chatForm = null;
+                }
+                // a modeless Form disposes itself after Close()
+            };
+            _chatForm = created;
+        }
+
+        form.SetConnected(_connected);
+        form.SetHand(_hand.Current);
+        if (replyTo != null)
+        {
+            form.SetReplyTo(replyTo);
+        }
+
+        if (!form.Visible)
+        {
+            form.Show();
+        }
+
+        if (form.WindowState == FormWindowState.Minimized)
+        {
+            form.WindowState = FormWindowState.Normal;
+        }
+
+        form.Activate();
+    }
+
+    private void CloseChatForm()
+    {
+        ChatForm? form = _chatForm;
+        _chatForm = null;
+        if (form is { IsDisposed: false })
+        {
+            try
+            {
+                form.Close();
+                form.Dispose();
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("Closing the chat window failed", ex);
+            }
+        }
+    }
+
+    /// <summary>Chat window "Gửi" → <c>STUDENT_MESSAGE</c> (write lock inside SendAsync).</summary>
+    private ChatSendResult SendStudentMessage(string text, string? replyTo)
+    {
+        if (IsChatBlocked)
+        {
+            return ChatSendResult.Blocked;
+        }
+
+        if (!_connected)
+        {
+            return ChatSendResult.Offline;
+        }
+
+        StudentMessagePayload? payload = StudentMessagePayload.Create(text, replyTo, StudentStatus.KioskPrefill(_presence.Current));
+        if (payload == null)
+        {
+            return ChatSendResult.Empty;
+        }
+
+        if (!_messageThrottle.TryAcquire(Environment.TickCount64))
+        {
+            return ChatSendResult.Throttled;
+        }
+
+        _client.Post(Opcodes.StudentMessage, ProtocolJson.Serialize(payload));
+        _chatLog.AddOwn(payload.Text, DateTimeOffset.Now, payload.ReplyTo);
+        Log.Info($"STUDENT_MESSAGE sent ({payload.Text.Length} chars{(payload.ReplyTo != null ? ", reply to " + payload.ReplyTo : string.Empty)})");
+        return ChatSendResult.Sent;
+    }
+
+    /// <summary>"✋ Giơ tay" / "Hạ tay" → <c>HAND_RAISE</c>. The state changes only when <c>HAND_STATE</c> comes back.</summary>
+    private ChatSendResult SendHandRaise(bool raised, string? note)
+    {
+        if (IsChatBlocked)
+        {
+            return ChatSendResult.Blocked;
+        }
+
+        if (!_connected)
+        {
+            return ChatSendResult.Offline;
+        }
+
+        if (!_handThrottle.TryAcquire(Environment.TickCount64))
+        {
+            return ChatSendResult.Throttled;
+        }
+
+        HandRaisePayload payload = HandRaisePayload.Create(raised, note);
+        _client.Post(Opcodes.HandRaise, ProtocolJson.Serialize(payload));
+        Log.Info($"HAND_RAISE raised={raised}{(payload.Note != null ? " (with note)" : string.Empty)}");
+        return ChatSendResult.Sent;
+    }
+
+    private void OnTrayHandToggle()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        ChatSendResult result = SendHandRaise(!_hand.Current.Raised, null);
+        if (result == ChatSendResult.Throttled)
+        {
+            _tray.ShowStudentBalloon(ChatTexts.Throttled);
+        }
+    }
+
+    private void OnTrayChat() => OpenChat(null);
+
+    private void OnBadgeClicked()
+    {
+        if (!_disposed && _hand.Current.Raised)
+        {
+            _ = SendHandRaise(false, null);
+        }
+    }
+
+    // =====================================================================
     // Focus mode (docs/04 §13) – enforcer runs on its own ThreadPool timer, never on the UI thread
     // =====================================================================
 
@@ -1144,7 +1702,12 @@ internal sealed class AgentController : IDisposable
 
         return new AppPolicyEnforcer(
             new WindowsProcessPlatform(),
-            report => _client.Post(Opcodes.AppBlocked, ProtocolJson.Serialize(report)), // write lock inside SendAsync
+            report =>
+            {
+                _client.Post(Opcodes.AppBlocked, ProtocolJson.Serialize(report)); // write lock inside SendAsync
+                // v1.8.9: đang thi → báo thêm vi phạm TOOL_BLOCKED (còi cho giảng viên); UI thread
+                Post(() => _exam.ReportToolBlocked(report.ProcessName, report.Action, report.Error));
+            },
             text => Post(() => _tray.ShowAppBlockedBalloon(text)),
             () => _client.LastServerPacketMs,
             Environment.ProcessId,

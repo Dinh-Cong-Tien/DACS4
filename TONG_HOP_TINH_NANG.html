@@ -26,12 +26,12 @@
 </head>
 <body>
 <h1>Hybrid LabMaster – Tổng hợp tính năng</h1>
-<p>Cập nhật 27/11/2026 · v1.8.4</p>
+<p>Cập nhật 06/12/2026 · v1.18</p>
 
 <h2>Thống kê</h2>
 <table class="sum">
   <tr>
-    <td><span class="st ok">Đã làm</span> <b>40</b></td>
+    <td><span class="st ok">Đã làm</span> <b>54</b></td>
     <td><span class="st wip">Đang làm</span> <b>1</b></td>
     <td><span class="st no">Chưa làm</span> <b>4</b></td>
     <td><span class="st plan">Dự định</span> <b>1</b></td>
@@ -55,6 +55,7 @@
   <tr><td class="c">6</td><td>Đăng nhập &amp; 2 vai trò</td><td>Đăng nhập với vai trò Giảng viên hoặc Quản trị viên.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
   <tr><td class="c">7</td><td>Phân quyền theo phòng</td><td>Giảng viên chỉ thấy và điều khiển phòng được giao.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
   <tr><td class="c">8</td><td>Đổi mật khẩu</td><td>Người dùng tự đổi mật khẩu của mình.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
+  <tr><td class="c">8b</td><td>Tách vai trò Quản trị / Giảng viên</td><td>Quản trị viên chỉ giám sát và quản lý hệ thống; mọi thao tác giảng dạy (buổi học, thi, bài tập…) do giảng viên được phân công phòng thực hiện. Trang "Giám sát đào tạo" cho quản trị viên.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
 
   <tr class="g"><td colspan="4">3. Giám sát</td></tr>
   <tr><td class="c">9</td><td>Trang Tổng quan</td><td>Xem nhanh số máy theo trạng thái, máy dùng CPU/RAM cao nhất.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
@@ -73,14 +74,18 @@
 
   <tr class="g"><td colspan="4">5. Điều khiển từ xa &amp; trình chiếu</td></tr>
   <tr><td class="c">20</td><td>Điều khiển từ xa 1-1</td><td>Xem màn hình một máy (Full HD, tới 20 fps) và điều khiển chuột, bàn phím.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
+  <tr><td class="c">20b</td><td>Điều khiển từ xa thích ứng mạng</td><td>Mạng chậm (Wi-Fi yếu, VPN) tự giảm độ nét qua 5 mức (1920×1080 → 800×450) để hình vẫn mượt, mạng khỏe tự nâng lại; hiện độ trễ "~N ms"; chọn tay Tự động / Nét nhất / Cân bằng / Tiết kiệm băng thông, nhớ lựa chọn.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
   <tr><td class="c">21</td><td>Trình chiếu màn hình giảng viên</td><td>Phát màn hình giảng viên tới cả phòng (Full HD, tới 20 fps); máy khác mạng (Tailscale) được gửi thẳng hình.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
   <tr><td class="c">22</td><td>Trình chiếu màn hình sinh viên</td><td>Chiếu bài của một sinh viên cho cả lớp xem.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
 
   <tr class="g"><td colspan="4">6. Thi / kiểm tra</td></tr>
-  <tr><td class="c">23</td><td>Tạo &amp; điều hành ca thi</td><td>Tải đề, bắt đầu, thu bài, xem bảng điểm.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
+  <tr><td class="c">23</td><td>Tạo &amp; điều hành ca thi</td><td>Tải đề, bắt đầu, thu bài, xem bảng điểm. 4 loại câu: chọn 1, chọn nhiều, Đúng/Sai, trả lời ngắn; câu có điểm riêng và ảnh; ngân hàng câu hỏi (mỗi máy nhận N câu ngẫu nhiên khác nhau).</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
+  <tr><td class="c">23b</td><td>Ngân hàng câu hỏi &amp; ma trận đề</td><td>Kho câu hỏi theo chủ đề / độ khó (soạn trên giao diện, nhập Excel / JSON, dùng chung); tạo ca thi từ ma trận; mỗi máy 1 đề ngẫu nhiên hoặc K mã đề xếp theo sơ đồ chỗ ngồi (máy cạnh nhau khác mã); so sánh độ khó giữa các mã đề.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
   <tr><td class="c">24</td><td>Đề không lộ đáp án</td><td>Đề gửi xuống máy không kèm đáp án; Server chấm điểm.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
-  <tr><td class="c">25</td><td>Kiosk &amp; chống gian lận</td><td>Thi toàn màn hình, chặn phím tắt, chặn máy ảo, ghi vi phạm.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
-  <tr><td class="c">26</td><td>Bảng điểm &amp; xuất file</td><td>Điểm hiện ngay khi nộp; xuất ra file CSV.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
+  <tr><td class="c">25</td><td>Kiosk &amp; chống gian lận</td><td>Thi toàn màn hình; đang thi tự đóng mọi ứng dụng khác (UltraViewer, Zalo, trình duyệt…), đề không chụp / chia sẻ được, chỉ dùng chuột thật (chặn điều khiển hộ), chặn máy ảo / Remote Desktop, rút mạng thoát bài → báo giảng viên.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
+  <tr><td class="c">25b</td><td>Điểm rủi ro &amp; ảnh bằng chứng</td><td>Mỗi vi phạm khi thi tự chụp ảnh bằng chứng (che vùng bài thi); điểm rủi ro 0–100, mức Thấp / TB / Cao; giảng viên xác nhận / bỏ qua và kết luận, có thể hủy điểm.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
+  <tr><td class="c">26</td><td>Bảng điểm &amp; xuất file</td><td>Điểm hiện ngay khi nộp; xuất CSV và Excel chi tiết (bảng điểm, đáp án từng người, phân tích câu hỏi).</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
+  <tr><td class="c">26b</td><td>Phân tích sau thi</td><td>Điểm TB / trung vị, phổ điểm, câu nào khó nhất, phương án hay chọn sai, ma trận đáp án từng người.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
   <tr><td class="c">27</td><td>Khôi phục bài thi khi rớt mạng</td><td>Máy kết nối lại thì vào tiếp bài đang làm.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
 
   <tr class="g"><td colspan="4">7. Tiện ích lớp học</td></tr>
@@ -88,6 +93,14 @@
   <tr><td class="c">29</td><td>Hẹn giờ tự động</td><td>Server tự chạy lệnh cho cả phòng đúng giờ đã hẹn.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
   <tr><td class="c">30</td><td>Điểm danh &amp; báo cáo buổi học</td><td>Tự điểm danh, sửa tay được; xuất báo cáo PDF / Excel.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
   <tr><td class="c">31</td><td>Kiểm soát ứng dụng</td><td>Tự tắt ứng dụng không được phép trong giờ học.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
+  <tr><td class="c">30b</td><td>Hồ sơ chuyên cần &amp; thống kê lớp</td><td>Bảng chuyên cần người × buổi, sửa tay, cảnh báo người cần chú ý, hồ sơ từng người (điểm, bài tập), biểu đồ theo buổi, xuất Excel.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
+  <tr><td class="c">31g</td><td>Thời gian dùng ứng dụng &amp; ngoại lệ</td><td>Thống kê ứng dụng dùng trong buổi (cả phòng, từng máy); mẫu danh sách soạn sẵn; ngoại lệ kiểm soát ứng dụng theo máy.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
+  <tr><td class="c">31e</td><td>Giám sát hoạt động &amp; USB</td><td>Ứng dụng đang dùng, thời gian rảnh, cảnh báo cắm USB theo loại thiết bị, dòng thời gian hoạt động từng máy (30 ngày).</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
+  <tr><td class="c">31f</td><td>Điều khiển: chọn màn hình &amp; clipboard</td><td>Máy nhiều màn hình chọn được màn hình cần xem; chép / dán văn bản 2 chiều khi điều khiển.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
+  <tr><td class="c">31c</td><td>Tin nhắn 2 chiều &amp; giơ tay</td><td>Sinh viên nhắn / trả lời giảng viên, giơ tay xếp hàng chờ hỗ trợ; lưu lịch sử hội thoại theo buổi; bảng "Cần hỗ trợ" trên Admin.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
+  <tr><td class="c">31d</td><td>Trình chiếu 1 cửa sổ &amp; bút vẽ</td><td>Chọn màn hình hoặc một cửa sổ để trình chiếu; vẽ chú thích trực tiếp lên màn hình đang chiếu.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
+  <tr><td class="c">31b</td><td>Phát &amp; thu bài tập thực hành</td><td>Phát thư mục / file zip đề kèm thời gian tới mọi máy (Desktop\BaiTap); hết giờ chỉ báo, giảng viên tự bấm Thu bài; tự đặt tên [MaSV]_[HoTen]_[TenBai].zip, tải tất cả về 1 thư mục.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
+  <tr><td class="c">31h</td><td>Chấm bài Java tự động &amp; độ giống</td><td>Tự biên dịch và chạy test khi thu bài, bảng điểm từng test; gợi ý bài giống nhau có so với mức giống chung của lớp (không tự trừ điểm).</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
   <tr><td class="c">32</td><td>Danh sách lớp, mã phòng &amp; phòng chờ</td><td>Sinh viên vào buổi bằng mã + PIN hoặc mã phòng; giảng viên duyệt ở phòng chờ.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
 
   <tr class="g"><td colspan="4">8. Quản trị</td></tr>
@@ -95,7 +108,8 @@
   <tr><td class="c">34</td><td>Quản lý phòng &amp; máy</td><td>Thêm, sửa, xóa phòng; chuyển máy sang phòng khác.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
   <tr><td class="c">35</td><td>Nhật ký hoạt động</td><td>Ghi lại mọi thao tác quan trọng của mọi tài khoản.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
   <tr><td class="c">36</td><td>Giao diện Admin App</td><td>Phần mềm desktop, có giao diện sáng và tối.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
-  <tr><td class="c">37</td><td>Môi trường sử dụng</td><td>Đổi cách gọi theo nơi dùng: Giáo dục, Doanh nghiệp, Chung, Tùy chỉnh.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
+  <tr><td class="c">36b</td><td>Tiện ích giao diện v1.18</td><td>Ô chọn phòng có tìm kiếm (từ 6 phòng, không phân biệt dấu); ẩn buổi trống (bật lại được); hiện đúng người tạo bài kiểm tra / bài tập.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
+  <tr><td class="c">37</td><td>Môi trường sử dụng</td><td>Cách gọi cố định "Chung" (người quản lý · người dùng · phiên làm việc · bài kiểm tra). Đã bỏ mục chọn trong Cài đặt vì chỉ đổi chữ.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
 
   <tr class="g"><td colspan="4">9. Triển khai</td></tr>
   <tr><td class="c">38</td><td>Đóng gói &amp; cài đặt</td><td>Script chạy và cài đặt; gói phát hành mới có phần Agent.</td><td class="c"><span class="st wip">Đang làm</span></td></tr>

@@ -101,6 +101,9 @@ export function applyStatus(computers: Record<number, Computer>, order: number[]
     ipAddress: e.ipAddress || prev.ipAddress,
     latestMetrics: e.status === 'OFFLINE' ? null : prev.latestMetrics,
     lastHeartbeat: e.status === 'OFFLINE' ? prev.lastHeartbeat : e.timestamp,
+    // v1.12: máy ngoại tuyến không còn ứng dụng đang dùng / thời gian rảnh
+    activeApp: e.status === 'OFFLINE' ? null : prev.activeApp,
+    idleSeconds: e.status === 'OFFLINE' ? null : prev.idleSeconds,
   };
   return order;
 }
@@ -117,6 +120,22 @@ export function recordStatusEvents(): () => StatusEvent[] {
   };
 }
 
+/**
+ * Áp 1 sự kiện /topic/computers/metrics lên thẻ máy (hàm thuần).
+ * v1.12: `activeApp` / `idleSeconds` – Server cũ không gửi trường → giữ giá trị trước.
+ */
+export function mergeMetrics(c: Computer, e: MetricsEvent, now = Date.now()): Computer {
+  return {
+    ...c,
+    latestMetrics: { cpuPercent: e.cpuPercent, ramPercent: e.ramPercent, diskPercent: e.diskPercent },
+    lastHeartbeat: e.timestamp,
+    // v1.7: chỉ có khi máy đang nhận trình chiếu; không có → bỏ số đo cũ
+    broadcastRx: e.broadcast ? { ...e.broadcast, at: now } : null,
+    activeApp: e.activeApp !== undefined ? e.activeApp : c.activeApp,
+    idleSeconds: e.idleSeconds !== undefined ? e.idleSeconds : c.idleSeconds,
+  };
+}
+
 function flush() {
   rafId = 0;
   if (!pending.length) return;
@@ -128,13 +147,7 @@ function flush() {
     if (p.kind === 'm') {
       const c = computers[p.e.computerId];
       if (!c) continue;
-      computers[c.id] = {
-        ...c,
-        latestMetrics: { cpuPercent: p.e.cpuPercent, ramPercent: p.e.ramPercent, diskPercent: p.e.diskPercent },
-        lastHeartbeat: p.e.timestamp,
-        // v1.7: chỉ có khi máy đang nhận trình chiếu; không có → bỏ số đo cũ
-        broadcastRx: p.e.broadcast ? { ...p.e.broadcast, at: Date.now() } : null,
-      };
+      computers[c.id] = mergeMetrics(c, p.e);
     } else {
       const prev = computers[p.e.computerId];
       if (!prev && p.e.roomId !== st.roomId) continue;

@@ -50,6 +50,9 @@ internal sealed class MessagePopupForm : Form
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = TickMs };
     private readonly Stopwatch _clock = new();
     private readonly Action<string>? _onAck;
+    private readonly Action<string?>? _onReply;
+    private readonly Func<bool>? _canReply;
+    private bool _showReply;
 
     private TeacherMessage _message = new("", TeacherMessage.DefaultFrom, TeacherMessage.DefaultDurationSeconds);
     private string _receivedAt = "";
@@ -73,6 +76,7 @@ internal sealed class MessagePopupForm : Form
     private Rectangle _bodyRect;
     private Rectangle _countdownRect;
     private Rectangle _buttonRect;
+    private Rectangle _replyRect;
     private Rectangle _progressRect;
 
     private Hover _hover;
@@ -82,12 +86,23 @@ internal sealed class MessagePopupForm : Form
         None,
         CloseGlyph,
         CloseButton,
+        ReplyButton,
     }
 
+    /// <summary>v1.11 label of the extra button that opens the chat window (docs/04 §16).</summary>
+    public const string ReplyText = "Trả lời";
+
     /// <param name="onAck">v1.7: called (UI thread) with the messageId when the student presses "Đã hiểu".</param>
-    public MessagePopupForm(Action<string>? onAck = null)
+    /// <param name="onReply">
+    /// v1.11: shows a "Trả lời" button on teacher messages; called (UI thread) with the messageId (may be null). The
+    /// popup stays open ("Đã hiểu" / ✕ / auto-close work exactly as before).
+    /// </param>
+    /// <param name="canReply">v1.11: whether "Trả lời" is offered right now (connected, not in a Kiosk exam).</param>
+    public MessagePopupForm(Action<string>? onAck = null, Action<string?>? onReply = null, Func<bool>? canReply = null)
     {
         _onAck = onAck;
+        _onReply = onReply;
+        _canReply = canReply;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
                | ControlStyles.ResizeRedraw, true);
         SetStyle(ControlStyles.Selectable, false); // a click must never give this window focus
@@ -196,6 +211,12 @@ internal sealed class MessagePopupForm : Form
             return;
         }
 
+        if (ReplyAvailable() != _showReply)
+        {
+            Relayout(); // connection / Kiosk changed while shown: add or remove "Trả lời"
+            Invalidate();
+        }
+
         Invalidate(_progressRect);
         int seconds = (int)Math.Ceiling(remaining / 1000.0);
         if (seconds != _shownSeconds)
@@ -294,7 +315,21 @@ internal sealed class MessagePopupForm : Form
         int buttonHeight = P(32);
         int footerTop = _bodyRect.Bottom + P(18);
         _buttonRect = new Rectangle(right - buttonWidth, footerTop, buttonWidth, buttonHeight);
-        _countdownRect = new Rectangle(left, footerTop, Math.Max(0, _buttonRect.Left - P(12) - left), buttonHeight);
+        _showReply = ReplyAvailable();
+        int footerRight = _buttonRect.Left;
+        if (_showReply)
+        {
+            Size replyText = TextRenderer.MeasureText(ReplyText, _buttonFont, Size.Empty, SingleLine);
+            int replyWidth = replyText.Width + P(28);
+            _replyRect = new Rectangle(_buttonRect.Left - P(8) - replyWidth, footerTop, replyWidth, buttonHeight);
+            footerRight = _replyRect.Left;
+        }
+        else
+        {
+            _replyRect = Rectangle.Empty;
+        }
+
+        _countdownRect = new Rectangle(left, footerTop, Math.Max(0, footerRight - P(12) - left), buttonHeight);
 
         int progressHeight = Math.Max(2, P(3));
         int height = _buttonRect.Bottom + pad + progressHeight;
@@ -334,6 +369,11 @@ internal sealed class MessagePopupForm : Form
         }
 
         DrawButton(g, _buttonRect, s, pal);
+        if (_showReply)
+        {
+            DrawReplyButton(g, _replyRect, s);
+        }
+
         g.SmoothingMode = SmoothingMode.None;
         g.PixelOffsetMode = PixelOffsetMode.Default;
 
@@ -428,6 +468,43 @@ internal sealed class MessagePopupForm : Form
             SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
     }
 
+    /// <summary>v1.11 secondary (outlined) "Trả lời" button.</summary>
+    private void DrawReplyButton(Graphics g, Rectangle r, float s)
+    {
+        using (GraphicsPath path = RoundedRect(new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1f, r.Height - 1f), 6f * s))
+        {
+            if (_hover == Hover.ReplyButton)
+            {
+                using var hover = new SolidBrush(HoverBack);
+                g.FillPath(hover, path);
+            }
+
+            using var pen = new Pen(_hover == Hover.ReplyButton ? MutedColor : CardBorder, Math.Max(1f, s));
+            g.DrawPath(pen, path);
+        }
+
+        TextRenderer.DrawText(g, ReplyText, _buttonFont, r, TitleColor,
+            SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+    }
+
+    private bool ReplyAvailable()
+    {
+        if (_onReply == null || _message.IsPower)
+        {
+            return false;
+        }
+
+        try
+        {
+            return _canReply?.Invoke() ?? true;
+        }
+        catch (Exception ex)
+        {
+            Logging.Log.Warn("Reply availability check failed", ex);
+            return false;
+        }
+    }
+
     private static GraphicsPath RoundedRect(RectangleF r, float radius)
     {
         float d = Math.Min(radius * 2f, Math.Min(r.Width, r.Height));
@@ -471,6 +548,21 @@ internal sealed class MessagePopupForm : Form
             return;
         }
 
+        // v1.11: "Trả lời" opens the chat window; the popup itself stays (no ACK, no close).
+        if (hit == Hover.ReplyButton)
+        {
+            try
+            {
+                _onReply?.Invoke(_message.MessageId);
+            }
+            catch (Exception ex)
+            {
+                Logging.Log.Warn("Opening the chat window failed", ex);
+            }
+
+            return;
+        }
+
         // v1.7: the button (not the ✕) acknowledges a message that carries a messageId.
         if (hit == Hover.CloseButton && _message.CanAck)
         {
@@ -489,7 +581,10 @@ internal sealed class MessagePopupForm : Form
     }
 
     private Hover HitTest(Point p) =>
-        _closeRect.Contains(p) && !_message.RequiresAck ? Hover.CloseGlyph : _buttonRect.Contains(p) ? Hover.CloseButton : Hover.None;
+        _closeRect.Contains(p) && !_message.RequiresAck ? Hover.CloseGlyph
+        : _buttonRect.Contains(p) ? Hover.CloseButton
+        : _showReply && _replyRect.Contains(p) ? Hover.ReplyButton
+        : Hover.None;
 
     private void SetHover(Hover hover)
     {
@@ -500,7 +595,7 @@ internal sealed class MessagePopupForm : Form
 
         _hover = hover;
         Cursor = hover == Hover.None ? Cursors.Default : Cursors.Hand;
-        Invalidate(Rectangle.Union(_closeRect, _buttonRect));
+        Invalidate(Rectangle.Union(Rectangle.Union(_closeRect, _buttonRect), _replyRect.IsEmpty ? _buttonRect : _replyRect));
     }
 
     // =====================================================================

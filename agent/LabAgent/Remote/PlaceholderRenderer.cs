@@ -19,7 +19,10 @@ public static class PlaceholderRenderer
     private static readonly Color Foreground = Color.FromArgb(241, 245, 249); // slate-100
     private static readonly Color Muted = Color.FromArgb(148, 163, 184);     // slate-400
 
-    public static string MessageFor(ScreenState state) => state == ScreenState.SecureDesktop ? SecureDesktopMessage : DarkMessage;
+    /// <summary>v1.8.9: cửa sổ bài thi chặn chụp màn hình (ExamCaptureShield) → ảnh đen là do bảo vệ đề, không phải máy tắt.</summary>
+    public const string ExamMessage = "Đang làm bài kiểm tra – màn hình bài thi được bảo vệ, không cho chụp / chia sẻ";
+
+    public static string MessageFor(ScreenState state) => state == ScreenState.SecureDesktop ? SecureDesktopMessage : ExamCaptureShield.Active ? ExamMessage : DarkMessage;
 
     /// <summary>Renders the placeholder for <paramref name="state"/> over the whole <paramref name="target"/>.</summary>
     public static void Render(Bitmap target, ScreenState state, DateTime now)

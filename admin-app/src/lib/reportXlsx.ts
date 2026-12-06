@@ -2,7 +2,9 @@
 // ngày giờ dd/MM/yyyy HH:mm. Phần dữ liệu → hàng (`buildReportSheets`) là hàm thuần để kiểm thử;
 // `buildWorkbook` nhận module ExcelJS làm tham số (renderer: bản trình duyệt nạp động; kiểm thử: bản Node).
 import type ExcelJSNs from 'exceljs';
-import type { SessionReport } from '../api/types';
+import type { AppUsage, RoomMessage, SessionReport } from '../api/types';
+import { appUsageSheet, topAppsLine } from './appUsage';
+import { LEVEL_LABEL, fmtAvgWait } from './conversation';
 import { ATTENDANCE_LABEL } from './attendance';
 import { fmtAuditDetails } from './auditDetails';
 import { slug } from './csv';
@@ -24,6 +26,8 @@ export interface SheetSpec {
 export const SHEET_NAMES = ['Tổng quan', 'Điểm danh', 'Cảnh báo', 'Vi phạm thi', 'Ứng dụng bị chặn', 'Lệnh điều khiển'] as const;
 /** v1.8: sheet thêm (sau "Điểm danh") khi báo cáo có điểm danh theo danh sách lớp. */
 export const ROSTER_SHEET_NAME = 'Danh sách lớp';
+/** v1.11: sheet "Hội thoại" (cuối) – tin nhắn 2 chiều của buổi (docs/06 Mục 9.1). */
+export const CONVERSATION_SHEET_NAME = 'Hội thoại';
 export const DATE_FORMAT = 'dd/mm/yyyy hh:mm';
 
 /**
@@ -46,7 +50,46 @@ export function attendanceNote(a: SessionReport['attendance'][number]): string {
   return [`Sửa tay${auto ? ` (tự động: ${auto})` : ''}${a.overriddenBy ? ` – ${a.overriddenBy}` : ''}`, a.note].filter(Boolean).join(': ');
 }
 
-export function buildReportSheets(r: SessionReport): SheetSpec[] {
+/** v1.11: dòng của sheet "Hội thoại" – tin TEACHER gửi N máy được gom 1 dòng (cùng messageId). */
+export function conversationSheet(messages: RoomMessage[]): SheetSpec {
+  const t = getTerms();
+  const rows: CellValue[][] = [];
+  const seen = new Map<string, CellValue[]>();
+  for (const m of [...messages].sort((a, b) => a.id - b.id)) {
+    if (m.direction === 'TEACHER' && m.messageId) {
+      const row = seen.get(m.messageId);
+      if (row) {
+        row[3] = `${row[3]}, ${m.computerName}`;
+        row[7] = (row[7] as number) + (m.readAt ? 1 : 0);
+        row[8] = (row[8] as number) + 1;
+        continue;
+      }
+    }
+    const row: CellValue[] = [
+      excelDate(m.createdAt),
+      m.direction === 'TEACHER' ? `${t.Manager} → máy` : `${t.User} → ${t.manager}`,
+      m.direction === 'TEACHER' ? m.senderName ?? '' : [m.studentName, m.studentCode].filter(Boolean).join(' · '),
+      m.computerName,
+      m.level ? LEVEL_LABEL[m.level] ?? m.level : '',
+      m.body,
+      m.direction === 'STUDENT' ? (m.readAt ? 'Đã đọc' : 'Chưa đọc') : '',
+      m.direction === 'TEACHER' ? (m.readAt ? 1 : 0) : null,
+      m.direction === 'TEACHER' ? 1 : null,
+    ];
+    if (m.direction === 'TEACHER' && m.messageId) seen.set(m.messageId, row);
+    rows.push(row);
+  }
+  return {
+    name: CONVERSATION_SHEET_NAME,
+    headers: ['Thời điểm', 'Chiều', 'Người gửi', 'Máy', 'Mức', 'Nội dung', 'Trạng thái', 'Số máy đã hiểu', 'Số máy nhận'],
+    widths: [18, 20, 26, 24, 12, 60, 12, 14, 12],
+    dateCols: [0],
+    rows,
+  };
+}
+
+/** `messages` (v1.11) ≠ undefined → thêm sheet "Hội thoại" cuối file; `appUsage` (v1.13) → thêm sheet "Ứng dụng". */
+export function buildReportSheets(r: SessionReport, messages?: RoomMessage[], appUsage?: AppUsage | null): SheetSpec[] {
   const s = r.session;
   const sum = r.summary;
   const t = getTerms();
@@ -72,6 +115,15 @@ export function buildReportSheets(r: SessionReport): SheetSpec[] {
       ['Vi phạm thi', sum.violations],
       ['Ứng dụng bị chặn', sum.appBlocks],
       [`Lệnh ${t.manager}`, sum.commands],
+      ...(r.communication
+        ? ([
+            [`Tin nhắn ${t.manager} gửi`, r.communication.teacherMessages],
+            [`Tin nhắn ${t.user} gửi`, r.communication.studentMessages],
+            ['Số lần giơ tay', r.communication.handRaises],
+            ['Thời gian chờ hỗ trợ trung bình', fmtAvgWait(r.communication.avgHandWaitSeconds)],
+          ] as CellValue[][])
+        : []),
+      ...(r.topApps?.length ? ([['Ứng dụng dùng nhiều', topAppsLine(r.topApps, 5)]] as CellValue[][]) : []),
       ...(r.roster
         ? ([
             ['Lớp', s.className ?? ''],
@@ -160,16 +212,23 @@ export function buildReportSheets(r: SessionReport): SheetSpec[] {
       ]),
     });
   }
+  if (appUsage) sheets.push(appUsageSheet(appUsage));
+  if (messages) sheets.push(conversationSheet(messages));
   return sheets;
 }
 
 type ExcelModule = typeof ExcelJSNs;
 
-export function buildWorkbook(Excel: ExcelModule, r: SessionReport): ExcelJSNs.Workbook {
+export function buildWorkbook(Excel: ExcelModule, r: SessionReport, messages?: RoomMessage[]): ExcelJSNs.Workbook {
+  return sheetsToWorkbook(Excel, buildReportSheets(r, messages));
+}
+
+/** Dựng workbook từ danh sách sheet (dùng chung: báo cáo buổi, bảng điểm chi tiết v1.9). */
+export function sheetsToWorkbook(Excel: ExcelModule, sheets: SheetSpec[]): ExcelJSNs.Workbook {
   const wb = new Excel.Workbook();
   wb.creator = 'Hybrid LabMaster';
   wb.created = new Date();
-  for (const spec of buildReportSheets(r)) {
+  for (const spec of sheets) {
     const ws = wb.addWorksheet(spec.name, { views: [{ state: 'frozen', ySplit: 1 }] });
     ws.columns = spec.headers.map((h, i) => ({ header: h, width: spec.widths[i] ?? 16 }));
     const head = ws.getRow(1);
@@ -197,16 +256,21 @@ export function reportFileName(r: SessionReport, ext: 'xlsx' | 'pdf'): string {
 }
 
 /** Renderer: nạp exceljs (bản trình duyệt) khi cần, dựng workbook, tải về qua <a download>. */
-export async function downloadReportXlsx(r: SessionReport): Promise<void> {
+export async function downloadReportXlsx(r: SessionReport, messages?: RoomMessage[], appUsage?: AppUsage | null): Promise<void> {
+  await downloadSheetsXlsx(buildReportSheets(r, messages, appUsage), reportFileName(r, 'xlsx'));
+}
+
+/** Renderer: tải các sheet về thành file .xlsx (exceljs nạp động). */
+export async function downloadSheetsXlsx(sheets: SheetSpec[], fileName: string): Promise<void> {
   const mod = (await import('exceljs')) as unknown as { default?: ExcelModule } & ExcelModule;
   const Excel = (mod.default ?? mod) as ExcelModule;
-  const wb = buildWorkbook(Excel, r);
+  const wb = sheetsToWorkbook(Excel, sheets);
   const buf = await wb.xlsx.writeBuffer();
   const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = reportFileName(r, 'xlsx');
+  a.download = fileName;
   document.body.appendChild(a);
   a.click();
   a.remove();

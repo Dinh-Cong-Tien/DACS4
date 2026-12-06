@@ -32,3 +32,15 @@ export function slug(s: string): string {
     .replace(/^_|_$/g, '')
     .slice(0, 60);
 }
+
+/** Lưu dữ liệu nhị phân (zip…) qua hộp thoại tải xuống của trình duyệt / Electron. */
+export function downloadBytes(filename: string, data: ArrayBuffer, type = 'application/octet-stream') {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

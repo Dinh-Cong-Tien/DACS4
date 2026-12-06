@@ -25,7 +25,7 @@ class DiscoveryResponderTest {
     final List<DiscoveryResponder> started = new ArrayList<>();
 
     private DiscoveryResponder responder(String secret, Integer port) {
-        var props = new LabmasterProperties(new LabmasterProperties.Tcp(8888, 10, 1 << 20), secret, 1, null, null, null, port);
+        var props = new LabmasterProperties(new LabmasterProperties.Tcp(8888, 10, 1 << 20), secret, 1, null, null, null, port, null, null);
         DiscoveryResponder r = new DiscoveryResponder(props, 8080);
         started.add(r);
         return r;

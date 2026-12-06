@@ -15,11 +15,19 @@ public static class Opcodes
     public const ushort StartThumbnails = 0x0014;
     public const ushort StopThumbnails = 0x0015;
     public const ushort ThumbnailFrame = 0x0016;
+    public const ushort RemoteInfo = 0x0017;     // v1.12 A→S: displays + the one being streamed
+    public const ushort RemoteMonitor = 0x0018;  // v1.12 S→A: stream another display
+    public const ushort ClipboardSet = 0x0019;   // v1.12 S→A: put text on the clipboard (while streaming)
+    public const ushort ClipboardGet = 0x001A;   // v1.12 S→A: ask for the clipboard text
+    public const ushort ClipboardData = 0x001B;  // v1.12 A→S: reply to CLIPBOARD_GET
+    public const ushort RemoteQuality = 0x001C;  // v1.18 S→A: remote quality mode / level {"mode","level"}
     public const ushort StartExam = 0x0020;
     public const ushort ExamViolation = 0x0021;
     public const ushort SubmitExam = 0x0022;
     public const ushort EndExam = 0x0023;
     public const ushort ExamResult = 0x0024;
+    public const ushort ViolationEvidence = 0x0025; // v1.15 A→S: [4B len][JSON][JPEG] evidence screenshot
+    public const ushort CaptureEvidence = 0x0026;   // v1.15 S→A: teacher asks for a screenshot now (MANUAL)
     public const ushort LockMachine = 0x0030;
     public const ushort UnlockMachine = 0x0031;
     public const ushort Reboot = 0x0032;
@@ -27,6 +35,9 @@ public static class Opcodes
     public const ushort ShowMessage = 0x0034;
     public const ushort CancelPower = 0x0035; // v1.7 S→A: abort a pending reboot / shutdown
     public const ushort MessageAck = 0x0036;  // v1.7 A→S: the student pressed "Đã hiểu"
+    public const ushort StudentMessage = 0x0037; // v1.11 A→S: the user messages the teacher (reply or new)
+    public const ushort HandRaise = 0x0038;      // v1.11 A→S: "Giơ tay" / "Hạ tay"
+    public const ushort HandState = 0x0039;      // v1.11 S→A: hand state (lowered by teacher / SYNC on reconnect)
     public const ushort GetProcesses = 0x0040;
     public const ushort ProcessList = 0x0041;
     public const ushort KillProcess = 0x0042;
@@ -39,6 +50,11 @@ public static class Opcodes
     public const ushort StudentJoin = 0x0080;   // v1.8 A→S: join the open session (PIN / ACTIVATE / CODE)
     public const ushort StudentStatus = 0x0081; // v1.8 S→A: this machine's user in the open session
     public const ushort StudentLeave = 0x0082;  // v1.8 A→S: 0 byte, leave the session
+    public const ushort WorkspaceStart = 0x0090;   // v1.10 S→A: hand out a practice exercise (HTTP download)
+    public const ushort WorkspaceCollect = 0x0091; // v1.10 S→A: collect the student's work (HTTP upload)
+    public const ushort WorkspaceStatus = 0x0092;  // v1.10 A→S: READY / DOWNLOAD_FAILED / SUBMITTED / SUBMIT_FAILED
+    public const ushort WorkspaceEnd = 0x0093;     // v1.10 S→A: exercise over – close the timer, keep the folder
+    public const ushort UsbEvent = 0x00A0;         // v1.12 A→S: USB device inserted / removed (classified)
 
     public static string Name(ushort opcode) => opcode switch
     {
@@ -54,11 +70,19 @@ public static class Opcodes
         StartThumbnails => "START_THUMBNAILS",
         StopThumbnails => "STOP_THUMBNAILS",
         ThumbnailFrame => "THUMBNAIL_FRAME",
+        RemoteInfo => "REMOTE_INFO",
+        RemoteMonitor => "REMOTE_MONITOR",
+        ClipboardSet => "CLIPBOARD_SET",
+        ClipboardGet => "CLIPBOARD_GET",
+        ClipboardData => "CLIPBOARD_DATA",
+        RemoteQuality => "REMOTE_QUALITY",
         StartExam => "START_EXAM",
         ExamViolation => "EXAM_VIOLATION",
         SubmitExam => "SUBMIT_EXAM",
         EndExam => "END_EXAM",
         ExamResult => "EXAM_RESULT",
+        ViolationEvidence => "VIOLATION_EVIDENCE",
+        CaptureEvidence => "CAPTURE_EVIDENCE",
         LockMachine => "LOCK_MACHINE",
         UnlockMachine => "UNLOCK_MACHINE",
         Reboot => "REBOOT",
@@ -66,6 +90,9 @@ public static class Opcodes
         ShowMessage => "SHOW_MESSAGE",
         CancelPower => "CANCEL_POWER",
         MessageAck => "MESSAGE_ACK",
+        StudentMessage => "STUDENT_MESSAGE",
+        HandRaise => "HAND_RAISE",
+        HandState => "HAND_STATE",
         GetProcesses => "GET_PROCESSES",
         ProcessList => "PROCESS_LIST",
         KillProcess => "KILL_PROCESS",
@@ -78,6 +105,11 @@ public static class Opcodes
         StudentJoin => "STUDENT_JOIN",
         StudentStatus => "STUDENT_STATUS",
         StudentLeave => "STUDENT_LEAVE",
+        WorkspaceStart => "WORKSPACE_START",
+        WorkspaceCollect => "WORKSPACE_COLLECT",
+        WorkspaceStatus => "WORKSPACE_STATUS",
+        WorkspaceEnd => "WORKSPACE_END",
+        UsbEvent => "USB_EVENT",
         _ => $"0x{opcode:X4}",
     };
 }

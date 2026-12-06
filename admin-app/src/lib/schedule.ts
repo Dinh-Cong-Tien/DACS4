@@ -107,9 +107,16 @@ export const SCHEDULE_ACTIONS: Record<ScheduleAction, ActionMeta> = {
   FOCUS_OFF: { label: 'Tắt kiểm soát ứng dụng', tone: 'muted' },
 };
 
-/** Hành động được chọn trong form theo vai trò (SHUTDOWN chỉ ADMIN). */
+/** Hành động thuộc giảng dạy – ADMIN không tạo / sửa / bật tắt / chạy ngay (Server 403), chỉ xóa được. */
+export const TEACHING_SCHEDULE_ACTIONS: ScheduleAction[] = ['START_EXAM', 'END_EXAM', 'START_SESSION', 'END_SESSION', 'FOCUS_ON', 'FOCUS_OFF'];
+export const isTeachingScheduleAction = (a: ScheduleAction) => TEACHING_SCHEDULE_ACTIONS.includes(a);
+
+/**
+ * Hành động được chọn trong form theo vai trò: giảng viên = mọi hành động trừ SHUTDOWN (chỉ ADMIN);
+ * ADMIN = chỉ lịch vận hành (bật / tắt máy, khóa / mở khóa màn hình).
+ */
 export const actionsFor = (admin: boolean) =>
-  (Object.keys(SCHEDULE_ACTIONS) as ScheduleAction[]).filter((a) => admin || !SCHEDULE_ACTIONS[a].adminOnly);
+  (Object.keys(SCHEDULE_ACTIONS) as ScheduleAction[]).filter((a) => (admin ? !isTeachingScheduleAction(a) : !SCHEDULE_ACTIONS[a].adminOnly));
 
 export interface ScheduleTemplate {
   key: string;

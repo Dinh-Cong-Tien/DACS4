@@ -24,6 +24,7 @@ export default function CommandHistory() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [action, setAction] = useState('');
+  const [operator, setOperator] = useState('');
   const [computerId, setComputerId] = useState<number | ''>('');
   const [q, setQ] = useState('');
   const [limit, setLimit] = useState(100);
@@ -72,16 +73,25 @@ export default function CommandHistory() {
     return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1], 'vi', { numeric: true }));
   }, [storeComputers, rows]);
 
+  const operatorOptions = useMemo(() => {
+    if (!admin) return [];
+    return [...new Set((rows ?? []).map((r) => r.username).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
+  }, [admin, rows]);
+
   const visible = useMemo(() => {
     const s = q.trim().toLowerCase();
     return (rows ?? []).filter(
-      (r) => (!action || r.action === action) && (!s || [r.username, r.targetComputerName, r.details].some((v) => v?.toLowerCase().includes(s))),
+      (r) =>
+        (!action || r.action === action) &&
+        (!operator || r.username === operator) &&
+        (!s || [r.username, r.targetComputerName, r.details].some((v) => v?.toLowerCase().includes(s))),
     );
-  }, [rows, action, q]);
+  }, [rows, action, operator, q]);
 
-  const filtered = !!action || computerId !== '' || !!q.trim();
+  const filtered = !!action || !!operator || computerId !== '' || !!q.trim();
   const clearFilters = () => {
     setAction('');
+    setOperator('');
     if (computerId !== '') {
       setRows(null);
       setComputerId('');
@@ -142,6 +152,16 @@ export default function CommandHistory() {
               </option>
             ))}
           </select>
+          {admin && (
+            <select className="field w-44" value={operator} onChange={(e) => setOperator(e.target.value)} aria-label="Người thực hiện">
+              <option value="">Mọi tài khoản</option>
+              {operatorOptions.map((u) => (
+                <option key={u} value={u}>
+                  {u}
+                </option>
+              ))}
+            </select>
+          )}
           <select
             className="field w-48"
             value={computerId}

@@ -1,20 +1,44 @@
-// Trang Quản trị (chỉ ROLE_ADMIN) – tài khoản, phòng máy, máy trạm (docs/03 Mục 7, NICE TO HAVE).
-import { Building2, CheckSquare, KeyRound, Monitor, Pencil, Plus, RefreshCw, Search, Square, Trash2, UserCog, Users, X } from 'lucide-react';
+// Trang Quản trị (chỉ ROLE_ADMIN) – tài khoản, phòng máy, máy trạm toàn hệ thống & ma trận phân quyền.
+import {
+  Building2,
+  CheckSquare,
+  KeyRound,
+  Lock,
+  Monitor,
+  Pencil,
+  Plus,
+  Power,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Square,
+  Trash2,
+  Unlock,
+  UserCog,
+  Users,
+  X,
+  Zap,
+} from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api/endpoints';
 import { errorMessage } from '../api/http';
-import type { AdminUser, Computer, Role, Room } from '../api/types';
+import type { AdminUser, CommandType, Computer, ComputerStatus, Role, Room } from '../api/types';
+import { CommandDialog, wakeComputers } from '../components/CommandDialogs';
 import { StatusPill } from '../components/StatusPill';
 import { Avatar, Badge, Button, ConfirmDialog, Empty, ErrorState, Modal, Page, PageHeader, Spinner, Tabs, cx, toast } from '../components/ui';
-import { fmtDateTime, specsSummary } from '../lib/format';
+import { fmtAgo, fmtDateTime, specsSummary } from '../lib/format';
 import { refreshAccess } from '../lib/accessSync';
 import { allSelected, roomScope, saveRoomAssignment, toggleAllRooms, toggleRoom } from '../lib/roomAssign';
+import { saveSettings } from '../lib/settings';
 import { useAuth } from '../store/authStore';
 import { useComputers } from '../store/computerStore';
 import { validSubnet } from '../lib/subnet';
 import { getTerms, useTerms } from '../store/termsStore';
 
-type Tab = 'users' | 'rooms' | 'computers';
+type Tab = 'users' | 'rooms' | 'computers' | 'matrix';
+const TABS: Tab[] = ['users', 'rooms', 'computers', 'matrix'];
 
 const ROLE_LABEL: Record<Role, string> = {
   ROLE_ADMIN: 'Quản trị viên',
@@ -27,10 +51,13 @@ const ROLE_LABEL: Record<Role, string> = {
 const reloadRooms = () => refreshAccess({ silent: true });
 
 export default function Admin() {
-  const [tab, setTab] = useState<Tab>('users');
+  const [params, setParams] = useSearchParams();
+  const rawTab = params.get('tab') as Tab | null;
+  const tab: Tab = rawTab && TABS.includes(rawTab) ? rawTab : 'users';
+  const setTab = (next: Tab) => setParams(next === 'users' ? {} : { tab: next }, { replace: true });
   return (
-    <Page>
-      <PageHeader title="Quản trị hệ thống" subtitle="Tài khoản đăng nhập, phòng máy và máy trạm đã đăng ký. Mọi thay đổi đều được ghi nhật ký." />
+    <Page wide>
+      <PageHeader title="Quản trị hệ thống" subtitle="Quản lý tập trung tài khoản, ma trận phân quyền, phòng máy và toàn bộ máy trạm. Mọi thay đổi đều được ghi nhật ký." />
       <div className="card overflow-hidden">
         <Tabs
           className="px-3"
@@ -38,11 +65,13 @@ export default function Admin() {
           onChange={setTab}
           items={[
             { key: 'users', label: 'Tài khoản', icon: <UserCog /> },
+            { key: 'matrix', label: 'Ma trận phân quyền', icon: <ShieldCheck /> },
             { key: 'rooms', label: 'Phòng máy', icon: <Building2 /> },
-            { key: 'computers', label: 'Máy trạm', icon: <Monitor /> },
+            { key: 'computers', label: 'Máy trạm toàn hệ thống', icon: <Monitor /> },
           ]}
         />
         {tab === 'users' && <UsersTab />}
+        {tab === 'matrix' && <AccessMatrixTab />}
         {tab === 'rooms' && <RoomsTab />}
         {tab === 'computers' && <ComputersTab />}
       </div>
@@ -115,6 +144,8 @@ function FormError({ children }: { children: ReactNode }) {
 const Optional = () => <span className="font-normal text-muted/70">(tùy chọn)</span>;
 
 // ------------------------------------------------------------------ Tài khoản
+type UserFilter = 'ALL' | Role | 'UNASSIGNED';
+
 function UsersTab() {
   const tm = useTerms();
   const me = useAuth((s) => s.user);
@@ -124,6 +155,26 @@ function UsersTab() {
   const [assign, setAssign] = useState<AdminUser | null>(null);
   const [del, setDel] = useState<AdminUser | null>(null);
   const [busy, setBusy] = useState(false);
+  const [q, setQ] = useState('');
+  const [roleFilter, setRoleFilter] = useState<UserFilter>('ALL');
+
+  const stats = useMemo(() => {
+    const list = data ?? [];
+    const admins = list.filter((u) => u.role === 'ROLE_ADMIN').length;
+    const teachers = list.filter((u) => u.role === 'ROLE_TEACHER').length;
+    const unassigned = list.filter((u) => u.role === 'ROLE_TEACHER' && (!u.roomIds || u.roomIds.length === 0)).length;
+    return { admins, teachers, unassigned };
+  }, [data]);
+
+  const visible = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return (data ?? []).filter((u) => {
+      if (roleFilter === 'ROLE_ADMIN' && u.role !== 'ROLE_ADMIN') return false;
+      if (roleFilter === 'ROLE_TEACHER' && u.role !== 'ROLE_TEACHER') return false;
+      if (roleFilter === 'UNASSIGNED' && (u.role !== 'ROLE_TEACHER' || (u.roomIds && u.roomIds.length > 0))) return false;
+      return !s || [u.username, u.fullName].some((v) => v?.toLowerCase().includes(s));
+    });
+  }, [data, q, roleFilter]);
 
   const remove = async () => {
     if (!del) return;
@@ -142,13 +193,66 @@ function UsersTab() {
 
   return (
     <>
-      <Toolbar count={data ? `${data.length} tài khoản` : ''} onReload={load} loading={loading}>
+      <Toolbar
+        count={
+          data
+            ? `${visible.length !== data.length ? `${visible.length}/` : ''}${data.length} tài khoản (${stats.admins} quản trị · ${stats.teachers} ${tm.manager}${stats.unassigned ? ` · ${stats.unassigned} chưa gán phòng` : ''})`
+            : ''
+        }
+        onReload={load}
+        loading={loading}
+      >
         <Button size="sm" variant="primary" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setEdit('new')}>
           Thêm tài khoản
         </Button>
+        <div className="relative w-56">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+          <input
+            className="field pl-9 pr-8"
+            placeholder="Tìm tài khoản, họ tên..."
+            aria-label="Tìm tài khoản"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setQ('')}
+          />
+          {q && (
+            <button
+              type="button"
+              onClick={() => setQ('')}
+              className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-md text-muted hover:bg-surface3 hover:text-ink"
+              aria-label="Xóa từ khóa"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+        <select className="field w-48" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value as UserFilter)} aria-label="Lọc vai trò">
+          <option value="ALL">Mọi vai trò</option>
+          <option value="ROLE_ADMIN">Quản trị viên</option>
+          <option value="ROLE_TEACHER">{ROLE_LABEL.ROLE_TEACHER}</option>
+          <option value="UNASSIGNED">Chưa phân công phòng</option>
+        </select>
       </Toolbar>
       {!data ? (
         <Loading error={error} retry={load} />
+      ) : visible.length === 0 ? (
+        <Empty
+          icon={<Search />}
+          title="Không có tài khoản phù hợp"
+          action={
+            <Button
+              size="sm"
+              onClick={() => {
+                setQ('');
+                setRoleFilter('ALL');
+              }}
+            >
+              Xóa bộ lọc
+            </Button>
+          }
+        >
+          Thử đổi từ khóa hoặc bộ lọc vai trò.
+        </Empty>
       ) : (
         <div className="overflow-x-auto">
           <table className="table-base min-w-[1080px]">
@@ -163,7 +267,7 @@ function UsersTab() {
               </tr>
             </thead>
             <tbody>
-              {data.map((u) => (
+              {visible.map((u) => (
                 <tr key={u.id}>
                   <td>
                     <span className="flex items-center gap-2.5">
@@ -604,9 +708,141 @@ function AssignRoomsModal({ user, rooms, onClose, onSaved }: { user: AdminUser; 
   );
 }
 
+// ------------------------------------------------------------------ Ma trận phân quyền (Phòng × Giảng viên)
+function AccessMatrixTab() {
+  const tm = useTerms();
+  const rooms = useComputers((s) => s.rooms);
+  const { data, error, loading, load } = useLoader(api.users);
+  const [busyUser, setBusyUser] = useState<Record<number, boolean>>({});
+  const [localRooms, setLocalRooms] = useState<Record<number, number[]>>({});
+
+  useEffect(() => {
+    if (!data) return;
+    const next: Record<number, number[]> = {};
+    for (const u of data) {
+      if (u.role === 'ROLE_TEACHER') next[u.id] = u.roomIds ?? [];
+    }
+    setLocalRooms(next);
+  }, [data]);
+
+  const teachers = useMemo(
+    () => (data ?? []).filter((u) => u.role === 'ROLE_TEACHER').sort((a, b) => a.username.localeCompare(b.username, 'vi')),
+    [data],
+  );
+
+  const toggle = async (teacher: AdminUser, room: Room) => {
+    if (busyUser[teacher.id]) return;
+    const prev = localRooms[teacher.id] ?? teacher.roomIds ?? [];
+    const has = prev.includes(room.id);
+    const next = has ? prev.filter((id) => id !== room.id) : [...prev, room.id];
+    setLocalRooms((m) => ({ ...m, [teacher.id]: next }));
+    setBusyUser((b) => ({ ...b, [teacher.id]: true }));
+    try {
+      const res = await api.setUserRooms(teacher.id, next);
+      setLocalRooms((m) => ({ ...m, [teacher.id]: res.roomIds }));
+      toast('success', has ? `Đã gỡ ${room.roomName}` : `Đã cấp ${room.roomName}`, `${tm.Manager}: ${teacher.username}`);
+      void reloadRooms();
+    } catch (e) {
+      setLocalRooms((m) => ({ ...m, [teacher.id]: prev }));
+      toast('error', 'Không cập nhật được phân quyền', errorMessage(e));
+    } finally {
+      setBusyUser((b) => ({ ...b, [teacher.id]: false }));
+    }
+  };
+
+  if (!rooms.length)
+    return (
+      <Empty icon={<Building2 />} title="Chưa có phòng máy nào">
+        Tạo phòng máy ở tab Phòng máy trước khi phân quyền cho {tm.manager}.
+      </Empty>
+    );
+
+  return (
+    <>
+      <Toolbar count={data ? `${teachers.length} ${tm.manager} × ${rooms.length} phòng` : ''} onReload={load} loading={loading}>
+        <span className="text-xs text-muted">
+          Tích chọn hoặc bỏ chọn ô để cấp / thu hồi quyền quản lý phòng ngay lập tức (Quản trị viên mặc định có toàn quyền mọi phòng).
+        </span>
+      </Toolbar>
+      {!data ? (
+        <Loading error={error} retry={load} />
+      ) : !teachers.length ? (
+        <Empty icon={<Users />} title={`Chưa có tài khoản ${tm.manager} nào`}>
+          Tạo tài khoản vai trò {tm.Manager} ở tab Tài khoản để phân công phòng phụ trách.
+        </Empty>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="table-base min-w-[760px]">
+            <thead>
+              <tr>
+                <th className="sticky left-0 z-10 w-64 bg-surface">{tm.Manager}</th>
+                {rooms.map((r) => (
+                  <th key={r.id} className="min-w-[140px] text-center">
+                    <div className="truncate font-semibold">{r.roomName}</div>
+                    <div className="num text-[10px] font-normal text-muted">{r.computerCount} máy</div>
+                  </th>
+                ))}
+                <th className="w-28 text-right">Tổng phòng</th>
+              </tr>
+            </thead>
+            <tbody>
+              {teachers.map((t) => {
+                const assigned = localRooms[t.id] ?? t.roomIds ?? [];
+                const busy = !!busyUser[t.id];
+                return (
+                  <tr key={t.id}>
+                    <td className="sticky left-0 z-10 bg-surface">
+                      <div className="flex items-center gap-2.5">
+                        <Avatar name={t.fullName} size={28} />
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-medium">{t.fullName}</div>
+                          <div className="truncate font-mono text-2xs text-muted">@{t.username}</div>
+                        </div>
+                      </div>
+                    </td>
+                    {rooms.map((r) => {
+                      const checked = assigned.includes(r.id);
+                      return (
+                        <td key={r.id} className="text-center">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void toggle(t, r)}
+                            aria-pressed={checked}
+                            aria-label={`${checked ? 'Gỡ' : 'Cấp'} phòng ${r.roomName} cho ${t.username}`}
+                            className={cx(
+                              'inline-flex h-8 w-8 items-center justify-center rounded-lg border transition',
+                              checked
+                                ? 'border-accent/40 bg-accent/[0.12] text-accent hover:bg-accent/[0.2]'
+                                : 'border-line bg-surface2/50 text-muted hover:border-line-strong hover:text-ink',
+                              busy && 'opacity-50',
+                            )}
+                          >
+                            {checked ? <CheckSquare className="h-4 w-4" /> : <Square className="h-4 w-4" />}
+                          </button>
+                        </td>
+                      );
+                    })}
+                    <td className="text-right">
+                      <Badge size="sm" tone={assigned.length ? 'ok' : 'warn'} dot>
+                        <span className="num">{assigned.length}</span>/{rooms.length}
+                      </Badge>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
 // ------------------------------------------------------------------ Phòng máy
 function RoomsTab() {
   const tm = useTerms();
+  const navigate = useNavigate();
   const { data, error, loading, load } = useLoader(api.rooms);
   const [edit, setEdit] = useState<Room | 'new' | null>(null);
   const [del, setDel] = useState<Room | null>(null);
@@ -702,6 +938,17 @@ function RoomsTab() {
                   </td>
                   <td className="text-right">
                     <div className="inline-flex gap-1">
+                      <Button
+                        size="sm"
+                        variant="soft"
+                        onClick={() => {
+                          useComputers.getState().setRoom(r.id);
+                          saveSettings({ lastRoomId: r.id });
+                          navigate('/monitor');
+                        }}
+                      >
+                        Giám sát
+                      </Button>
                       <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEdit(r)}>
                         Sửa
                       </Button>
@@ -861,55 +1108,97 @@ function RoomDialog({ room, onClose, onSaved }: { room: Room | null; onClose: ()
   );
 }
 
-// ------------------------------------------------------------------ Máy trạm
+// ------------------------------------------------------------------ Máy trạm toàn hệ thống
 function ComputersTab() {
   const tm = useTerms();
   const rooms = useComputers((s) => s.rooms);
-  const [roomId, setRoomId] = useState<number | null>(rooms[0]?.id ?? null);
+  const [roomFilter, setRoomFilter] = useState<number | 'ALL'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | ComputerStatus>('ALL');
   const [list, setList] = useState<Computer[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [del, setDel] = useState<Computer | null>(null);
-  const [moving, setMoving] = useState<{ c: Computer; target: Room } | null>(null);
+  const [moving, setMoving] = useState<{ targets: Computer[]; targetRoom: Room } | null>(null);
+  const [bulkCmd, setBulkCmd] = useState<{ command: CommandType; targets: Computer[] } | null>(null);
+  const [waking, setWaking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState('');
+  const [selected, setSelected] = useState<Set<number>>(new Set());
 
-  useEffect(() => {
-    if (roomId == null && rooms[0]) setRoomId(rooms[0].id);
-  }, [rooms, roomId]);
+  const roomMap = useMemo(() => new Map(rooms.map((r) => [r.id, r])), [rooms]);
 
   const load = useCallback(async () => {
-    if (roomId == null) return;
+    if (!rooms.length) {
+      setList([]);
+      return;
+    }
     setLoading(true);
     try {
-      setList(await api.computers(roomId));
+      if (roomFilter === 'ALL') {
+        const res = await Promise.allSettled(rooms.map((r) => api.computers(r.id)));
+        const merged: Computer[] = [];
+        rooms.forEach((r, idx) => {
+          const item = res[idx];
+          if (item.status === 'fulfilled') {
+            for (const c of item.value) merged.push({ ...c, roomId: c.roomId ?? r.id });
+          }
+        });
+        setList(merged);
+      } else {
+        const rows = await api.computers(roomFilter);
+        setList(rows.map((c) => ({ ...c, roomId: c.roomId ?? roomFilter })));
+      }
       setError(null);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
       setLoading(false);
     }
-  }, [roomId]);
+  }, [rooms, roomFilter]);
+
   useEffect(() => {
     setList(null);
+    setSelected(new Set());
     void load();
   }, [load]);
 
   const visible = useMemo(() => {
     const s = q.trim().toLowerCase();
     return (list ?? [])
-      .filter((c) => !s || [c.computerName, c.ipAddress, c.macAddress].some((v) => v?.toLowerCase().includes(s)))
+      .filter((c) => {
+        if (statusFilter !== 'ALL' && c.status !== statusFilter) return false;
+        const rn = c.roomId != null ? roomMap.get(c.roomId)?.roomName : undefined;
+        return !s || [c.computerName, c.ipAddress, c.macAddress, c.windowsUser, c.agentVersion, rn].some((v) => v?.toLowerCase().includes(s));
+      })
       .sort((a, b) => a.computerName.localeCompare(b.computerName, 'vi', { numeric: true }));
-  }, [list, q]);
+  }, [list, q, statusFilter, roomMap]);
+
+  const selectedList = useMemo(() => (list ?? []).filter((c) => selected.has(c.id)), [list, selected]);
+  const selectedOffline = useMemo(() => selectedList.filter((c) => c.status === 'OFFLINE'), [selectedList]);
+  const allVisibleSelected = visible.length > 0 && visible.every((c) => selected.has(c.id));
+
+  const toggleOne = (id: number) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   const move = async () => {
     if (!moving) return;
-    const { c, target } = moving;
+    const { targets, targetRoom } = moving;
     setBusy(true);
     try {
-      await api.moveComputer(c.id, target.id);
-      toast('success', `Đã chuyển ${c.computerName}`, `Sang ${target.roomName}`);
+      let ok = 0;
+      for (const c of targets) {
+        if (c.roomId === targetRoom.id || c.status === 'IN_EXAM') continue;
+        await api.moveComputer(c.id, targetRoom.id);
+        ok++;
+      }
+      toast('success', `Đã chuyển ${ok} máy`, `Sang ${targetRoom.roomName}`);
       setMoving(null);
+      setSelected(new Set());
       void load();
       void reloadRooms();
     } catch (e) {
@@ -942,7 +1231,6 @@ function ComputersTab() {
       </Empty>
     );
 
-  // Chỉ 1 phòng → ẩn hẳn cột "Chuyển sang phòng" (không có nơi để chuyển).
   const canMove = rooms.length > 1;
 
   return (
@@ -952,18 +1240,26 @@ function ComputersTab() {
         onReload={load}
         loading={loading}
       >
-        <select className="field w-60" value={roomId ?? ''} onChange={(e) => setRoomId(Number(e.target.value))} aria-label="Phòng máy">
+        <select className="field w-56" value={roomFilter} onChange={(e) => setRoomFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))} aria-label="Lọc theo phòng máy">
+          <option value="ALL">Tất cả phòng máy ({rooms.length})</option>
           {rooms.map((r) => (
             <option key={r.id} value={r.id}>
               {r.roomName}
             </option>
           ))}
         </select>
-        <div className="relative w-60">
+        <select className="field w-40" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as 'ALL' | ComputerStatus)} aria-label="Lọc trạng thái">
+          <option value="ALL">Mọi trạng thái</option>
+          <option value="ONLINE">Trực tuyến</option>
+          <option value="OFFLINE">Ngoại tuyến</option>
+          <option value="LOCKED">Đang khóa</option>
+          <option value="IN_EXAM">Đang thi</option>
+        </select>
+        <div className="relative w-64">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
           <input
             className="field pl-9 pr-8"
-            placeholder="Tìm tên máy, IP, MAC..."
+            placeholder="Tìm máy, IP, MAC, phòng, Agent..."
             aria-label="Tìm máy trạm"
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -982,6 +1278,62 @@ function ComputersTab() {
           )}
         </div>
       </Toolbar>
+
+      {selected.size > 0 && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-line bg-accent/[0.05] px-4 py-2.5 text-xs">
+          <span className="font-semibold text-ink">
+            Đã chọn <span className="num text-accent">{selected.size}</span> máy:
+          </span>
+          <Button
+            size="xs"
+            variant="soft"
+            icon={<Zap className="h-3.5 w-3.5" />}
+            loading={waking}
+            disabled={!selectedOffline.length}
+            onClick={async () => {
+              setWaking(true);
+              await wakeComputers(selectedOffline);
+              setWaking(false);
+            }}
+          >
+            Bật máy{selectedOffline.length ? ` (${selectedOffline.length})` : ''}
+          </Button>
+          <Button size="xs" icon={<Lock className="h-3.5 w-3.5" />} onClick={() => setBulkCmd({ command: 'LOCK_SCREEN', targets: selectedList })}>
+            Khóa
+          </Button>
+          <Button size="xs" icon={<Unlock className="h-3.5 w-3.5" />} onClick={() => setBulkCmd({ command: 'UNLOCK_SCREEN', targets: selectedList })}>
+            Mở khóa
+          </Button>
+          <Button size="xs" icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={() => setBulkCmd({ command: 'REBOOT', targets: selectedList })}>
+            Khởi động lại
+          </Button>
+          <Button size="xs" variant="danger-outline" icon={<Power className="h-3.5 w-3.5" />} onClick={() => setBulkCmd({ command: 'SHUTDOWN', targets: selectedList })}>
+            Tắt máy
+          </Button>
+          {canMove && (
+            <select
+              className="field h-7 w-44 text-xs"
+              value=""
+              aria-label="Chuyển các máy đã chọn sang phòng"
+              onChange={(e) => {
+                const targetRoom = rooms.find((r) => r.id === Number(e.target.value));
+                if (targetRoom) setMoving({ targets: selectedList, targetRoom });
+              }}
+            >
+              <option value="">Chuyển hàng loạt sang...</option>
+              {rooms.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.roomName}
+                </option>
+              ))}
+            </select>
+          )}
+          <Button size="xs" variant="ghost" className="ml-auto" onClick={() => setSelected(new Set())}>
+            Bỏ chọn
+          </Button>
+        </div>
+      )}
+
       {!list ? (
         <Loading error={error} retry={load} />
       ) : visible.length === 0 ? (
@@ -990,103 +1342,156 @@ function ComputersTab() {
             icon={<Search />}
             title="Không có máy phù hợp"
             action={
-              <Button size="sm" onClick={() => setQ('')}>
-                Xóa từ khóa
+              <Button
+                size="sm"
+                onClick={() => {
+                  setQ('');
+                  setStatusFilter('ALL');
+                }}
+              >
+                Xóa bộ lọc
               </Button>
             }
           >
-            Thử tìm theo tên máy, địa chỉ IP hoặc MAC khác.
+            Thử đổi bộ lọc trạng thái hoặc từ khóa tìm kiếm.
           </Empty>
         ) : (
-          <Empty icon={<Monitor />} title="Phòng chưa có máy trạm">
+          <Empty icon={<Monitor />} title="Chưa có máy trạm nào">
             Máy trạm tự đăng ký vào phòng khi Agent kết nối lần đầu.
           </Empty>
         )
       ) : (
         <div className="overflow-x-auto">
-          <table className="table-base min-w-[960px]">
+          <table className="table-base min-w-[1120px]">
             <thead>
               <tr>
-                <th className="w-36">Tên máy</th>
+                <th className="w-10">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    aria-label="Chọn tất cả máy đang hiển thị"
+                    onChange={() =>
+                      setSelected((prev) => {
+                        const next = new Set(prev);
+                        if (allVisibleSelected) visible.forEach((c) => next.delete(c.id));
+                        else visible.forEach((c) => next.add(c.id));
+                        return next;
+                      })
+                    }
+                  />
+                </th>
+                <th className="w-40">Tên máy</th>
+                <th className="w-44">Phòng máy</th>
                 <th className="w-32">Trạng thái</th>
-                <th className="w-32">IP</th>
-                <th className="w-40">MAC</th>
+                <th className="w-32">IP / MAC</th>
                 <th>Cấu hình</th>
-                {canMove && <th className="w-56">Chuyển sang phòng</th>}
-                <th className="w-24 text-right">
+                <th className="w-32">Agent / Hoạt động</th>
+                {canMove && <th className="w-48">Chuyển phòng</th>}
+                <th className="w-20 text-right">
                   <span className="sr-only">Thao tác</span>
                 </th>
               </tr>
             </thead>
             <tbody>
-              {visible.map((c) => (
-                <tr key={c.id}>
-                  <td className="text-sm font-medium">{c.computerName}</td>
-                  <td>
-                    <StatusPill status={c.status} />
-                  </td>
-                  <td className="font-mono text-xs">{c.ipAddress || <span className="text-muted">—</span>}</td>
-                  <td className="font-mono text-xs text-ink/85">{c.macAddress || <span className="text-muted">—</span>}</td>
-                  <td className="text-xs text-ink/85">{specsSummary(c.specs) ?? <span className="text-muted">—</span>}</td>
-                  {canMove && (
+              {visible.map((c) => {
+                const roomName = c.roomId != null ? roomMap.get(c.roomId)?.roomName : undefined;
+                return (
+                  <tr key={c.id} className={cx(selected.has(c.id) && 'bg-accent/[0.04]')}>
                     <td>
-                      <select
-                        className="field h-8 text-xs disabled:cursor-not-allowed disabled:opacity-50"
-                        value=""
-                        disabled={c.status === 'IN_EXAM'}
-                        title={c.status === 'IN_EXAM' ? `Máy đang thi – chờ ${tm.exam} kết thúc để chuyển phòng` : `Chuyển ${c.computerName} sang phòng khác`}
-                        aria-label={`Chuyển ${c.computerName} sang phòng khác`}
-                        onChange={(e) => {
-                          const target = rooms.find((r) => r.id === Number(e.target.value));
-                          if (target) setMoving({ c, target });
-                        }}
-                      >
-                        <option value="">{c.status === 'IN_EXAM' ? 'Đang thi' : 'Chọn phòng...'}</option>
-                        {rooms
-                          .filter((r) => r.id !== roomId)
-                          .map((r) => (
-                            <option key={r.id} value={r.id}>
-                              {r.roomName}
-                            </option>
-                          ))}
-                      </select>
+                      <input type="checkbox" checked={selected.has(c.id)} aria-label={`Chọn ${c.computerName}`} onChange={() => toggleOne(c.id)} />
                     </td>
-                  )}
-                  <td className="text-right">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-crit hover:bg-crit/10 hover:text-crit"
-                      icon={<Trash2 className="h-3.5 w-3.5" />}
-                      disabled={c.status !== 'OFFLINE'}
-                      title={c.status !== 'OFFLINE' ? 'Chỉ xóa được máy đang ngoại tuyến' : `Xóa ${c.computerName}`}
-                      onClick={() => setDel(c)}
-                    >
-                      Xóa
-                    </Button>
-                  </td>
-                </tr>
-              ))}
+                    <td>
+                      <Link to={`/computers/${c.id}`} className="text-sm font-semibold text-ink hover:text-accent hover:underline">
+                        {c.computerName}
+                      </Link>
+                      {c.windowsUser && <div className="truncate font-mono text-2xs text-muted">{c.windowsUser}</div>}
+                    </td>
+                    <td>
+                      <Badge size="sm" tone="muted">
+                        {roomName ?? '—'}
+                      </Badge>
+                    </td>
+                    <td>
+                      <StatusPill status={c.status} />
+                    </td>
+                    <td className="font-mono text-xs">
+                      <div>{c.ipAddress || '—'}</div>
+                      <div className="text-2xs text-muted">{c.macAddress || '—'}</div>
+                    </td>
+                    <td className="text-xs text-ink/85">{specsSummary(c.specs) ?? <span className="text-muted">—</span>}</td>
+                    <td className="text-xs">
+                      <div className="font-mono text-ink/90">{c.agentVersion ? `v${c.agentVersion}` : '—'}</div>
+                      <div className="text-2xs text-muted">{c.lastHeartbeat ? fmtAgo(c.lastHeartbeat) : '—'}</div>
+                    </td>
+                    {canMove && (
+                      <td>
+                        <select
+                          className="field h-8 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+                          value=""
+                          disabled={c.status === 'IN_EXAM'}
+                          title={c.status === 'IN_EXAM' ? `Máy đang thi – chờ ${tm.exam} kết thúc để chuyển phòng` : `Chuyển ${c.computerName} sang phòng khác`}
+                          aria-label={`Chuyển ${c.computerName} sang phòng khác`}
+                          onChange={(e) => {
+                            const targetRoom = rooms.find((r) => r.id === Number(e.target.value));
+                            if (targetRoom) setMoving({ targets: [c], targetRoom });
+                          }}
+                        >
+                          <option value="">{c.status === 'IN_EXAM' ? 'Đang thi' : 'Chọn phòng...'}</option>
+                          {rooms
+                            .filter((r) => r.id !== c.roomId)
+                            .map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.roomName}
+                              </option>
+                            ))}
+                        </select>
+                      </td>
+                    )}
+                    <td className="text-right">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-crit hover:bg-crit/10 hover:text-crit"
+                        icon={<Trash2 className="h-3.5 w-3.5" />}
+                        disabled={c.status !== 'OFFLINE'}
+                        title={c.status !== 'OFFLINE' ? 'Chỉ xóa được máy đang ngoại tuyến' : `Xóa ${c.computerName}`}
+                        onClick={() => setDel(c)}
+                      >
+                        Xóa
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       )}
       <ConfirmDialog
         open={!!moving}
-        title="Chuyển máy sang phòng khác?"
+        title={moving && moving.targets.length > 1 ? `Chuyển ${moving.targets.length} máy sang phòng khác?` : 'Chuyển máy sang phòng khác?'}
         confirmText="Chuyển phòng"
         loading={busy}
         onCancel={() => setMoving(null)}
         onConfirm={move}
       >
-        Chuyển <b>{moving?.c.computerName}</b> sang <b>{moving?.target.roomName}</b>. Máy sẽ biến mất khỏi phòng hiện tại; chỉ {tm.manager} phụ trách phòng mới
-        thấy và điều khiển được máy này.
+        Chuyển <b>{moving?.targets.length === 1 ? moving.targets[0].computerName : `${moving?.targets.length} máy đã chọn`}</b> sang{' '}
+        <b>{moving?.targetRoom.roomName}</b>. Máy đang thi hoặc đã thuộc phòng đích sẽ được bỏ qua; chỉ {tm.manager} phụ trách phòng mới thấy và điều khiển được.
       </ConfirmDialog>
       <ConfirmDialog open={!!del} danger title="Xóa máy trạm?" confirmText="Xóa" loading={busy} onCancel={() => setDel(null)} onConfirm={remove}>
         Xóa <b>{del?.computerName}</b>
         {del?.macAddress ? ` (${del.macAddress})` : ''} khỏi danh sách. Nếu Agent trên máy này kết nối lại, máy sẽ tự đăng ký lại vào phòng mặc định. Máy đã có
         bài thi được lưu sẽ không xóa được.
       </ConfirmDialog>
+      <CommandDialog
+        command={bulkCmd?.command ?? null}
+        targets={bulkCmd?.targets ?? []}
+        onClose={() => setBulkCmd(null)}
+        onDone={() => {
+          setSelected(new Set());
+          void load();
+        }}
+      />
     </>
   );
 }

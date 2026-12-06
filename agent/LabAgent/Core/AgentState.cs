@@ -27,6 +27,12 @@ public interface IKeyboardHook
     /// only the shortcut set (Kiosk / lecture). Ignored while <see cref="Blocking"/> is false (Fail-safe).
     /// </summary>
     bool FreezeAll { get; set; }
+
+    /// <summary>v1.8.9 thi nghiêm ngặt: chặn mọi phím / chuột "tiêm" (phần mềm điều khiển từ xa, macro).</summary>
+    bool BlockInjected { get; set; }
+
+    /// <summary>v1.8.9: màn hình câu hỏi – khóa toàn bộ bàn phím (chỉ dùng chuột).</summary>
+    bool BlockAllKeys { get; set; }
 }
 
 /// <summary>
@@ -129,6 +135,12 @@ public sealed class AgentState
     public bool IsFreezeLocked => _isScreenLocked && !_isKioskModeActive;
 
     /// <summary>
+    /// v1.8.9: Kiosk đang ở màn hình câu hỏi / nộp bài (không phải màn hình nhập mã + họ tên) → khóa toàn bộ bàn phím.
+    /// Chỉ ghi trên luồng UI (ExamController), sau đó gọi <see cref="UpdateHook"/>.
+    /// </summary>
+    public bool ExamKeyboardLocked { get; set; }
+
+    /// <summary>
     /// Single entry point after any change (UI thread): promote a deferred lock once the Kiosk is gone,
     /// let the controller show/hide Forms, then <see cref="UpdateHook"/>.
     /// </summary>
@@ -155,6 +167,9 @@ public sealed class AgentState
         bool locked = IsInputLocked;
         // v1.8.4: screen lock = freeze the user's real keyboard + mouse (no cover screen); Kiosk keeps typing answers
         _hook.FreezeAll = IsFreezeLocked;
+        // v1.8.9 thi nghiêm ngặt: trong Kiosk không phần mềm nào điều khiển hộ được; màn hình câu hỏi chỉ dùng chuột
+        _hook.BlockInjected = _isKioskModeActive;
+        _hook.BlockAllKeys = _isKioskModeActive && ExamKeyboardLocked;
         if (locked)
         {
             _hook.InstallHook();
@@ -191,5 +206,6 @@ public sealed class AgentState
         _isKioskModeActive = false;
         _pendingLock = null;
         _broadcastRequested = null;
+        ExamKeyboardLocked = false;
     }
 }

@@ -125,3 +125,54 @@ describe('seedResourceAlerts (nạp cảnh báo đang mở khi đăng nhập / k
     expect(useAlerts.getState().unread).toBe(1);
   });
 });
+
+describe('pushUsb (v1.12)', () => {
+  const e = (over: Partial<import('../lib/computerEvents').UsbEvent> = {}): import('../lib/computerEvents').UsbEvent => ({
+    type: 'USB',
+    computerId: 12,
+    roomId: 1,
+    computerName: 'LAB01-PC12',
+    action: 'INSERT',
+    deviceClass: 'STORAGE',
+    name: 'SanDisk Cruzer Blade USB Device',
+    severity: 'WARN',
+    at: '2026-11-29T08:12:40',
+    ...over,
+  });
+  beforeEach(() => useAlerts.setState({ alerts: [], history: [], resource: [], unread: 0, flashing: {}, usb: [], usbMarks: {} }));
+  it('WARN/CRIT cắm vào → chuông + huy hiệu, trùng lặp bỏ qua', () => {
+    expect(useAlerts.getState().pushUsb(e())).toBe(true);
+    expect(useAlerts.getState().pushUsb(e())).toBe(false);
+    const st = useAlerts.getState();
+    expect(st.usb).toHaveLength(1);
+    expect(st.unread).toBe(1);
+    expect(st.usbMarks[12].severity).toBe('WARN');
+    expect(mergeFeed([], [], 10, st.usb)[0].kind).toBe('usb');
+  });
+  it('INFO hoặc rút ra → không báo', () => {
+    expect(useAlerts.getState().pushUsb(e({ severity: 'INFO', at: 'a' }))).toBe(false);
+    expect(useAlerts.getState().pushUsb(e({ action: 'REMOVE', at: 'b' }))).toBe(false);
+    expect(useAlerts.getState().usb).toHaveLength(0);
+  });
+});
+
+describe('v1.15 – vi phạm INFO & mức rủi ro', () => {
+  beforeEach(() => useAlerts.setState({ alerts: [], history: [], resource: [], unread: 0, flashing: {}, usb: [], usbMarks: {}, risk: {} }));
+  const base = { examId: 7, computerId: 5, computerName: 'LAB01-PC05', details: null };
+  it('INFO không popup / không chưa đọc / không nhấp nháy, nhưng vẫn cập nhật mức rủi ro', () => {
+    useAlerts.getState().push({ ...base, violationType: 'TOOL_BLOCKED', detectedAt: '2026-12-05T09:30:01', severity: 'INFO', riskScore: 0, riskLevel: 'NONE' });
+    const s = useAlerts.getState();
+    expect(s.alerts).toHaveLength(0);
+    expect(s.unread).toBe(0);
+    expect(s.flashing[5]).toBeUndefined();
+    expect(s.risk[5]).toMatchObject({ examId: 7, level: 'NONE', score: 0 });
+  });
+  it('WARN có riskLevel → popup + lưu mức rủi ro mới nhất', () => {
+    useAlerts.getState().push({ ...base, violationType: 'USB_DEVICE', detectedAt: '2026-12-05T09:31:00', severity: 'WARN', riskScore: 45, riskLevel: 'MEDIUM' });
+    useAlerts.getState().push({ ...base, violationType: 'VM_DETECTED', detectedAt: '2026-12-05T09:32:00', riskScore: 85, riskLevel: 'HIGH' });
+    const s = useAlerts.getState();
+    expect(s.alerts).toHaveLength(2);
+    expect(s.unread).toBe(2);
+    expect(s.risk[5]).toMatchObject({ level: 'HIGH', score: 85 });
+  });
+});

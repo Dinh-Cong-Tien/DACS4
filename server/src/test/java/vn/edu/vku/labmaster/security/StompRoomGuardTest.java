@@ -36,6 +36,11 @@ class StompRoomGuardTest {
         assertThat(StompDestinations.parseSubscribe("/topic/exams/3/submissions")).isEqualTo(new StompDestinations.Target(Kind.EXAM, 3));
         assertThat(StompDestinations.parseSubscribe("/topic/exams/3/alerts").kind()).isEqualTo(Kind.EXAM);
         assertThat(StompDestinations.parseSubscribe("/topic/exams/3/status").kind()).isEqualTo(Kind.EXAM);
+        // v1.15
+        assertThat(StompDestinations.parseSubscribe("/topic/exams/3/evidence")).isEqualTo(new StompDestinations.Target(Kind.EXAM, 3));
+        assertThat(StompDestinations.parseSubscribe("/topic/exams/3/integrity")).isEqualTo(new StompDestinations.Target(Kind.EXAM, 3));
+        assertThat(StompDestinations.parseSubscribe("/topic/exams/3/evidence/x")).isNull();
+        assertThat(StompDestinations.parseSubscribe("/topic/exams/*/integrity")).isNull();
 
         for (String bad : new String[]{null, "", "/topic", "/topic/", "/topic/**", "/topic/rooms/*/thumbnails",
                 "/topic/rooms/**", "/topic/remote/*", "/topic/remote/{id}", "/topic/remote/abc", "/topic/remote/-1",
@@ -83,6 +88,10 @@ class StompRoomGuardTest {
         assertThat(inbound.canSubscribe(2, "/topic/remote/20")).isFalse();
         assertThat(inbound.canSubscribe(2, "/topic/exams/5/alerts")).isTrue();
         assertThat(inbound.canSubscribe(2, "/topic/exams/6/alerts")).isFalse();
+        assertThat(inbound.canSubscribe(2, "/topic/exams/5/evidence")).isTrue();   // v1.15
+        assertThat(inbound.canSubscribe(2, "/topic/exams/6/evidence")).isFalse();
+        assertThat(inbound.canSubscribe(2, "/topic/exams/5/integrity")).isTrue();
+        assertThat(inbound.canSubscribe(2, "/topic/exams/6/integrity")).isFalse();
         assertThat(inbound.canSubscribe(2, "/topic/computers/status")).isTrue();
         assertThat(inbound.canSubscribe(3, "/topic/computers/status")).isFalse(); // user không tồn tại
         assertThat(inbound.canSubscribe(2, "/topic/**")).isFalse();

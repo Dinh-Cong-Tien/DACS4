@@ -7,7 +7,8 @@ using LabAgent.Logging;
 namespace LabAgent.Remote;
 
 /// <summary>
-/// Remote-desktop capture (docs/04 §5, task 3.1): primary screen → fit inside 1920×1080 (v1.8.3, was 1280×720)
+/// Remote-desktop capture (docs/04 §5, task 3.1): primary screen (v1.12: or the display chosen by
+/// <see cref="MonitorIndex"/>, docs/04 §17) → fit inside 1920×1080 (v1.8.3, was 1280×720)
 /// bilinear → change detection (<see cref="FrameChangeDetector"/>: unchanged frames are not encoded/sent, keyframe 1 s)
 /// → JPEG (quality 55, adaptive 30–65 to keep frames ≈ 70–140 KB) at ≤ 20 fps (v1.8.3, was 15) and ≤ 1.5 MB/s
 /// (<see cref="MaxBytesPerSecond"/>: busy screens trade fps for sharpness on slow links) on ONE dedicated thread.
@@ -16,6 +17,8 @@ namespace LabAgent.Remote;
 /// Secure desktop / capture failure / pure-black screen (debounced, <see cref="ScreenAvailabilityTracker"/>) → a
 /// same-size "screen unavailable" placeholder JPEG (<see cref="PlaceholderRenderer"/>) at most once per second instead
 /// of a black or frozen image; real frames resume (as a keyframe) on the first non-black capture.
+/// v1.18 (docs/04 §5.3): box / JPEG range / fps / byte budget follow the effective level of <see cref="Quality"/>
+/// (<see cref="RemoteQualityProfile"/>; level 0 = the constants below), re-read every frame.
 /// </summary>
 public sealed class ScreenCapturer : IDisposable
 {
@@ -41,9 +44,13 @@ public sealed class ScreenCapturer : IDisposable
     /// <paramref name="windowBytes"/> = bytes sent since <paramref name="windowStartMs"/>; 0 = no extra wait.
     /// </summary>
     public static int BudgetWaitMs(long windowBytes, long windowStartMs, long nowMs)
+        => BudgetWaitMs(windowBytes, windowStartMs, nowMs, MaxBytesPerSecond);
+
+    /// <summary>v1.18: <see cref="BudgetWaitMs(long,long,long)"/> with the byte budget of the current level.</summary>
+    public static int BudgetWaitMs(long windowBytes, long windowStartMs, long nowMs, int maxBytesPerSecond)
     {
         long elapsed = nowMs - windowStartMs;
-        if (elapsed >= 1000 || windowBytes < MaxBytesPerSecond)
+        if (elapsed >= 1000 || windowBytes < maxBytesPerSecond)
         {
             return 0;
         }
@@ -62,6 +69,46 @@ public sealed class ScreenCapturer : IDisposable
     }
 
     public bool IsRunning => _run?.Running == true;
+
+    /// <summary>v1.18: quality governor (Server REMOTE_QUALITY + local write-time feedback). Reset by each new loop.</summary>
+    public RemoteQualityGovernor Quality { get; } = new();
+
+    /// <summary>
+    /// v1.18: called on the CAPTURE thread (≤ 1 / s, last state wins) when the effective level or the frame size
+    /// changed. Must not block or touch UI (the controller only posts REMOTE_INFO). Exceptions are logged, not fatal.
+    /// </summary>
+    public Action? QualityInfoChanged { get; set; }
+
+    /// <summary>
+    /// v1.18: <c>REMOTE_INFO.quality</c> — effective level, its inputs, the frame size it produces for the streamed
+    /// display and the level's fps cap. Any thread.
+    /// </summary>
+    public Net.RemoteQualityInfo QualityInfo()
+    {
+        RemoteQualityState s = Quality.Snapshot();
+        RemoteQualityProfile p = RemoteQualityProfile.For(s.Level);
+        Size size = FitSize(CurrentBounds().Size, p.Box);
+        return Net.RemoteQualityInfo.From(s, size, p.MaxFps);
+    }
+
+    private volatile int _monitorIndex;
+
+    /// <summary>
+    /// v1.12 (docs/04 §17): index into <see cref="RemoteMonitors.Current"/> (primary = 0) of the display to stream.
+    /// Out of range (display unplugged) → the primary is streamed. Read by the capture loop every frame.
+    /// </summary>
+    public int MonitorIndex
+    {
+        get => _monitorIndex;
+        set => _monitorIndex = Math.Max(0, value);
+    }
+
+    /// <summary>Bounds of the display currently streamed (virtual-desktop pixels).</summary>
+    public Rectangle CurrentBounds()
+    {
+        List<MonitorInfo> monitors = RemoteMonitors.Current();
+        return monitors[RemoteMonitors.Resolve(_monitorIndex, monitors.Count)].Bounds;
+    }
 
     /// <summary>
     /// Starts capturing; ignored when already running. Refused (returns false) while the thread of a previous
@@ -85,6 +132,7 @@ public sealed class ScreenCapturer : IDisposable
 
             var run = new RunToken();
             _run = run;
+            Quality.BeginSession(Environment.TickCount64); // v1.18: new session → local level 0, maybe remembered server level
             _thread = new Thread(() => Run(sink, run)) { IsBackground = true, Name = "ScreenCapturer", Priority = ThreadPriority.BelowNormal };
             _thread.Start();
             Log.Info($"Screen capture started ({reason})");
@@ -118,15 +166,23 @@ public sealed class ScreenCapturer : IDisposable
 
     /// <summary>Adaptive JPEG quality: &gt; 80 KB → −5 (min 35), &lt; 40 KB → +5 (max 60).</summary>
     public static int AdaptQuality(int quality, int frameBytes)
+        => AdaptQuality(quality, frameBytes, MinQuality, MaxQuality, HighWaterBytes, LowWaterBytes);
+
+    /// <summary>v1.18: adaptive JPEG quality inside the level's range, water marks scaled to the frame area.</summary>
+    public static int AdaptQuality(int quality, int frameBytes, RemoteQualityProfile profile, Size frame)
+        => AdaptQuality(quality, frameBytes, profile.MinQuality, profile.MaxQuality,
+            profile.HighWaterBytes(frame), profile.LowWaterBytes(frame));
+
+    private static int AdaptQuality(int quality, int frameBytes, int minQuality, int maxQuality, int highWater, int lowWater)
     {
-        if (frameBytes > HighWaterBytes)
+        if (frameBytes > highWater)
         {
-            return Math.Max(MinQuality, quality - 5);
+            return Math.Max(minQuality, quality - 5);
         }
 
-        if (frameBytes < LowWaterBytes)
+        if (frameBytes < lowWater)
         {
-            return Math.Min(MaxQuality, quality + 5);
+            return Math.Min(maxQuality, quality + 5);
         }
 
         return quality;
@@ -172,7 +228,11 @@ public sealed class ScreenCapturer : IDisposable
             return;
         }
 
-        int quality = InitialQuality;
+        // v1.18: the level applied by this loop (level 0 = v1.17 constants); re-read from the governor every frame.
+        RemoteQualityGovernor governor = Quality;
+        RemoteQualityProfile profile = RemoteQualityProfile.For(0);
+        int quality = profile.StartQuality;
+        var infoThrottle = new RemoteInfoThrottle();
         Bitmap? full = null;
         Graphics? fullGraphics = null;
         // v1.7: output size follows the screen's aspect ratio (fit inside 1280×720) – a 16:10 / 4:3 screen is no longer
@@ -196,7 +256,8 @@ public sealed class ScreenCapturer : IDisposable
             scaledGraphics.SmoothingMode = SmoothingMode.None;
         }
 
-        EnsureScaled(FitSize(Screen.PrimaryScreen?.Bounds.Size ?? new Size(Width, Height)));
+        Rectangle lastBounds = CurrentBounds();
+        EnsureScaled(FitSize(lastBounds.Size, profile.Box));
         using var buffer = new MemoryStream(128 * 1024);
         using var encoderParams = new EncoderParameters(1);
 
@@ -209,6 +270,8 @@ public sealed class ScreenCapturer : IDisposable
         var clock = Stopwatch.StartNew();
         int consecutiveFailures = 0;
         long windowStartMs = 0, windowBytes = 0; // v1.8.3 byte budget window (MaxBytesPerSecond)
+        double writeMsTotal = 0; // v1.18: stats – time spent in the sink for real frames
+        int writes = 0;
 
         ImageCodecInfo codec = jpeg;
         int Encode(Bitmap image, int q)
@@ -225,15 +288,40 @@ public sealed class ScreenCapturer : IDisposable
             while (run.Running)
             {
                 long frameStart = clock.ElapsedMilliseconds;
-                int frameInterval = FrameIntervalMs;
+                long tick = Environment.TickCount64; // governor clock (monotonic)
+                governor.Tick(tick);
+                RemoteQualityState q = governor.Snapshot();
+                bool levelChanged = q.Level != profile.Level;
+                if (levelChanged)
+                {
+                    // v1.18: new level → its box / start quality / interval / budget from this frame on, as a keyframe
+                    int oldLevel = profile.Level;
+                    profile = RemoteQualityProfile.For(q.Level);
+                    quality = profile.StartQuality;
+                    changes.ForceKeyframe();
+                    infoThrottle.MarkChanged();
+                    Size newSize = FitSize(lastBounds.Size, profile.Box);
+                    Log.Info($"Remote quality: level {oldLevel}\u2192{profile.Level} (server {q.ServerLevel}, local {q.LocalLevel}, " +
+                             $"{RemoteQualityModes.ToWire(q.Mode)}) {newSize.Width}x{newSize.Height}");
+                }
+
+                quality = profile.ClampQuality(quality);
+                int frameInterval = profile.FrameIntervalMs;
                 try
                 {
-                    Rectangle bounds = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
-                    Size target = FitSize(bounds.Size);
+                    Rectangle bounds = CurrentBounds(); // v1.12: the display chosen by REMOTE_MONITOR
+                    if (bounds != lastBounds)
+                    {
+                        lastBounds = bounds;
+                        changes.ForceKeyframe(); // another display (maybe same size): send the next frame at once
+                    }
+
+                    Size target = FitSize(bounds.Size, profile.Box);
                     if (scaled.Width != target.Width || scaled.Height != target.Height)
                     {
                         EnsureScaled(target);
                         changes.ForceKeyframe(); // new resolution: send the next frame even if the picture is unchanged
+                        infoThrottle.MarkChanged(); // v1.18: REMOTE_INFO.quality carries the frame size
                     }
 
                     if (full == null || full.Width != bounds.Width || full.Height != bounds.Height)
@@ -325,8 +413,14 @@ public sealed class ScreenCapturer : IDisposable
                     }
 
                     int length = Encode(frame, quality);
-                    if (sink(new ReadOnlyMemory<byte>(buffer.GetBuffer(), 0, length)))
+                    long writeStart = Stopwatch.GetTimestamp();
+                    bool written = sink(new ReadOnlyMemory<byte>(buffer.GetBuffer(), 0, length));
+                    double writeMs = Stopwatch.GetElapsedTime(writeStart).TotalMilliseconds;
+                    if (written)
                     {
+                        governor.RecordSent(length, writeMs, Environment.TickCount64);
+                        writeMsTotal += writeMs;
+                        writes++;
                         sent++;
                         changes.MarkSent(luma!, now);
                         bytesTotal += length;
@@ -335,10 +429,11 @@ public sealed class ScreenCapturer : IDisposable
                     }
                     else
                     {
+                        governor.RecordDropped(Environment.TickCount64);
                         dropped++;
                     }
 
-                    quality = AdaptQuality(quality, length);
+                    quality = AdaptQuality(quality, length, profile, target);
                     consecutiveFailures = 0;
                 }
                 catch (Exception ex) when (IsTransientCaptureError(ex))
@@ -364,12 +459,20 @@ public sealed class ScreenCapturer : IDisposable
                 }
 
             pace:
+                if (infoThrottle.TryTake(Environment.TickCount64))
+                {
+                    NotifyQualityInfo();
+                }
+
                 if (stats.ElapsedMilliseconds >= 5000)
                 {
                     double secs = stats.Elapsed.TotalSeconds;
                     Log.Info(string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                        "Capture stats: {0:0.0} fps sent, {1} dropped, {5} unchanged skipped, avg {2:0.0} KB, max {3:0.0} KB, quality {4}",
-                        sent / secs, dropped, sent == 0 ? 0 : bytesTotal / 1024.0 / sent, bytesMax / 1024.0, quality, changes.Skipped));
+                        "Capture stats: {0:0.0} fps sent, {1} dropped, {5} unchanged skipped, avg {2:0.0} KB, max {3:0.0} KB, quality {4}, level {6}, write avg {7:0.0} ms",
+                        sent / secs, dropped, sent == 0 ? 0 : bytesTotal / 1024.0 / sent, bytesMax / 1024.0, quality, changes.Skipped,
+                        profile.Level, writes == 0 ? 0 : writeMsTotal / writes));
+                    writeMsTotal = 0;
+                    writes = 0;
                     sent = dropped = 0;
                     changes.ResetCounters();
                     bytesTotal = bytesMax = 0;
@@ -385,7 +488,7 @@ public sealed class ScreenCapturer : IDisposable
                 }
 
                 // v1.8.3: budget used up → sleep until this second ends (the next tick then opens a new window)
-                wait = Math.Max(wait, BudgetWaitMs(windowBytes, windowStartMs, nowPace));
+                wait = Math.Max(wait, BudgetWaitMs(windowBytes, windowStartMs, nowPace, profile.MaxBytesPerSecond));
 
                 if (wait > 0)
                 {
@@ -406,16 +509,35 @@ public sealed class ScreenCapturer : IDisposable
     /// Pure (unit-tested): largest even-sized frame with the screen's aspect ratio that fits in
     /// <see cref="Width"/>×<see cref="Height"/>; never upscales (a 1024×768 screen stays 1024×768).
     /// </summary>
-    public static Size FitSize(Size screen)
+    public static Size FitSize(Size screen) => FitSize(screen, new Size(Width, Height));
+
+    /// <summary>
+    /// v1.18: <see cref="FitSize(Size)"/> inside <paramref name="box"/> (the level's "khung tối đa"): same aspect ratio,
+    /// never upscaled, even sizes. Invalid screen → the box.
+    /// </summary>
+    public static Size FitSize(Size screen, Size box)
     {
         if (screen.Width <= 0 || screen.Height <= 0)
         {
-            return new Size(Width, Height);
+            return box;
         }
 
-        double scale = Math.Min(1.0, Math.Min((double)Width / screen.Width, (double)Height / screen.Height));
+        double scale = Math.Min(1.0, Math.Min((double)box.Width / screen.Width, (double)box.Height / screen.Height));
         int w = Math.Max(2, (int)Math.Round(screen.Width * scale) & ~1);
         int h = Math.Max(2, (int)Math.Round(screen.Height * scale) & ~1);
-        return new Size(Math.Min(w, Width), Math.Min(h, Height));
+        return new Size(Math.Min(w, box.Width), Math.Min(h, box.Height));
+    }
+
+    /// <summary>Capture thread: REMOTE_INFO.quality callback; never lets an exception reach the loop.</summary>
+    private void NotifyQualityInfo()
+    {
+        try
+        {
+            QualityInfoChanged?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("REMOTE_INFO quality notification failed", ex);
+        }
     }
 }

@@ -212,3 +212,5 @@ export const usePersonAt = (computerId: number) =>
   useRoomExtras((s) => s.participants?.find((p) => p.computerId === computerId && seated(p)) ?? null);
 /** Có ít nhất 1 người đang ngồi máy → thẻ máy chừa dòng tên để các thẻ thẳng hàng. */
 export const useAnySeated = () => useRoomExtras((s) => !!s.participants?.some(seated));
+/** v1.13 (18.6): ngoại lệ kiểm soát ứng dụng của máy (null = không có / Server cũ) – huy hiệu "Ngoại lệ" trên thẻ máy. */
+export const useAppExceptionOf = (computerId: number) => useRoomExtras((s) => s.policy?.exceptions?.find((e) => e.computerId === computerId) ?? null);

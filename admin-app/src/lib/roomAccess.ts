@@ -64,12 +64,30 @@ export function shouldAttach(dest: string, allowed: ReadonlySet<number> | null):
   return roomId == null || allowed.has(roomId);
 }
 
+const REMOTE_EXTRAS_DEST = /^\/(topic\/remote\/\d+\/info|app\/remote\/\d+\/(monitor|clipboard|clipboard-get))$/;
+const REMOTE_EXTRAS_IN_MESSAGE = /\/(topic\/remote\/\d+\/info|app\/remote\/\d+\/(monitor|clipboard-get|clipboard))(?![\w-])/;
+
+/** v1.12: destination của chọn màn hình / clipboard trong Điều khiển (Server cũ không có). */
+export function isRemoteExtrasDest(dest: string): boolean {
+  return REMOTE_EXTRAS_DEST.test(dest);
+}
+
 /**
  * Phân loại STOMP ERROR. Trước CONNECTED → lỗi xác thực (JWT hết hạn / bị từ chối) → đăng xuất như cũ.
  * Sau CONNECTED: Server chỉ kiểm JWT lúc CONNECT, nên ERROR lúc này là SUBSCRIBE bị từ chối (phòng không được phép)
  * – trừ khi thông điệp nói rõ về token.
  */
-export function classifyStompError(wasConnected: boolean, message: string | undefined): 'auth' | 'forbidden' {
+export function classifyStompError(
+  wasConnected: boolean,
+  message: string | undefined,
+): 'auth' | 'forbidden' | 'ack-unsupported' | 'remote-extras-unsupported' | 'quality-unsupported' {
+  // v1.8.7: Server cũ (trước 27/11) chưa có /app/remote/{id}/ack → từ chối SEND. Không phải lỗi đăng nhập: thôi gửi ack.
+  if (/\/app\/remote\/\d+\/ack/.test(message ?? '')) return 'ack-unsupported';
+  // v1.18: Server chưa có /app/remote/{id}/quality → chỉ tắt ô chọn chất lượng, không đăng xuất / không coi là mất quyền.
+  if (/\/app\/remote\/\d+\/quality(?![\w-])/.test(message ?? '')) return 'quality-unsupported';
+  // v1.12: Server cũ chưa có /topic/remote/{id}/info, /app/remote/{id}/monitor | clipboard | clipboard-get
+  // → không phải lỗi phòng / đăng nhập: tắt chọn màn hình + clipboard, Điều khiển vẫn chạy.
+  if (REMOTE_EXTRAS_IN_MESSAGE.test(message ?? '')) return 'remote-extras-unsupported';
   if (!wasConnected) return 'auth';
   if (/jwt|token|expired|unauthori[sz]ed|hết hạn|đăng nhập/i.test(message ?? '')) return 'auth';
   return 'forbidden';
@@ -131,8 +149,8 @@ export function emitAccessChanged(allowed: ReadonlySet<number> | null) {
 // ---------------- Trạng thái "chưa có phòng" ----------------
 /** Trang phụ thuộc phòng đang chọn (giáo viên không có phòng → hiện trạng thái trống, không gọi API phòng). */
 const ROOM_SCOPED_TEACHER = ['/overview', '/monitor', '/alerts', '/exams', '/computers', '/sessions', '/schedules'];
-/** ADMIN chưa tạo phòng nào: chỉ các trang cần phòng đang chọn. */
-const ROOM_SCOPED_ADMIN = ['/overview', '/monitor', '/exams', '/sessions', '/schedules'];
+/** ADMIN chưa tạo phòng nào: chỉ các trang bắt buộc chọn 1 phòng (Tổng quan hệ thống & Hẹn giờ vẫn mở được). */
+const ROOM_SCOPED_ADMIN = ['/monitor', '/exams', '/sessions'];
 
 export type NoRoomState = null | 'unassigned' | 'no-rooms';
 

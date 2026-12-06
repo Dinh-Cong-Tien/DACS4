@@ -97,6 +97,7 @@ interface LabmasterBridge {
 
 **Sửa lỗi mất gói:** mỗi nhóm 8 mảnh có thêm 1 mảnh XOR parity (`docs/01` Mục 7.1).
 **Ngân sách byte (v1.8.5: LAN ≤ ~21 Mbps; có máy khác mạng được gửi thẳng ≤ ~8 Mbps; v1.8.3: 12,6; trước ≤ 5 Mbps):** đếm tổng byte **thật trên dây** (JPEG + header 12B/mảnh + mảnh parity, hàm `wireBytes`) đã gửi trong cửa sổ trượt 1 giây; nếu gửi frame tiếp theo (cộng các khung đang nén) làm vượt **2,5 MB/s** (hoặc **1 MB/s** khi main process báo có máy khác mạng – UDP qua Tailscale / Internet không tự giảm tốc, gửi quá là mất gói) → bỏ tick đó. Chất lượng thích ứng **0.6–0.85** (v1.8.5, trước 0.3–0.7 làm chữ nhòe) giữ khung ≈ 100–200 KB (> 200 KB → −0.05, < 100 KB → +0.05). Màn hình đứng yên gần như không tốn (bộ phát hiện thay đổi bỏ khung trùng, keyframe 1 s); màn hình nhiều chi tiết đổi liên tục chỉ làm giảm fps chứ không vượt ngân sách.
+**Tự điều tiết theo máy nhận (v1.8.8, `lib/broadcastRate.ts`):** mỗi 2 s Admin xem báo cáo nhận hình của các máy đang chiếu (`MetricsEvent.broadcast`: fps, % mất gói; bỏ máy NO_SIGNAL và máy nguồn). Có máy mất gói > 3 % hoặc nhận < 60 % số khung đã gửi (khi gửi ≥ 3 khung/giây) → giảm ngân sách 40 % (tối thiểu 150 KB/s, chờ 4 s cho số liệu mới); mọi máy nhận tốt (mất < 1 %, nhận ≥ 85 %) → tăng 15 % tới trần. Ngân sách < 700 KB/s → khung 1280×720 (nhẹ ~2,5 lần), đủ rộng → 1920×1080. Ngân sách thật = min(trần LAN / máy khác mạng, ngân sách điều tiết).
 **Băng thông mục tiêu:** ≤ ~12,6 Mbps (v1.8.3) và **không đổi theo số máy nhận trong LAN** (máy khác mạng được gửi thẳng thì mỗi máy cộng thêm 1 luồng – `docs/01` Mục 7.2) (luận điểm chính của ADR-001). Trường hợp thường: 50KB × 10 fps ≈ 4,1 Mbps payload + ~5% header UDP/IP/Ethernet ≈ 4,3 Mbps.
 
 ### 1.1 Chiếu màn hình sinh viên cho cả lớp – Student Showcase (v1.6 F1)
@@ -190,7 +191,7 @@ interface LabmasterBridge {
   - Subscribe `/topic/exams/{id}/alerts` → `AlertPopup` đỏ + âm thanh cảnh báo (file `src/assets/alert.wav` đóng gói sẵn trong bundle, không tải mạng).
   - Subscribe `/topic/exams/{id}/submissions` → bảng điểm cập nhật realtime.
   - Đồng hồ còn lại của ca thi; subscribe `/topic/exams/{id}/status` → `ENDING` hiện "Đang thu bài (10s)...", `FINISHED` → chuyển sang xem kết quả (kể cả khi ca kết thúc do hẹn giờ). Mỗi lần STOMP kết nối lại → `GET /api/v1/exams/{id}` lấy lại trạng thái và `GET /results` lấy lại bảng điểm (không phụ thuộc sự kiện realtime đã lỡ).
-- Ca thi đã kết thúc: `GET /api/v1/exams/{id}/results` → bảng điểm, danh sách vi phạm, danh sách chưa nộp; nút **Xuất CSV** (UTF-8 có BOM để Excel đọc đúng tiếng Việt).
+- Ca thi đã kết thúc: `GET /api/v1/exams/{id}/results` → bảng điểm, danh sách vi phạm, danh sách chưa nộp; nút **Xuất CSV** (UTF-8 có BOM để Excel đọc đúng tiếng Việt). v1.9: tab **Phân tích** (`GET /exams/{id}/analytics` – thẻ tổng quan, phổ điểm 10 cột, độ khó từng câu, ma trận đáp án; tải lại khi có bài nộp mới) và **Xuất Excel chi tiết** (sheet Bảng điểm · Chi tiết đáp án · Phân tích câu hỏi). Hộp Tạo ca thi hiện tóm tắt đề (số câu theo loại, tổng điểm, ngân hàng câu hỏi) và có "Đề mẫu nâng cao".
 
 ---
 
@@ -319,3 +320,208 @@ Giáo viên chỉ thấy và điều khiển phòng được ADMIN phân công; 
 - **Điều khiển từ xa:** canvas theo độ phân giải thật của khung hình (không méo), thanh trên hiện fps · KB/s · độ phân giải; nút **"Gửi văn bản"** (Enter để gửi, hỗ trợ tiếng Việt, cắt 500 ký tự / sự kiện – `lib/remoteText.ts`).
 - **Trình chiếu giảng viên:** nút **Tạm dừng hình / Tiếp tục** – khi tạm dừng không chụp màn hình mới, gửi lại mỗi 1 s khung cuối kèm dải "Giảng viên đang tạm dừng trình chiếu" (máy vào sau vẫn có hình); ô **"Nhận hình x/N"** tổng hợp `broadcast` của các máy đang được chiếu, rê chuột xem máy không có hình / mất gói và nguyên nhân thường gặp (`lib/broadcastRx.ts`).
 - **Trình chiếu màn hình sinh viên:** đổi nguồn **không dừng phiên** – "Trình chiếu màn hình máy này" khi đang chiếu cùng phòng thành "Chuyển nguồn trình chiếu sang …", thanh trình chiếu có "Chiếu màn hình của tôi" để quay lại giảng viên (`switchBroadcastSource`: lấy nguồn mới trước, gọi lại `broadcast/start` cùng clientId – Server đổi nguồn tại chỗ, máy nguồn cũ trở lại nhận hình; lỗi → giữ nguồn cũ).
+
+---
+
+## 8. BÀI TẬP THỰC HÀNH – PHÁT & THU BÀI (v1.10, `docs/03` Mục 15)
+
+- Mục điều hướng **Bài tập** (dưới "Bài kiểm tra", cả giảng viên và quản trị – theo phòng được phân công), route `#/workspaces` và `#/workspaces/:id`.
+- **Tạo bài tập:** tên, thời gian làm bài (phút), nguồn đề = **Chọn thư mục** hoặc **Chọn file .zip** (hộp thoại Electron ở main process – IPC `workspace-pick-folder` / `workspace-pick-zip`; main đọc thư mục đệ quy, bỏ `node_modules`, `.git`, `bin`, `obj`, `.vs`; ≤ 2 000 file, ≤ 50 MB, trả `{name, files:[{path, data:ArrayBuffer}]}` – renderer gửi multipart lên Server). Hiện số file + dung lượng trước khi tạo.
+- **Chi tiết bài tập:**
+  - Đầu trang: trạng thái, đồng hồ đếm ngược tới `deadlineAt` (theo `serverNow` để không lệch giờ) – hết giờ hiện đỏ "Đã hết giờ · trễ N phút" và làm nổi nút **Thu bài**.
+  - Nút theo trạng thái: DRAFT → **Phát đề**; RUNNING → **Gia hạn** (+5 / +10 / +15 phút), **Thu bài**; COLLECTING → **Thu lại máy còn thiếu**, **Kết thúc**; CLOSED → **Xóa**. Mọi nút có hộp xác nhận. Hết giờ **không** tự thu.
+  - Bảng từng máy: tên máy, online, trạng thái (Chưa nhận / Đã nhận đề / Lỗi nhận đề / Đã nộp / Nộp lỗi), mã + họ tên, nộp lúc, trễ (phút), số file + dung lượng, nút tải bài của máy, nút **Thu lại** từng máy. Cập nhật realtime qua `/topic/workspaces/{id}/progress`.
+  - **Tải tất cả bài nộp:** chọn thư mục (IPC `workspace-save-dir`) → main lưu `<thư mục>/<TenBai>_<yyyyMMdd-HHmm>/` gồm từng file `[MaSV]_[HoTen]_[TenBai].zip` + `DanhSach.csv` (giải nén từ `submissions.zip` của Server; main chỉ ghi file vào thư mục người dùng vừa chọn). Có thêm nút tải file đề.
+
+---
+
+## 9. TIN NHẮN 2 CHIỀU, GIƠ TAY, CHỌN CỬA SỔ & BÚT VẼ KHI TRÌNH CHIẾU (v1.11)
+
+### 9.1 Giơ tay & hội thoại (`docs/03` Mục 16)
+- **Thẻ máy** đang giơ tay: huy hiệu "✋ N" (N = thứ tự hàng chờ, nhấp nháy nhẹ) + ghi chú; máy có tin chưa đọc: chấm số đỏ trên nút **Tin nhắn**.
+- **Bảng "Cần hỗ trợ (n)"** trên trang Giám sát phòng máy: danh sách theo thứ tự giơ tay, thời gian đã chờ (cập nhật mỗi giây), lý do; nút **Điều khiển** (mở cửa sổ Điều khiển máy đó), **Nhắn**, **Hạ tay**; nút **Hạ hết**.
+- **Ngăn "Tin nhắn"** (mở từ thanh trên hoặc menu thẻ máy "Hội thoại"): chọn *Cả phòng* (mọi tin, gom tin TEACHER cùng `messageId` thành 1 dòng "gửi N máy · M đã hiểu") hoặc *1 máy* (khung chat 2 chiều, ô trả lời → `POST /computers/{id}/messages`). Mở hội thoại 1 máy → tự đánh dấu đã đọc (16.2). Tin STUDENT / giơ tay mới → âm báo ngắn + chuông thông báo trên thanh trên.
+- **Báo cáo buổi:** thẻ "Hội thoại" (số tin 2 chiều, số lần giơ tay, thời gian chờ TB) + tab **Hội thoại** liệt kê tin của buổi; xuất Excel thêm sheet "Hội thoại".
+
+### 9.2 Chọn nguồn trình chiếu (bổ sung Mục 1)
+- IPC mới `listCaptureSources(): Promise<{id, name, kind:'screen'|'window', thumbnail: string /*data URL ~320×180*/, displayId?: string}[]>` (main: `desktopCapturer.getSources({types:['screen','window'], thumbnailSize:{width:320,height:180}})`, bỏ cửa sổ của chính Admin App).
+- Bấm **Trình chiếu** → hộp chọn: tab **Toàn màn hình** (mỗi màn hình 1 ô) và tab **Cửa sổ** (lưới ảnh thu nhỏ + tên, nút Làm mới). Nhớ lựa chọn gần nhất (localStorage, theo `name`).
+- Cửa sổ: khung hình co **giữ tỉ lệ** vào 1920×1080 (hoặc 1280×720 khi tốc độ thấp – Mục 1) với viền đen; không phóng to quá kích thước thật. Cửa sổ bị đóng (track `ended`) → tự dừng trình chiếu + thông báo "Cửa sổ trình chiếu đã đóng".
+- Giao thức UDP / REST không đổi.
+
+### 9.3 Bút vẽ chú thích (chỉ khi trình chiếu **Toàn màn hình**)
+- Nút **Bút vẽ** trên thanh điều khiển trình chiếu → main mở **lớp vẽ**: `BrowserWindow` trong suốt, không khung, phủ đúng màn hình đang trình chiếu (`screen.getAllDisplays()` khớp `displayId`), `alwaysOnTop('screen-saver')`, `skipTaskbar`; tắt bút → `setIgnoreMouseEvents(true)` (chuột xuyên qua). Nét vẽ nằm trên màn hình thật nên **tự có trong hình trình chiếu**.
+- **Thanh công cụ** là cửa sổ nhỏ riêng, kéo được, `setContentProtection(true)` (**không xuất hiện** trong hình gửi sinh viên): Bút (đỏ / xanh / vàng; 2 cỡ), Bút dạ quang (nửa trong suốt), Mũi tên, Khung chữ nhật, Hoàn tác, Xóa hết, **Chuột** (tạm cho chuột xuyên qua để thao tác bài giảng, giữ nét), Đóng. Phím tắt khi lớp vẽ có focus: Ctrl+Z, Esc = chế độ Chuột, Delete = Xóa hết.
+- Dừng trình chiếu → đóng lớp vẽ + thanh công cụ. Trình chiếu **cửa sổ** → nút Bút vẽ mờ, gợi ý "Bút vẽ dùng khi trình chiếu toàn màn hình".
+- Logic nét vẽ (lưu nét, hoàn tác, vẽ lại khi đổi kích thước / DPI) tách thành module thuần có test.
+
+---
+
+## 10. GIÁM SÁT CHUYÊN SÂU & ĐIỀU KHIỂN NÂNG CAO (v1.12, `docs/03` Mục 17)
+
+- **Thẻ máy**: dòng "▶ <tên ứng dụng thân thiện> · <tiêu đề rút gọn>" (VD `Code.exe` → "VS Code"; bảng tên thân thiện cho ứng dụng phổ biến, còn lại bỏ `.exe`) và huy hiệu **"Rảnh N phút"** khi `idleSeconds ≥ 300` (xám), huy hiệu **USB** (vàng / đỏ theo mức) 10 phút sau khi cắm thiết bị không phải HID. Ô tìm kiếm của lưới khớp cả tên ứng dụng / tiêu đề; bộ lọc thêm **"Đang rảnh"**.
+- **Thông báo USB**: `type: "USB"` mức WARN/CRIT → thông báo nổi + chuông ("LAB01-PC12 vừa cắm ổ USB: SanDisk Cruzer Blade"); trang Cảnh báo có tab **Thiết bị USB** (17.3).
+- **Trang chi tiết máy → tab "Dòng thời gian"**: chọn *Hôm nay* / *1 buổi học* (danh sách buổi của phòng); trên cùng là thanh ngang màu theo ứng dụng (đoạn rảnh tô xám, offline để trống) có chú thích + tóm tắt (thời gian online, rảnh, top ứng dụng, số lần USB, vi phạm); dưới là danh sách sự kiện có biểu tượng theo loại, màu theo mức. Logic dựng thanh / gộp đoạn tách module thuần có test.
+- **Cửa sổ Điều khiển**: máy có ≥ 2 màn hình → danh sách chọn màn hình (theo `REMOTE_INFO`); nút **"Dán clipboard của tôi"** (đọc clipboard máy giảng viên qua IPC `clipboardReadText` → `/clipboard`; người dùng sau đó bấm Ctrl+V trong khung để dán) và **"Lấy clipboard máy này"** (`/clipboard-get` → nhận `CLIPBOARD` → ghi vào clipboard máy giảng viên qua IPC `clipboardWriteText` + thông báo "Đã chép N ký tự"). Máy đang thi → 2 nút mờ.
+- Vi phạm `USB_DEVICE` có nhãn "Cắm thiết bị USB" ở trang Bài kiểm tra.
+
+---
+
+## 11. HỒ SƠ CHUYÊN CẦN, BIỂU ĐỒ, THỜI GIAN DÙNG ỨNG DỤNG & NGOẠI LỆ (v1.13, `docs/03` Mục 18)
+
+- **Trang Lớp học → chi tiết lớp** thêm 2 tab:
+  - **Chuyên cần**: bảng người × buổi (ô màu: có mặt xanh, trễ vàng, vắng đỏ, có phép tím, ô sửa tay có chấm); cột tổng (có mặt / trễ / vắng / có phép / tỉ lệ) + huy hiệu **Cần chú ý**; lọc "Chỉ người cần chú ý", tìm theo mã / tên; bấm ô → menu đổi trạng thái (Tự động / Có mặt / Trễ / Vắng / Vắng có phép + ghi chú) → 18.2; bấm tên → **hồ sơ** (ngăn bên phải: thẻ số liệu, lịch sử từng buổi, điểm các bài kiểm tra, bài tập đã nộp / trễ). Nút **Xuất Excel** (sheet "Chuyên cần" ma trận + sheet "Tổng hợp").
+  - **Thống kê**: biểu đồ cột tỉ lệ chuyên cần theo buổi (đường ngưỡng 80 %), cột điểm TB từng bài kiểm tra, cột chồng sự kiện theo buổi (vi phạm, ứng dụng bị chặn, giơ tay, tin nhắn), thẻ tổng (số buổi, tỉ lệ TB, số người cần chú ý). Vẽ bằng SVG / CSS (không thêm thư viện); hàm dựng số liệu biểu đồ tách module thuần có test.
+- **Báo cáo buổi → tab "Ứng dụng"** (18.5): thanh ngang top ứng dụng của cả phòng (thời gian, số máy, nhãn "Bị chặn" theo chính sách), bảng từng máy (top ứng dụng); xuất Excel thêm sheet "Ứng dụng". Thẻ tổng quan báo cáo thêm "Ứng dụng dùng nhiều".
+- **Hộp Kiểm soát ứng dụng**: chế độ **Tắt / Chặn danh sách / Chỉ cho phép danh sách** (đã có) + **mẫu soạn sẵn** để thêm nhanh vào danh sách (Lập trình: Code.exe, devenv.exe, idea64.exe, pycharm64.exe, eclipse.exe, codeblocks.exe, devcpp.exe, netbeans64.exe, sublime_text.exe, notepad++.exe, WindowsTerminal.exe, cmd.exe, powershell.exe; Trình duyệt: chrome.exe, msedge.exe, firefox.exe; Văn phòng: WINWORD.EXE, EXCEL.EXE, POWERPNT.EXE, AcroRd32.exe; Mạng xã hội / game – gợi ý cho chế độ chặn: Zalo.exe, Discord.exe, Telegram.exe, Messenger.exe, steam.exe, EpicGamesLauncher.exe, RiotClientServices.exe, LeagueClient.exe) + mục **Ngoại lệ theo máy**: chọn máy → "Miễn hoàn toàn" hoặc "Cho phép thêm" (danh sách riêng) + ghi chú → 18.6. Thẻ máy có ngoại lệ hiện huy hiệu nhỏ "Ngoại lệ".
+
+---
+
+## 12. PHÂN TÁCH GIAO DIỆN QUẢN TRỊ VIÊN / GIẢNG VIÊN (vai trò nghiệp vụ)
+
+**Quy tắc:** ADMIN quản trị **toàn hệ thống** (tài khoản, phòng, máy trạm, cảnh báo, lịch vận hành, nhật ký, hỗ trợ kỹ thuật); TEACHER **điều hành giảng dạy** trong các phòng được phân công. Server trả **403 FORBIDDEN** ("Quản trị viên chỉ giám sát – thao tác giảng dạy do giảng viên thực hiện") khi ADMIN gọi thao tác giảng dạy: tạo / bắt đầu / kết thúc ca thi; tạo / phát / gia hạn / thu / kết thúc / xóa bài tập; sửa lớp + danh sách lớp, mã phòng, duyệt người vào; sửa chuyên cần; trả lời tin nhắn, đánh dấu đã đọc, hạ tay; **bắt đầu** trình chiếu (dừng vẫn được); bắt đầu / kết thúc buổi, sửa điểm danh; lưu chính sách ứng dụng + ngoại lệ; lịch `START_EXAM` / `END_EXAM` / `START_SESSION` / `END_SESSION` / `FOCUS_ON` / `FOCUS_OFF`. Admin App **không đưa ra** các thao tác đó cho ADMIN (Server cũ vẫn cho phép thì cũng không sao – giao diện chỉ không hiện nút).
+
+**ADMIN vẫn được:** mọi GET (xem), `POST /computers/commands` (khóa / mở khóa, bật / tắt / khởi động lại, Wake-on-LAN, `SEND_MESSAGE` thông báo một chiều), điều khiển từ xa, tiến trình, sơ đồ phòng, các trang quản trị, ngưỡng cảnh báo, lịch `WAKE_ON_LAN` / `SHUTDOWN` / `LOCK_SCREEN` / `UNLOCK_SCREEN`.
+
+### 12.1 Điều hướng (`components/layout/nav.tsx`)
+- `ADMIN_NAV`: **Toàn hệ thống** (Tổng quan hệ thống, Quản trị hệ thống, Cảnh báo & Bảo mật, Nhật ký hoạt động) → **Đào tạo** (**Giám sát đào tạo** `/training`) → **Hạ tầng & Vận hành** (Giám sát máy trạm, Hẹn giờ vận hành, Lịch sử lệnh) → **Hệ thống** (Cài đặt). Giảng viên giữ menu `NAV` cũ (không có `/training`).
+- ADMIN mở `/exams`, `/workspaces`, `/sessions`, `/classes` → chuyển hướng `/training?tab=exams|workspaces|sessions|classes` (`App.tsx`).
+- Trang chi tiết `/exams/:id`, `/workspaces/:id`, `/sessions/:id`, `/classes/:id` với ADMIN: breadcrumb "Đào tạo › Giám sát đào tạo › Chi tiết …" (`currentNav` + `crumbHref` → đúng tab), mục "Giám sát đào tạo" ở thanh bên được tô sáng, liên kết "← Danh sách …" về đúng tab (`lib/training.ts` – `listPathFor`).
+
+### 12.2 Trang Giám sát đào tạo (`pages/Training.tsx`, chỉ ADMIN, chỉ xem)
+- 4 tab (`?tab=`): **Phiên làm việc** (gộp `GET /rooms/{id}/sessions?limit=50` của mọi phòng, mới nhất trước – tên, phòng, lớp, người bắt đầu, bắt đầu, kết thúc + thời lượng, có mặt), **Bài kiểm tra** (`GET /exams?roomId=` từng phòng – mã, tiêu đề, phòng, trạng thái, người tạo nếu Server trả `createdBy`, nếu không thì giảng viên được phân công phòng, bắt đầu, số bài nộp), **Bài tập** (`GET /workspaces` không `roomId` = mọi phòng được phép – tên, phòng, trạng thái, người tạo, phát lúc, đã nộp / tổng), **Lớp học** (`GET /classes`, ADMIN nhận mọi lớp – tên, giảng viên phụ trách `ownerUsername`, số người, đã kích hoạt, ngày tạo). Bấm dòng → trang chi tiết tương ứng (chế độ giám sát). Tên tab / cột theo bộ từ (`useTerms`).
+- Bộ lọc **Phòng máy** (tất cả / 1 phòng; lớp học không gắn phòng nên bỏ qua bộ lọc phòng) và **Giảng viên** (tất cả / 1 người – dựng từ dữ liệu + `teacherUsernames` của phòng). 4 ô tổng hợp (theo bộ lọc, bấm để mở tab): phiên 7 ngày qua, bài kiểm tra đang diễn ra (`ACTIVE`/`ENDING`), bài tập đang chạy (`RUNNING`/`COLLECTING`), số lớp.
+- Phòng lỗi khi gọi riêng lẻ bị bỏ qua; chỉ báo lỗi (ErrorState + Thử lại) khi mọi phòng đều lỗi. Tải lại khi STOMP kết nối lại / bấm Làm mới. Hàm thuần gộp / sắp xếp / lọc ở `lib/training.ts` (có test).
+
+### 12.3 Chế độ giám sát ở trang chi tiết (`components/Oversight.tsx` – `useOversight`, `OversightCallout`)
+Đầu trang hiện Callout "Chế độ giám sát – chỉ xem. Thao tác giảng dạy do giảng viên phụ trách thực hiện." và ẩn mọi nút ghi; **xuất / tải file vẫn giữ**:
+- **Chi tiết ca thi**: ẩn Bắt đầu / Kết thúc; giữ Xuất CSV, Xuất Excel chi tiết, các tab điểm / vi phạm / chưa nộp / phân tích / câu hỏi.
+- **Chi tiết bài tập**: ẩn Phát đề, Gia hạn, Thu bài (cả nút trong cảnh báo quá hạn), Thu lại máy còn thiếu / Thu lại từng máy, Kết thúc, Xóa; giữ Tải file đề, Tải tất cả bài nộp, Tải từng bài.
+- **Báo cáo buổi**: ẩn ô chọn sửa điểm danh từng dòng (và không chạy bước chuyển sửa tay cũ từ `localStorage` lên Server); giữ Xuất Excel / PDF, các tab sự kiện, hội thoại (chỉ đọc), ứng dụng. Đổi phòng đang chọn không rời báo cáo.
+- **Chi tiết lớp**: ẩn Đổi tên, Xóa lớp, Đổi mã kích hoạt, Nhập danh sách, Thêm người, cột Thao tác (Đặt lại PIN / Xóa); tab Chuyên cần (`ClassAttendanceTab readOnly`) không mở menu sửa ô (vẫn xem hồ sơ, xuất Excel); giữ Hướng dẫn kích hoạt (in / sao chép), tab Thống kê.
+
+### 12.4 Trang Giám sát máy trạm (`Dashboard`) với ADMIN
+- Giữ: Điều khiển, Tiến trình, Khóa / Mở khóa, Bật cả phòng / Khởi động lại / Tắt cả phòng, Gửi tin nhắn (thông báo một chiều `SEND_MESSAGE`), **Nhật ký chặn** (chỉ đọc), thanh chọn nhiều máy (khóa, mở khóa, gửi tin nhắn, bật / khởi động lại / tắt).
+- Bỏ: **Kiểm soát ứng dụng** (`FocusModeButton`), **Trình chiếu** (header, thanh chọn nhiều máy, mục "Trình chiếu màn hình máy này" trên thẻ / sơ đồ và nút trong cửa sổ Điều khiển), nút **Tin nhắn / Hội thoại** trên thẻ máy và trong menu, banner buổi học, bảng giơ tay.
+- `AppShell`: ADMIN không nạp hội thoại / giơ tay (`useConversationFeed(null)`) → không chuông, không thông báo "Trả lời", không gọi `messages/read`; không gắn `MessagesDrawer`; header không có nút Tin nhắn.
+
+### 12.5 Hẹn giờ (`pages/Schedules.tsx`, `lib/schedule.ts`)
+- Form của ADMIN chỉ có **Bật máy (WOL) / Tắt máy / Khóa màn hình / Mở khóa màn hình** (`actionsFor(true)`); form giảng viên không đổi (mọi hành động trừ Tắt máy).
+- Lịch giảng dạy do giảng viên tạo (`isTeachingScheduleAction`) hiện với ADMIN ở dạng **chỉ xem**: công tắc bị khóa, ẩn Chạy ngay / Sửa, huy hiệu "Chỉ xem"; **Xóa vẫn được**.
+
+### 12.6 Tổng quan hệ thống (`AdminOverview`)
+"Thông báo toàn hệ thống" dùng `POST /computers/commands` `SEND_MESSAGE` (được phép), không dùng `POST /computers/{id}/messages`. Thao tác nhanh thêm lối tắt **Giám sát đào tạo**.
+
+- Kiểm thử: `components/layout/nav.test.ts` (ADMIN_NAV có `/training` ở nhóm "Đào tạo" sau "Toàn hệ thống", breadcrumb trang chi tiết), `lib/training.test.ts` (gộp / sắp xếp / lọc / đếm), `lib/schedule.test.ts` (hành động hẹn giờ theo vai trò).
+
+---
+
+## 13. CHỐNG GIAN LẬN: ĐIỂM RỦI RO + BẰNG CHỨNG + XEM XÉT (v1.15, `docs/03` Mục 19)
+
+Thành phần: `components/IntegrityPanel.tsx` (tab, ngăn chi tiết, form kết luận, hook `useExamIntegrity`), `components/EvidenceViewer.tsx` (tải ảnh, ảnh thu nhỏ, trình xem ảnh), hàm thuần `lib/integrity.ts` (có test `lib/integrity.test.ts`).
+
+- **ExamDetail → tab "Giám sát gian lận"** (hiện khi ca `ACTIVE` / `ENDING` / `FINISHED`; ẩn khi `DRAFT`). Server cũ trả **404** ở `GET /exams/{id}/integrity` → ẩn tab, không báo lỗi, không đăng ký topic mới.
+  - 5 ô thống kê (bấm để lọc): **Rủi ro cao**, **Rủi ro trung bình**, **Rủi ro thấp**, **Chưa xem xét** (`pendingReviews`, kèm số ảnh bằng chứng), **Đã kết luận gian lận**.
+  - Bộ lọc: mức (Tất cả / Cao / Trung bình / Thấp / Không có dấu hiệu), công tắc **"Chỉ chưa xem xét"**, ô tìm máy / mã / tên (bỏ dấu).
+  - Bảng (sắp điểm rủi ro giảm dần rồi tên máy): Máy, Người làm (tên + mã; chưa nộp → "Chưa nộp bài"), Điểm rủi ro (số + thanh + huy hiệu mức – **HIGH đỏ, MEDIUM cam, LOW vàng, NONE xám**), chip từng loại vi phạm × số lần + "N chưa xem xét", số ảnh, Kết luận, nút **"Xem"** (bấm cả dòng cũng mở ngăn).
+  - Cập nhật trực tiếp: `/topic/exams/{id}/alerts`, `/evidence`, `/integrity` → gom tải lại 19.1 tối đa 1 lần / 1,5 s; ngăn chi tiết đang mở của máy đó tải lại 19.2 (gom 1,5 s). Tải lại khi STOMP kết nối lại.
+  - Nút **"Chụp màn hình tất cả máy"** (19.6 body `{}`) – chỉ giảng viên, chỉ khi ca `ACTIVE` / `ENDING`. Thông báo: "Đã gửi yêu cầu chụp màn hình tới N máy" + số máy ngoại tuyến / vừa được chụp (chờ 10 giây); 409 → "Chỉ chụp được khi bài thi đang diễn ra."
+- **Ngăn chi tiết 1 người** (bên phải, Esc / bấm nền để đóng):
+  - Đầu ngăn: điểm rủi ro lớn + huy hiệu mức; bảng phân tích (loại × số lần × điểm, tổng tối đa 100) + ghi chú cách tính (trọng số lấy từ `weights`; lần 1 đủ trọng số, lần 2 +50 %, từ lần 3 gấp đôi; chỉ tính vi phạm chưa bỏ qua; INFO không tính).
+  - **Dòng thời gian** dọc theo `offsetSeconds` ("Phút 12:30", phút có thể ≥ 60) + giờ thực, biểu tượng theo loại; vi phạm `INFO` màu xám + huy hiệu **"Không tính điểm"**; `DISMISSED` gạch ngang + mờ; huy hiệu trạng thái (Chưa xem xét / Đã xác nhận / Đã bỏ qua (báo nhầm)).
+  - Ảnh bằng chứng thu nhỏ: tải bằng http có token (`responseType: 'blob'`) → object URL, **chỉ tải khi cuộn tới** (IntersectionObserver), dùng chung bộ nhớ với trình xem ảnh, **thu hồi mọi URL khi đóng ngăn / đổi người**.
+  - Nút xem xét (giảng viên, chỉ vi phạm WARN): **"Xác nhận vi phạm"**, **"Bỏ qua (báo nhầm)"**, **"Đặt lại"** (ẩn nút trùng trạng thái hiện tại) → 19.4, cập nhật dòng bảng + ngăn.
+  - Mục **"Ảnh chụp theo yêu cầu"** (`manualEvidence`, giờ chụp + người yêu cầu); nút **"Chụp màn hình ngay"** cho máy này ở đầu ngăn (ca `ACTIVE` / `ENDING`, giảng viên) → 19.6 `{computerIds:[id]}`; ảnh tự hiện khi về (topic evidence).
+  - **Form kết luận**: Không vi phạm / Cảnh cáo / Gian lận; ô **"Hủy điểm bài làm (tính 0 điểm)"** chỉ khi chọn Gian lận; ghi chú ≤ 500 ký tự (bộ đếm); **"Lưu kết luận"** / **"Xóa kết luận"** → 19.5; phản hồi cập nhật cả dòng bảng lẫn ngăn. Form không bị ghi đè khi đang sửa dở.
+- **Trình xem ảnh** (lightbox, z cao nhất): phóng to / thu nhỏ (nút, phím `+` / `-`, bấm ảnh), ảnh trước / sau trong cùng người (nút, ←/→, theo thời gian chụp), thông tin: thời điểm + phút thứ, loại (hoặc "Chụp theo yêu cầu"), tiến trình + tiêu đề cửa sổ đang mở, số màn hình (> 1 tô cam), dung lượng; ghi chú **"Vùng bài thi bị che đen để bảo vệ đề."**. **Esc chỉ đóng trình xem ảnh**: bắt ở pha capture + `preventDefault`, ngăn chi tiết bỏ qua phím có `defaultPrevented`.
+- **Bảng điểm + Excel**: khi Server mới (có `riskScore` hoặc có dữ liệu 19.1) thêm cột **Điểm rủi ro, Mức, Kết luận, Điểm sau xử lý** (ưu tiên số liệu 19.1 trực tiếp; CHEATING + hủy điểm → 0, tô đỏ khi khác điểm bài). "Xuất Excel chi tiết" thêm 4 cột ở sheet "Bảng điểm" và sheet **"Gian lận"** (mỗi vi phạm 1 dòng, cả INFO: STT, Máy, Người làm, Thời điểm, Phút thứ, Loại vi phạm, Mức (Tính điểm / Không tính điểm), Chi tiết, Trạng thái xem xét, Có ảnh) – tải 19.2 từng máy, tối đa 4 yêu cầu song song. Server cũ → file như cũ.
+- **Thẻ máy (Giám sát)**: máy đang `IN_EXAM` có `riskLevel` MEDIUM / HIGH trong alert mới nhất (của đúng ca đang theo dõi) → huy hiệu nhỏ **"Rủi ro TB"** (cam) / **"Rủi ro cao"** (đỏ) (`alertStore.risk`, xóa khi đăng xuất).
+- **Còi / popup**: alert `severity: "INFO"` không hú còi, không popup, không nhấp nháy thẻ, không tăng chuông (vẫn cập nhật mức rủi ro và vẫn có trong tab Vi phạm).
+- **ADMIN** (chế độ giám sát): xem được hết (kể cả ảnh, kết luận, ghi chú), **ẩn** nút xem xét, form kết luận (chỉ hiện kết luận đã lưu) và mọi nút chụp màn hình.
+
+---
+
+## 14. BÀI TẬP LẬP TRÌNH JAVA: CHẤM TỰ ĐỘNG + PHÂN TÍCH ĐỘ GIỐNG (v1.16, `docs/03` Mục 20)
+
+Thành phần: `components/GradingPanel.tsx` (hook `useWorkspaceGrading`, tab "Chấm điểm", ngăn chi tiết 1 bài, form sửa điểm tay, trình sửa cấu hình `GradingConfigEditor` dùng chung, hộp "Cấu hình chấm" + "Chạy lời giải mẫu"), `components/SimilarityPanel.tsx` (tab "Độ giống", màn so sánh 2 cột), hàm thuần `lib/grading.ts` + `lib/similarity.ts` (có test).
+
+**Nguyên tắc về code giống nhau (bắt buộc):** code giống nhau có thể hoàn toàn hợp lệ. Giao diện không bao giờ dùng từ mang tính kết luận ("chép bài" chỉ xuất hiện trong nút đánh giá của chính giảng viên), luôn hiện nguyên văn câu: *"Giống nhau không có nghĩa là chép bài – bài đơn giản thường có lời giải giống nhau. Hãy xem đoạn giống rồi tự quyết định."*, giải thích mỗi cặp bằng `reasons` của Server, hiện mức giống chung của lớp, và mức LOW được ghi rõ là **"Giống ở mức thường gặp"**. Hệ thống không tự trừ điểm.
+
+- **Tạo bài tập:** mục tùy chọn **"Chấm tự động (Java)"** (công tắc). Bật → hiện trình sửa cấu hình (giống hộp "Cấu hình chấm", không có "Chạy lời giải mẫu"); lỗi cấu hình hiện chung danh sách lỗi của form ("Chấm tự động – …"). Sau khi tạo (15.1) gọi `PUT /workspaces/{id}/grading` `{config, regrade:false}`; lỗi → cảnh báo "Chưa lưu được cấu hình chấm tự động" (bài tập vẫn được tạo). Danh sách bài tập hiện huy hiệu **"Chấm tự động"** khi `gradingEnabled`.
+- **WorkspaceDetail** gọi `GET /workspaces/{id}/grading` khi mở trang: **404 (Server cũ) → ẩn 2 tab**, giữ giao diện như v1.10. Server mới → khung bảng thành 3 tab: **"Từng máy"** (bảng cũ + cột **"Điểm"**: điểm cuối `x/thang`, bút nếu sửa tay, huy hiệu "Đang chờ chấm"/"Đang chấm" khi đang chấm, bấm → tab Chấm điểm), **"Chấm điểm"**, **"Độ giống"**.
+- **Tab "Chấm điểm"** (20.1 + 20.4):
+  - `javaAvailable=false` → cảnh báo vàng "Máy chủ không có Java (JDK) – chưa chấm tự động được".
+  - Dòng tóm tắt cấu hình (thang điểm, số test, kiểu so sánh, ms/test, lớp main) + phiên bản Java; nút **"Chấm lại tất cả"** (hộp xác nhận "Chấm lại tất cả?", 20.6 body `{}`) và **"Cấu hình chấm"**.
+  - 5 ô thống kê: **Đã chấm** (x/số bài nộp), **Đang chờ**, **Lỗi biên dịch**, **Điểm trung bình**, **Đạt điểm tối đa**.
+  - Bảng: Máy, Người làm, Trạng thái (Đang chờ chấm / Đang chấm / Đã chấm / Lỗi biên dịch / Không có mã nguồn / Lỗi hệ thống; chưa chấm → "Chưa chấm"), Test đạt `x/y`, Điểm máy chấm, Điểm cuối (bút + tooltip ghi chú khi sửa tay), Chấm lúc, nút **"Xem"** (bấm cả dòng cũng mở ngăn). Điểm hiển thị dấu phẩy thập phân, tối đa 2 số lẻ (vd. `7,35/10`).
+  - Cập nhật trực tiếp: `/topic/workspaces/{id}/grading` (chỉ đăng ký khi Server hỗ trợ) → áp ngay trạng thái/điểm lên dòng, gom tải lại 20.4 tối đa 1 lần / 1 s; số bài nộp (topic progress) đổi → tải lại 20.4; STOMP kết nối lại → tải lại 20.1 + 20.4. Sự kiện `type:"SIMILARITY_DONE"` → tab Độ giống tải lại.
+- **Ngăn chi tiết 1 bài** (20.5, bên phải, Esc / bấm nền để đóng – bỏ qua phím có `defaultPrevented`): trạng thái, test đạt, điểm máy chấm, điểm cuối, lớp main, giờ chấm; khối code **lỗi biên dịch** (hoặc thông báo lỗi hệ thống); "Không có mã nguồn" → cảnh báo; **từng test** (tên, nhãn "ẩn", trạng thái màu: Đạt / Sai kết quả / Quá thời gian / Lỗi khi chạy / Đầu ra quá lớn, thời gian, điểm đạt/điểm test) – bấm mở xem **Dữ liệu vào**, **Mong đợi** | **Thực tế** cạnh nhau có số dòng, **dòng khác nhau tô đỏ nhạt** (so theo vị trí dòng, theo kiểu so sánh của cấu hình – `lineDiff`), **stderr**. Nút **"Chấm lại bài này"** (20.6 `{computerIds:[id]}`). Form **"Sửa điểm tay"**: điểm (0 – thang điểm, nhận `8,5`), ghi chú ≤ 500 ký tự, **"Lưu điểm"** / **"Bỏ sửa tay"** (20.7). Ngăn tự tải lại khi trạng thái bài này đổi.
+- **Hộp "Cấu hình chấm"** (20.2): Điểm tối đa (1–100), Thời gian mỗi test (500–10 000 ms), Lớp main (trống = tự tìm), Cách so sánh đầu ra (**Theo dòng** / **Theo từ** / **Chính xác tuyệt đối**, có giải thích), danh sách test (1–50: **"Thêm test"**, lên / xuống / xóa, tên ≤ 60, điểm 1–100, công tắc "Ẩn", textarea mono dữ liệu vào / kết quả mong đợi ≤ 64 KB). Kiểm tra phía client giống Server (`draftToConfig`), lỗi 400 của Server hiện nguyên văn trong hộp.
+  - **Lời giải mẫu** (20.3): "Dán code" hoặc "Chọn file .java" (`<input type=file multiple accept=.java>`, đọc dạng text; ≤ 20 file, tổng ≤ 200 KB) → **"Chạy lời giải mẫu"** (gửi kèm cấu hình đang sửa) → lỗi biên dịch hiện khối code; thành công → dưới từng test hiện trạng thái, thời gian, đầu ra, stderr và nút **"Dùng làm kết quả mong đợi"**; nút **"Dùng tất cả làm kết quả mong đợi"** (bỏ qua test lỗi khi chạy / quá giờ). Kết quả ghép theo test (đổi thứ tự test vẫn đúng).
+  - **"Lưu cấu hình"**: đã có bài nộp → hỏi **"Chấm lại bài đã nộp?"** ("Chỉ lưu" / "Lưu và chấm lại" → `regrade`). Nút **"Tắt chấm tự động"** (`config: null`, có xác nhận).
+- **Tab "Độ giống"** (20.8 + 20.9):
+  - Câu nguyên tắc (khung nhẹ, in nghiêng) ở đầu tab và trong màn so sánh.
+  - Nút **"Phân tích độ giống"** (giảng viên; cần ≥ 2 bài nộp; 409 → hiện thông báo Server) → trạng thái "Đang phân tích..." tới khi nhận `SIMILARITY_DONE` (dự phòng hỏi lại mỗi 4 s khi `status = RUNNING`).
+  - Thanh mức nền: **"Mức giống chung của lớp: trung vị 41% · 90% số cặp dưới 63%"**.
+  - Danh sách cặp nhóm theo mức: **"Nghi vấn cao – cần xem"**, **"Cần xem"**, **"Giống ở mức thường gặp"** (kèm giải thích mức), trong nhóm sắp theo % cấu trúc giảm dần. Mỗi cặp: 2 người (tên + mã, tên máy), % cấu trúc, % nguyên văn, lý do (gạch đầu dòng từ `reasons`), trạng thái xem xét (Chưa xem xét / Không chép (giống do đề) / Nghi chép) + ghi chú. Công tắc **"Chỉ chưa xem xét"**. Mục **"Không so sánh"** (bài quá ngắn…).
+- **Màn so sánh 2 cột** (20.10 + 20.11, toàn màn hình, Esc đóng – bỏ qua phím có `defaultPrevented`): mỗi bên có tên người, ô chọn file (kèm số đoạn giống của file; mặc định file nhiều đoạn giống nhất), số dòng; mỗi đoạn trùng **1 màu riêng** (bảng 8 màu xoay vòng) ở cả hai bên; **bấm đoạn ở một bên → bên kia mở đúng file và cuộn tới đoạn tương ứng**; cột phải: câu nguyên tắc, lý do, danh sách đoạn giống (bấm → cuộn cả 2 bên), đánh giá: ghi chú ≤ 500 ký tự + **"Không chép (giống do đề)"** / **"Nghi chép"** / **"Đặt lại"** → cập nhật thẻ cặp ngay.
+- **ADMIN** (chế độ giám sát): xem được tất cả (bảng điểm, chi tiết, cấu hình tóm tắt, độ giống, màn so sánh, đánh giá + ghi chú đã lưu) nhưng **ẩn** "Cấu hình chấm", "Chấm lại tất cả", "Chấm lại bài này", form sửa điểm, "Phân tích độ giống" và các nút đánh giá.
+
+---
+
+## 15. NGÂN HÀNG CÂU HỎI + MA TRẬN ĐỀ + MÃ ĐỀ THEO CHỖ NGỒI (v1.17, `docs/03` Mục 21)
+
+Thành phần: `pages/QuestionBank.tsx` (route `/question-bank`), `components/QuestionEditor.tsx` (hộp "Soạn câu hỏi"), `components/QuestionImportDialog.tsx` (hộp "Nhập câu hỏi"), `components/BankExamBuilder.tsx` (tab "Từ ngân hàng câu hỏi" của hộp Tạo ca thi), `components/ExamVariantsPanel.tsx` (thẻ "Đề thi", tab "Mã đề", hộp xem đề), `components/VariantSeatMap.tsx` (sơ đồ chỗ ngồi tô màu theo mã đề), `store/qbankStore.ts` (Server có hỗ trợ không); hàm thuần `lib/questionBank.ts`, `lib/examMatrix.ts` (có test), `lib/examValidator.ts` mở rộng `sections` / `variants` / `source` + trường câu `bankId` / `topic` / `difficulty`.
+
+**Quyền:** ngân hàng KHÔNG gắn phòng. Giảng viên đọc câu của mình + câu người khác bật "Dùng chung", chỉ sửa / xóa câu của mình. ADMIN xem mọi câu, **ẩn mọi nút ghi** (Soạn, Nhập, Sửa, Nhân bản, Xóa, công tắc Dùng chung, chọn nhiều, tạo đề) – còn "Xuất Excel" và "Làm mới"; đầu trang có Callout chế độ giám sát. **Server cũ** (404/405 ở `GET /question-bank/topics`) → ẩn mục điều hướng, trang hiện "Máy chủ chưa hỗ trợ ngân hàng câu hỏi", hộp Tạo ca thi chỉ còn luồng file JSON (không có thanh tab).
+
+### 15.1 Trang "Ngân hàng câu hỏi"
+- Điều hướng: giảng viên nhóm **Điều hành** ngay sau "Bài kiểm tra"; ADMIN nhóm **Đào tạo** sau "Giám sát đào tạo" (`nav.tsx`, `navFor(admin, qbankSupported)`).
+- Đầu trang: **Làm mới**, **Xuất Excel** (mọi câu đang lọc, tải 21.1 từng trang 200 câu → cùng mẫu nhập), **Nhập câu hỏi**, **Soạn câu hỏi**.
+- Cột trái "Chủ đề" (21.2): **Tất cả chủ đề** + mỗi chủ đề (tổng số câu, Dễ / TB / Khó, "của tôi N" khi có câu dùng chung). Phạm vi (giảng viên): **Của tôi / Dùng chung / Tất cả**.
+- Bộ lọc: độ khó (Mọi độ khó / Dễ / Trung bình / Khó), loại câu, ô tìm "Tìm trong nội dung câu hỏi..." (gộp 300 ms), công tắc **"Chỉ câu lệch độ khó"**. Phân trang 50 câu ("Trang trước" / "Trang sau").
+- Bảng: ô chọn (chỉ câu của mình), Nội dung (#id, rút gọn 2 dòng, biểu tượng ảnh; dòng phụ "chủ đề · loại câu" và "· của gv.nam" với câu người khác – gộp để bảng vừa màn 1440 px, không cuộn ngang), Độ khó (huy hiệu **Dễ xanh / Trung bình vàng / Khó đỏ**), **Độ khó thực tế** ("32% đúng · 45 lượt", huy hiệu độ khó thực tế khi ≥ 10 lượt, cảnh báo cam **"Gắn Dễ nhưng thực tế Khó"** khi lệch, "Đã dùng trong N ca"), Điểm, Dùng chung (công tắc với câu của mình → 21.6 `SHARE`/`UNSHARE` 1 câu; câu người khác: huy hiệu "Dùng chung"), thao tác: câu của mình **Sửa / Nhân bản / Xóa** (Nhân bản = mở hộp soạn điền sẵn, lưu thành câu mới); câu dùng chung của người khác **"Nhân bản về kho của tôi"** (21.3 ngay, `shared:false`).
+- Chọn nhiều → thanh "Đã chọn N câu": **Dùng chung / Bỏ dùng chung / Đổi chủ đề / Đổi độ khó / Xóa / Bỏ chọn** (21.6; báo "Bỏ qua N câu không phải của bạn" theo `skipped`). Xóa có hộp xác nhận ("Ca thi đã tạo vẫn giữ bản sao câu hỏi").
+- Ngưỡng độ khó thực tế giống Server: `attempts < 10` → chưa đủ dữ liệu; tỉ lệ đúng ≥ 0,7 Dễ, ≥ 0,4 Trung bình, còn lại Khó (`actualDifficultyOf`).
+
+### 15.2 Hộp "Soạn câu hỏi" (`QuestionEditor`)
+- Loại câu (Chọn 1 / Chọn nhiều / Đúng/Sai / Trả lời ngắn), nội dung, phương án 2–6 (ô tròn / ô vuông đánh dấu đúng, **Đưa lên / Đưa xuống / Xóa phương án**, "Thêm phương án"; chữ cái A–F tự đánh lại khi sắp xếp), Đúng/Sai: chọn "Đúng" / "Sai", Trả lời ngắn: tối đa 10 cách viết ("Thêm cách viết"), Chủ đề (ô gợi ý theo chủ đề có sẵn), Điểm (0,25–100, nhận dấu phẩy), Độ khó, công tắc Dùng chung, Ảnh minh họa PNG/JPEG ≤ 512 KB ("Chọn ảnh" / "Đổi ảnh" / "Bỏ ảnh").
+- Bên phải: **Xem trước (như sinh viên thấy)** – không tô đáp án; dòng "Đáp án: …" tách riêng (chỉ giảng viên thấy).
+- Kiểm tra bằng validator chung (`draftToContent` → `checkQuestionBody`), lỗi hiện sau lần bấm lưu đầu tiên. Nút **Lưu** / **Lưu và soạn câu tiếp** (giữ chủ đề, độ khó, loại, điểm, Dùng chung). 409 `DUPLICATE` → hiện nguyên văn thông báo Server ở chân hộp.
+
+### 15.3 Hộp "Nhập câu hỏi" (`QuestionImportDialog`)
+- Nhận **.xlsx theo mẫu** (sheet đầu, dòng 1 là tiêu đề – cột tìm theo tên, không phân biệt hoa thường / dấu: Chủ đề, Độ khó, Loại, Câu hỏi, A–F, Đáp án, Điểm) hoặc **.json** đề v1.9 (giữ `topic` / `difficulty` nếu câu có). Nút **"Tải file mẫu"** (`MauNganHangCauHoi.xlsx`, 4 dòng ví dụ đủ 4 loại câu).
+- Excel: Loại / Độ khó nhận nhãn tiếng Việt hoặc mã (Dễ, Trung bình, TB, Khó, EASY…; Chọn 1, Chọn nhiều, Đúng/Sai, Trả lời ngắn / Điền ngắn, SINGLE…); thiếu Loại → tự suy; phương án tự thêm tiền tố "A. "; Chọn nhiều "AC" / "A, C"; Đúng/Sai "Đúng" / "Sai"; Trả lời ngắn nhiều cách viết cách nhau bởi `|` (hoặc `;`).
+- Xem trước từng dòng: số dòng, câu hỏi, chủ đề / độ khó (giá trị mặc định in nghiêng), loại, trạng thái **Hợp lệ** / **Lỗi: lý do** / **Trùng dòng N** (cùng cách chuẩn hóa content_hash). Chọn **Chủ đề mặc định**, **Độ khó mặc định**, **Dùng chung** → **"Nhập N câu"** (lô ≤ 500 câu / lần gọi 21.7) → kết quả "Đã nhập N câu hỏi" + danh sách câu trùng trong kho (#id) và câu Server từ chối (theo số dòng file).
+- **Xuất Excel** dùng đúng mẫu này (`exportSheet`) → sửa rồi nhập lại được (có test khứ hồi).
+
+### 15.4 Tạo ca thi (`CreateExamModal`)
+- 2 tab **"Từ ngân hàng câu hỏi"** (mặc định nếu kho nhìn thấy có câu) / **"Từ file JSON"** (như cũ; đề JSON có `sections` / `variants` / `source` được gửi nguyên). Kho trống → hướng dẫn mở trang Ngân hàng câu hỏi.
+- **Ma trận đề**: mỗi dòng Chủ đề ▾, Độ khó ▾ (gồm "Mọi độ khó"), Số câu, Điểm/câu (trống = "Giữ nguyên" điểm từng câu), cột **Kho**: "Kho có N câu" (xanh) / "Kho có N câu – thiếu M" hoặc thông báo của 21.9 (đỏ). Con số lấy từ 21.9 (gộp 400 ms, chỉ gọi khi ma trận hợp lệ phía client, chỉ dùng kết quả khớp đúng ma trận đang hiển thị); trước khi có kết quả dùng ước tính từ 21.2. Kiểm phía client giống Server: 1–20 dòng, số câu 1–100, Σ ≤ 100, điểm 0,25–100, **"Dòng 2 trùng phạm vi với dòng 1"** (cùng chủ đề không phân biệt hoa thường, một dòng "Mọi độ khó" hoặc trùng độ khó). Nút **"Thêm dòng"** và ô chọn **"Thêm nhanh theo chủ đề…"** (1 dòng cho mỗi độ khó kho có câu). Tổng: "Mỗi máy nhận N câu", "Tổng điểm".
+- **Cách phát đề**: **"Mỗi máy một đề ngẫu nhiên (cùng ma trận)"** / **"Theo mã đề – K mã, xếp theo chỗ ngồi"** + **Số mã đề** 2–8 (mặc định 4) + ghi chú "Từ 4 mã đề trở lên, cả máy ngồi chéo cũng khác mã đề" + **sơ đồ chỗ ngồi thu nhỏ tô màu theo mã đề dự kiến** (sơ đồ `GET /rooms/{id}/layout`, Server cũ → dựng từ RoomDto/ComputerDto; máy chưa xếp chỗ liệt kê riêng).
+- Công thức tô màu (`lib/examMatrix.ts`, giống hệt Server): có chỗ (r, c) 0-based → K = 2: `(r + c) mod 2`; K ≥ 3: `(c + 2r) mod K`; máy chưa xếp chỗ: lần lượt theo `computerId`, mã đang ít máy nhất (hòa → mã nhỏ). Mã đề = `101 + k`. Bảng 8 màu cố định theo mã đề. Test kiểm lưới 20×20, K = 2..8: trên/dưới/trái/phải luôn khác mã; K ≥ 4 cả 8 máy xung quanh khác mã.
+- Nút "Tạo ca thi" → 21.8 `{roomId, title, durationMinutes, matrix, mode, variantCount?}`; lỗi 400 hiện nguyên văn trong hộp.
+
+### 15.5 Chi tiết ca thi
+- Thẻ **"Đề thi"** (khi đề có `sections` / `variants` / `source`): Nguồn ("Ngân hàng câu hỏi · ma trận N dòng" / "File JSON"), Cách phát đề, Mỗi máy nhận N câu (kho của đề M câu), bảng ma trận (chủ đề, độ khó, số câu, điểm/câu, kho của dòng). Tiêu đề phụ và hộp xác nhận Bắt đầu tính số câu mỗi máy = Σpick.
+- Chế độ MÃ ĐỀ: tab **"Mã đề"** (21.10, tải lại khi đổi trạng thái / "Làm mới"): Callout "Phân bổ dự kiến…" khi `planned`, sơ đồ chỗ ngồi tô màu, chú giải số máy mỗi mã, thẻ mỗi mã đề (danh sách máy + nút **"Xem đề"**).
+- **Xem đề** (21.11, hộp "Đề thi – Mã đề 102" / "Đề của máy PC05"): có đáp án, đúng thứ tự câu & chữ cái phương án như máy thấy, kèm chủ đề / độ khó. Bảng điểm: chế độ PER_MACHINE mỗi dòng có nút "Xem đề" (aria-label "Xem đề của máy …", theo `computerId`); chế độ MÃ ĐỀ nút mở đề của mã máy đó nhận.
+- Bảng điểm, CSV và "Xuất Excel chi tiết" thêm cột **"Mã đề"** (sau Họ tên) khi chế độ MÃ ĐỀ; sheet "Phân tích câu hỏi" thêm cột Chủ đề, Độ khó (gắn nhãn) khi có. Đề cũ: file như trước.
+- Tab **Phân tích**: mục **"So sánh giữa các mã đề"** (`byVariant` – bài nộp, TB, thấp, cao; cảnh báo **"Các mã đề có thể chưa tương đương"** khi chênh TB ≥ 1,5 điểm), mục **"Theo chủ đề"** (`byTopic` – tỉ lệ đúng, chủ đề yếu nhất trước); bảng "Độ khó từng câu" hiện độ khó gắn nhãn + chủ đề.
+- Danh sách ca thi: huy hiệu "K mã đề" / "Ma trận đề" theo `mode` (4.2).
+
+## 16. VIỆC NHỎ v1.18
+
+- **Người tạo** (`docs/03` 4.2/15.2 `createdByUsername`): "Giám sát đào tạo" hiện đúng người tạo bài kiểm tra / bài tập (Server cũ / tài khoản đã xóa → giảng viên phụ trách phòng, chữ mờ); tiêu đề phụ trang chi tiết bài kiểm tra / bài tập thêm "· Tạo bởi gv.nam".
+- **Buổi trống** (`lib/sessionFilter.ts`): buổi **đã kết thúc**, `presentCount = 0` và `participantCount = 0` (Server không có `presentCount` → không coi là trống). Trang Buổi học + tab Buổi học của "Giám sát đào tạo" mặc định **ẩn**; nút "Hiện N buổi trống" / "Ẩn N buổi trống" ở góc thẻ (nhớ trong `localStorage`); khi hiện: dòng mờ + nhãn "Trống". Chỉ còn buổi trống → "Chỉ có N buổi trống" + nút Hiện. Ô "Buổi 7 ngày qua" không tính buổi trống; ô chọn buổi trong Dòng thời gian của máy bỏ buổi trống.
+- **Ô chọn phòng có tìm kiếm** (`components/RoomPicker.tsx`, `lib/roomSearch.ts`): thay `<select>` ở thanh bên và bộ lọc phòng của "Giám sát đào tạo". Từ **6 phòng** trở lên hiện ô "Tìm trong N phòng…" (không phân biệt hoa thường / dấu; mọi từ phải khớp tên, dải IP, mô tả hoặc giảng viên phụ trách; tên phòng khớp xếp trước). Mỗi dòng: tên, dải IP, "trực tuyến/tổng"; ↑ ↓ Enter Esc; bấm ra ngoài để đóng; không khớp → "Không có phòng nào khớp …".
+
+
+## 17. ĐIỀU KHIỂN TỪ XA THÍCH ỨNG MẠNG (v1.18, `docs/03` Mục 17.4, `docs/05` Mục 17, ADR-021)
+
+- Nguồn dữ liệu: sự kiện `QUALITY` trên `/topic/remote/{id}/info` (`lib/remoteQuality.ts` `parseQualityEvent` – trường sai / thiếu → `null`, mode lạ → AUTO, level kẹp 0–4). Server cũ không gửi `QUALITY` → **không hiện gì mới** (cửa sổ như v1.17).
+- Thanh trên cửa sổ Điều khiển: sau "N fps" là huy hiệu **"~N ms"** (độ trễ khứ hồi Server ↔ máy trạm; xanh < 120 ms, vàng < 300 ms, đỏ ≥ 300 ms; tooltip: xếp hàng, khung/giây tới nơi, % khung bỏ, KB/s, cửa sổ). Không có `rttMs` (Admin cũ / chưa đo) → ẩn huy hiệu.
+- Ô **"Chất lượng"** (biểu tượng Gauge, `aria-label="Chất lượng truyền hình ảnh"`): Tự động / Nét nhất / Cân bằng / Tiết kiệm băng thông → SEND `/app/remote/{id}/quality {"mode"}`. Giá trị hiển thị luôn là `mode` Server báo (Server từ chối → tự quay lại). Tooltip: mức hiện tại ("Tự động · Cân bằng 1280×720") + giải thích chế độ + khác nút "1:1 nét nhất" (nút đó chỉ đổi cách hiển thị). Chỉ hiện khi đã nhận ít nhất 1 `QUALITY`. Server cũ trả `ERROR` cho `/quality` → `classifyStompError` = `quality-unsupported`, không ngắt kết nối.
+- **Nhớ lựa chọn** trong máy giáo viên (`localStorage` `labmaster.remote.quality`; AUTO = xóa khóa). Mở phiên: `QUALITY` đầu tiên có `mode` khác lựa chọn đã nhớ → gửi lựa chọn đó **1 lần** (Server cũng nhớ theo máy, nên thường đã khớp).
+- **Chip gợi ý** (`role=status`, tooltip là câu đầy đủ): AUTO và mức hiệu lực > 0 → "Tự giảm còn 1280×720" (tooltip "Mạng chậm – đã tự giảm còn 1280×720 để hình mượt hơn"); `agentLevel = null` liên tục ≥ 4 s → "Máy trạm bản cũ" (tooltip "…chỉ giảm số khung hình, chưa tự giảm độ nét"). Vài giây đầu phiên (Agent chưa kịp báo) **không** coi là bản cũ. Chế độ cố định (HIGH/BALANCED/LOW) → không gợi ý.
+- Thanh trên không xuống dòng ở 1366–1440 px: mọi nhãn `whitespace-nowrap`, chỉ chip gợi ý co lại (cắt chữ); dưới `2xl` ẩn IP và chữ của các nút clipboard / "Gửi văn bản" / "Chụp màn hình" (còn biểu tượng + tooltip + `aria-label`), dưới `xl` ẩn KB/s.

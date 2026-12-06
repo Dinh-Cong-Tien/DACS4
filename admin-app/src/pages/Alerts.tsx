@@ -1,13 +1,15 @@
 // Trang "Cảnh báo tài nguyên" (v1.3, docs/06 Mục 6.7): danh sách cảnh báo CPU/RAM/Ổ đĩa vượt ngưỡng,
 // xác nhận đã xem, cập nhật trực tiếp qua /topic/alerts; ADMIN chỉnh ngưỡng cảnh báo, giảng viên xem ngưỡng.
-import { AlertTriangle, BellRing, CheckCircle2, RefreshCw, RotateCcw, Save, SlidersHorizontal } from 'lucide-react';
+import { AlertTriangle, BellRing, CheckCircle2, Gauge, RefreshCw, RotateCcw, Save, SlidersHorizontal, Usb } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api/endpoints';
 import { apiError, errorMessage } from '../api/http';
 import { realtime, useConnection } from '../api/realtime';
 import type { AlertMetric, AlertRule, ResourceAlert, ResourceAlertEvent } from '../api/types';
 import { AlertTable, METRIC_ICON } from '../components/AlertTable';
-import { Badge, Button, Callout, Card, Empty, ErrorState, Loading, Page, PageHeader, Segmented, Toggle, cx, toast } from '../components/ui';
+import { Badge, Button, Callout, Card, Empty, ErrorState, Loading, Page, PageHeader, Segmented, Tabs, Toggle, cx, toast } from '../components/ui';
+import { UsbEventsPanel } from '../components/UsbEventsPanel';
 import { applyAlertEvent } from '../lib/alerts';
 import { RULE_LIMITS, ruleError, ruleSummary, sameRule } from '../lib/alertRules';
 import { createLatest } from '../lib/latest';
@@ -18,6 +20,32 @@ type Filter = 'OPEN' | 'ALL';
 const LIMIT = 200;
 
 export default function Alerts() {
+  // v1.12: tab "Thiết bị USB" (?tab=usb – chuông thông báo mở thẳng tab này)
+  const [params, setParams] = useSearchParams();
+  const tab: 'resource' | 'usb' = params.get('tab') === 'usb' ? 'usb' : 'resource';
+  const setTab = (t: 'resource' | 'usb') => setParams(t === 'usb' ? { tab: 'usb' } : {}, { replace: true });
+  const tabs = (
+    <Tabs
+      className="mb-4"
+      value={tab}
+      onChange={setTab}
+      items={[
+        { key: 'resource', label: 'Tài nguyên', icon: <Gauge /> },
+        { key: 'usb', label: 'Thiết bị USB', icon: <Usb /> },
+      ]}
+    />
+  );
+  if (tab === 'resource') return <ResourceAlerts tabs={tabs} />;
+  return (
+    <Page>
+      <PageHeader title="Thiết bị USB" subtitle="Thiết bị USB được cắm / rút trên máy trạm. Agent chỉ phát hiện và báo, không chặn được thiết bị." />
+      {tabs}
+      <UsbEventsPanel />
+    </Page>
+  );
+}
+
+function ResourceAlerts({ tabs }: { tabs: React.ReactNode }) {
   const admin = isAdmin(useAuth((s) => s.user));
   const conn = useConnection((s) => s.state);
   const [filter, setFilter] = useState<Filter>('OPEN');
@@ -95,6 +123,7 @@ export default function Alerts() {
           </Button>
         }
       />
+      {tabs}
 
       <div className="space-y-4">
         <RulesCard admin={admin} />

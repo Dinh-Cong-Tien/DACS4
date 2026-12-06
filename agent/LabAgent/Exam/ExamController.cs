@@ -32,6 +32,7 @@ internal sealed class ExamController : IDisposable
     private readonly OrphanWatch _vmOrphan = new();
     private readonly AckWaitTracker _ack = new();
     private readonly ViolationQueue _violations = new();
+    private readonly EvidenceService _evidence; // v1.15: screenshots for WARN violations / CAPTURE_EVIDENCE
 
     // VM_DETECTED: reported = sent successfully; inFlight = being sent or queued (never sent twice per examId)
     private readonly HashSet<int> _vmReportedExamIds = new();
@@ -60,6 +61,7 @@ internal sealed class ExamController : IDisposable
         _display = display;
         _ui = uiContext;
         _machineName = machineName;
+        _evidence = new EvidenceService(new ScreenEvidenceCapture(), (op, payload) => _client.SendAsync(op, payload));
         _display.ScreenCountChanged += OnScreenCountChanged;
         _tick.Tick += (_, _) => OnTick();
         _tick.Start();
@@ -201,7 +203,9 @@ internal sealed class ExamController : IDisposable
         int total = _session.Questions.Count;
         if (payload.Status == ExamResultPayload.Accepted && payload.Score is { } score)
         {
-            _kiosk!.ShowResult(score, ExamSession.CorrectCountFromScore(score, total), total);
+            // v1.9: trọng số điểm khác nhau → không suy ra được số câu đúng (-1 = chỉ hiện điểm)
+            int correct = _session.HasUniformPoints ? ExamSession.CorrectCountFromScore(score, total) : -1;
+            _kiosk!.ShowResult(score, correct, total);
         }
         else if (payload.Status == ExamResultPayload.Duplicate)
         {
@@ -211,6 +215,16 @@ internal sealed class ExamController : IDisposable
         {
             _kiosk!.ShowResultWithoutScore($"{Core.AgentTerms.Current.ExamCap} đã kết thúc", $"Máy chủ không còn nhận bài cho {Core.AgentTerms.Current.Exam} này. Vui lòng báo {Core.AgentTerms.Current.Manager}.");
         }
+    }
+
+    /// <summary>
+    /// v1.15 <c>CAPTURE_EVIDENCE</c> (UI thread): only while this machine sits exam <c>examId</c> in the Kiosk → one
+    /// MANUAL screenshot (<c>eventId = requestId</c>) on a background task. Otherwise ignored.
+    /// </summary>
+    public void OnCaptureEvidence(CaptureEvidenceRequest payload)
+    {
+        int? active = _session != null && _state.IsKioskModeActive ? _session.ExamId : null;
+        _evidence.OnCaptureRequest(active, payload);
     }
 
     /// <summary>Fail-safe (UI thread): close the Kiosk but KEEP the session (answers + running clock).</summary>
@@ -315,9 +329,11 @@ internal sealed class ExamController : IDisposable
 
     private void ProcessStartExam(StartExamPayload payload, bool isVm)
     {
-        if (isVm)
+        // v1.8.9: làm bài qua Remote Desktop (người khác ngồi máy khác điều khiển) → xử lý như máy ảo
+        bool rdp = IsRemoteDesktopSession?.Invoke() ?? SystemInformation.TerminalServerSession;
+        if (isVm || rdp)
         {
-            HandleVm(payload);
+            HandleVm(payload, isVm ? "Virtual machine detected (WMI Win32_ComputerSystem)" : "Remote Desktop session – bài thi phải làm trực tiếp trên máy");
             return;
         }
 
@@ -395,10 +411,19 @@ internal sealed class ExamController : IDisposable
             }
 
             _kiosk.SubmitRequested += OnKioskSubmit;
-            _kiosk.FocusLost += () => SendViolation(ExamViolation.FocusLost, "Foreground window changed");
+            _kiosk.FocusLost += () => SendViolation(ExamViolation.FocusLost, FocusLostDetails(ProbeForegroundProcess()));
+            _kiosk.KeyboardLockChanged += locked =>
+            {
+                // v1.8.9: màn hình câu hỏi chỉ dùng chuột; v1.9: đề có câu SHORT → vẫn gõ được (phím tắt vẫn bị chặn)
+                _state.ExamKeyboardLocked = session.ShouldLockKeyboard(locked);
+                _state.UpdateHook();
+            };
             _kiosk.ResultDisplayFinished += () => CloseKiosk("result shown");
             _kiosk.NoAckDisplayFinished += () => CloseKiosk("no EXAM_RESULT acknowledgement");
             _kiosk.Show();
+            _kioskOpenedAt = DateTime.UtcNow; // v1.8.9: mốc gộp các chương trình bị tắt lúc phát đề
+            // khôi phục bài đang làm → vào thẳng màn hình câu hỏi (v1.9: không khóa khi đề có câu SHORT)
+            _state.ExamKeyboardLocked = session.ShouldLockKeyboard(_kiosk.IsPastStudentInfo);
             Log.Info($"Kiosk opened for exam {session.ExamId} (state {session.State})");
         }
 
@@ -443,7 +468,7 @@ internal sealed class ExamController : IDisposable
     private void CloseKiosk(string reason)
     {
         CloseKioskForm();
-        _state.IsKioskModeActive = false;
+        _state.IsKioskModeActive = false; _state.ExamKeyboardLocked = false;
         if (_session?.State == SubmitState.Done)
         {
             _session = null;
@@ -474,7 +499,7 @@ internal sealed class ExamController : IDisposable
         if (IsKioskOpen)
         {
             CloseKioskForm();
-            _state.IsKioskModeActive = false;
+            _state.IsKioskModeActive = false; _state.ExamKeyboardLocked = false;
         }
 
         _session = null;
@@ -604,7 +629,10 @@ internal sealed class ExamController : IDisposable
     // Anti-cheat
     // =====================================================================
 
-    private void HandleVm(StartExamPayload payload)
+    /// <summary>v1.8.9: thay được trong test (mặc định SystemInformation.TerminalServerSession).</summary>
+    public Func<bool>? IsRemoteDesktopSession { get; set; }
+
+    private void HandleVm(StartExamPayload payload, string details = "Virtual machine detected (WMI Win32_ComputerSystem)")
     {
         _vmExamId = payload.ExamId;
         _vmOrphan.Disarm();
@@ -618,7 +646,7 @@ internal sealed class ExamController : IDisposable
         if (!_vmReportedExamIds.Contains(payload.ExamId) && _vmInFlightExamIds.Add(payload.ExamId))
         {
             Log.Warn($"START_EXAM {payload.ExamId} on a virtual machine: exam not shown, reporting VM_DETECTED");
-            SendViolation(ExamViolation.VmDetected, "Virtual machine detected (WMI Win32_ComputerSystem)", payload.ExamId);
+            SendViolation(ExamViolation.VmDetected, details, payload.ExamId);
         }
     }
 
@@ -666,7 +694,122 @@ internal sealed class ExamController : IDisposable
     // Violations (queued while offline, flushed after the next HANDSHAKE_RESP)
     // =====================================================================
 
-    private void SendViolation(string type, string details, int? examId = null)
+    // ------------------------------------------------------------------ v1.8.9: công cụ bị tắt trong giờ thi
+
+    /// <summary>Gộp các tiến trình bị tắt trong 5 s đầu (đang mở sẵn khi phát đề) thành 1 vi phạm – tránh còi dồn dập.</summary>
+    public static readonly TimeSpan ToolSweepWindow = TimeSpan.FromSeconds(5);
+
+    private DateTime _kioskOpenedAt = DateTime.MinValue;
+    private readonly List<string> _sweptTools = new();
+    private System.Windows.Forms.Timer? _sweepFlush;
+
+    /// <summary>
+    /// UI thread. Bộ quét khóa ứng dụng vừa tắt (KILLED) hoặc không tắt được (FAILED) một tiến trình khi đang thi →
+    /// vi phạm TOOL_BLOCKED (còi cho giảng viên). Tiến trình đang mở sẵn lúc phát đề gộp thành 1 vi phạm; mở MỚI trong
+    /// giờ thi / không tắt được → báo ngay từng cái.
+    /// </summary>
+    public void ReportToolBlocked(string processName, string action, string? error)
+    {
+        if (!_state.IsKioskModeActive || _session == null)
+        {
+            return;
+        }
+
+        if (action != "KILLED")
+        {
+            SendViolation(ExamViolation.ToolBlocked, $"KHÔNG tắt được {processName} ({error ?? "lỗi"}) – có thể chạy bằng quyền quản trị, cần kiểm tra máy ngay");
+            return;
+        }
+
+        if (DateTime.UtcNow - _kioskOpenedAt <= ToolSweepWindow)
+        {
+            if (!_sweptTools.Contains(processName, StringComparer.OrdinalIgnoreCase))
+            {
+                _sweptTools.Add(processName);
+            }
+
+            if (_sweepFlush == null)
+            {
+                _sweepFlush = new System.Windows.Forms.Timer { Interval = (int)ToolSweepWindow.TotalMilliseconds };
+                _sweepFlush.Tick += (_, _) => FlushToolSweep();
+                _sweepFlush.Start();
+            }
+
+            return;
+        }
+
+        SendViolation(ExamViolation.ToolBlocked, $"Mở {processName} trong giờ thi – đã tắt ngay");
+    }
+
+    /// <summary>
+    /// UI thread. v1.12 (docs/01 0x00A0): cắm ổ nhớ / điện thoại / USB mạng khi đang thi (Kiosk) → vi phạm USB_DEVICE
+    /// (<c>details</c> = lớp + tên). Lớp khác hoặc không ở Kiosk → bỏ qua.
+    /// </summary>
+    public void ReportUsbDevice(string deviceClass, string name)
+    {
+        if (!_state.IsKioskModeActive || _session == null || !Monitoring.UsbClassifier.IsExamViolation(deviceClass))
+        {
+            return;
+        }
+
+        SendViolation(ExamViolation.UsbDevice, UsbViolationDetails(deviceClass, name));
+    }
+
+    /// <summary>Pure: "STORAGE: SanDisk Cruzer Blade USB Device".</summary>
+    public static string UsbViolationDetails(string deviceClass, string name) => $"{deviceClass}: {name}";
+
+    private void FlushToolSweep()
+    {
+        _sweepFlush?.Stop();
+        _sweepFlush?.Dispose();
+        _sweepFlush = null;
+        if (_sweptTools.Count > 0 && _state.IsKioskModeActive)
+        {
+            SendViolation(ExamViolation.ToolBlocked, ToolSweepDetails(_sweptTools), severity: EvidencePayload.SeverityInfo);
+        }
+
+        _sweptTools.Clear();
+    }
+
+    /// <summary>Pure: "Khi phát đề đã tắt N chương trình đang chạy: a, b, …" (first 15 names).</summary>
+    public static string ToolSweepDetails(IReadOnlyList<string> tools)
+    {
+        string list = string.Join(", ", tools.Take(15)) + (tools.Count > 15 ? $" … (+{tools.Count - 15})" : string.Empty);
+        return $"Khi phát đề đã tắt {tools.Count} chương trình đang chạy: {list}";
+    }
+
+    /// <summary>
+    /// Pure (v1.15): WARN → new <c>eventId</c> ("e-" + 8 hex) so the evidence screenshot can be linked; INFO (the
+    /// start-of-exam sweep, never scored, never captured) → no eventId.
+    /// </summary>
+    public static ExamViolation BuildViolation(int examId, string type, string details, string severity = EvidencePayload.SeverityWarn)
+        => new(examId, type, details,
+            severity == EvidencePayload.SeverityWarn ? EvidencePayload.NewEventId() : null, severity);
+
+    /// <summary>Pure: the start-of-exam sweep violation (TOOL_BLOCKED, INFO).</summary>
+    public static ExamViolation BuildSweepViolation(int examId, IReadOnlyList<string> tools)
+        => BuildViolation(examId, ExamViolation.ToolBlocked, ToolSweepDetails(tools), EvidencePayload.SeverityInfo);
+
+    /// <summary>v1.15: chi tiết FOCUS_LOST tiếng Việt kèm tên tiến trình đang chen lên (nếu đọc được).</summary>
+    internal static string FocusLostDetails(string? process) =>
+        string.IsNullOrWhiteSpace(process)
+            ? "Chuyển sang cửa sổ khác ngoài bài thi"
+            : $"Chuyển sang cửa sổ khác ngoài bài thi: {process}";
+
+    private static string? ProbeForegroundProcess()
+    {
+        try
+        {
+            return new Monitoring.ActivityProbe().Sample().ActiveApp?.Process;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Debug("FOCUS_LOST: foreground probe failed: " + ex.Message);
+            return null;
+        }
+    }
+
+    private void SendViolation(string type, string details, int? examId = null, string severity = EvidencePayload.SeverityWarn)
     {
         int? id = examId ?? _session?.ExamId;
         if (id == null)
@@ -674,14 +817,20 @@ internal sealed class ExamController : IDisposable
             return;
         }
 
-        var violation = new ExamViolation(id.Value, type, details);
+        ExamViolation violation = BuildViolation(id.Value, type, details, severity);
+        Task sent;
         if (!_client.IsReady)
         {
             Enqueue(violation);
-            return;
+            sent = Task.CompletedTask;
+        }
+        else
+        {
+            sent = SendViolationAsync(violation);
         }
 
-        _ = SendViolationAsync(violation);
+        // v1.15: screenshot on the thread pool, sent after the violation (or queued with it while offline)
+        _evidence.OnViolation(violation, sent);
     }
 
     /// <summary>Started on the UI thread; the continuation resumes there (WindowsFormsSynchronizationContext).</summary>
@@ -737,9 +886,20 @@ internal sealed class ExamController : IDisposable
             Forget(v, "exam no longer held");
         }
 
+        _ = FlushQueuedAsync(send, id => id == sessionExam || id == vmExam);
+    }
+
+    /// <summary>Queued violations one after another, then (v1.15) the queued evidence images.</summary>
+    private async Task FlushQueuedAsync(IReadOnlyList<ExamViolation> send, Func<int, bool> isHeldExam)
+    {
         foreach (ExamViolation v in send)
         {
-            _ = SendViolationAsync(v);
+            await SendViolationAsync(v);
+        }
+
+        if (!_disposed)
+        {
+            await _evidence.FlushAsync(isHeldExam);
         }
     }
 

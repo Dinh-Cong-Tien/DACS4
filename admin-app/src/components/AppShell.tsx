@@ -7,6 +7,7 @@ import { useExamWatcher, useRoomFeed } from '../hooks/useRoomFeed';
 import { initRoomAccess, refreshAccess } from '../lib/accessSync';
 import { emitComputerEvent, failSafeNotice, type ComputerEvent } from '../lib/computerEvents';
 import { noRoomState } from '../lib/roomAccess';
+import { usbNotice } from '../lib/usb';
 import { loadSettings, saveSettings } from '../lib/settings';
 import type { ResourceAlertEvent } from '../api/types';
 import { useAlerts } from '../store/alertStore';
@@ -17,6 +18,8 @@ import { markRead } from '../store/messageReceiptStore';
 import { setTerms } from '../store/termsStore';
 import { onWakeStatus } from '../store/wakeTrackerStore';
 import { useRoomExtrasFeed } from '../store/roomExtrasStore';
+import { useConversationFeed } from '../store/conversationStore';
+import { MessagesDrawer } from './Conversation';
 import { AlertStack } from './AlertPopup';
 import { BroadcastControl } from './BroadcastControl';
 import { Header } from './layout/Header';
@@ -126,7 +129,7 @@ export default function AppShell() {
     return off;
   }, []);
 
-  // v1.7: sự kiện từng máy (Fail-safe, đã xem tin nhắn, lệnh tắt máy chờ / hủy) – 1 subscription cho cả app.
+  // v1.7: sự kiện từng máy (Fail-safe, đã xem tin nhắn, lệnh tắt máy chờ / hủy; v1.12: USB) – 1 subscription cho cả app.
   useEffect(
     () =>
       realtime.subscribe('/topic/computers/events', (e: ComputerEvent) => {
@@ -139,6 +142,11 @@ export default function AppShell() {
           applyPowerEvent(e.computerId, null);
         } else if (e.type === 'MESSAGE_READ') {
           markRead(e.messageId, e.computerId);
+        } else if (e.type === 'USB') {
+          // v1.12: cắm thiết bị không phải bàn phím / chuột (WARN / CRIT) → thông báo nổi + chuông + huy hiệu thẻ máy
+          if (useAlerts.getState().pushUsb(e)) {
+            toast(e.severity === 'CRIT' ? 'error' : 'warning', usbNotice(e), e.severity === 'CRIT' ? 'Thiết bị mạng có thể dùng để vượt kiểm soát mạng của phòng.' : undefined);
+          }
         }
         emitComputerEvent(e);
       }),
@@ -155,6 +163,9 @@ export default function AppShell() {
   useExamWatcher(roomId);
   // v1.6: chế độ tập trung (F5) + buổi học (F4) của phòng đang xem – sống ở mọi trang (badge, banner).
   useRoomExtrasFeed(roomsLoaded ? roomId : null);
+  // v1.11: tin nhắn 2 chiều & giơ tay của phòng đang xem (thẻ máy, nút Tin nhắn, bảng Cần hỗ trợ).
+  // Hội thoại / giơ tay là việc giảng dạy → ADMIN không nạp (không chuông, không thông báo "Trả lời").
+  useConversationFeed(roomsLoaded && !admin ? roomId : null);
 
   return (
     <div className="flex h-full">
@@ -168,6 +179,7 @@ export default function AppShell() {
         </main>
       </div>
       <AlertStack />
+      {!admin && <MessagesDrawer />}
       {/* v1.7: bảng theo dõi góc dưới trái (bật máy, đã xem tin nhắn) */}
       <div className="pointer-events-none fixed bottom-5 left-5 z-[55] flex flex-col gap-2.5">
         <WakeTracker />

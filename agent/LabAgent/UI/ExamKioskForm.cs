@@ -279,7 +279,8 @@ internal sealed class ExamKioskForm : Form
         _resultTitle.Text = "Đã nộp bài thành công";
         _scoreLabel.Text = score.ToString("0.00", CultureInfo.InvariantCulture) + " / 10";
         _scoreLabel.Visible = true;
-        _correctLabel.Text = $"Đúng {correct}/{total} câu";
+        // v1.9: correct < 0 = không suy ra được số câu đúng (trọng số điểm khác nhau) → chỉ hiện điểm.
+        _correctLabel.Text = correct >= 0 ? $"Đúng {correct}/{total} câu" : string.Empty;
         ShowStatus(KioskView.Result, ResultDisplaySeconds);
     }
 
@@ -341,6 +342,14 @@ internal sealed class ExamKioskForm : Form
     // Form overrides
     // =====================================================================
 
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        // v1.8.9 thi nghiêm ngặt: mọi phần mềm chụp / chia sẻ / điều khiển từ xa (Print Screen, OBS, Discord, Zalo,
+        // UltraViewer, TeamViewer…) chỉ thấy màu ĐEN ở vùng bài thi – kể cả ảnh thu nhỏ của Admin (hiện "Đang làm bài").
+        Remote.ExamCaptureShield.Protect(Handle);
+    }
+
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
@@ -389,6 +398,7 @@ internal sealed class ExamKioskForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         _tick.Stop();
+        Remote.ExamCaptureShield.Release(Handle); // v1.8.9
         base.OnFormClosed(e);
     }
 
@@ -575,9 +585,23 @@ internal sealed class ExamKioskForm : Form
         }
     }
 
+    /// <summary>
+    /// v1.8.9: true = đã qua màn hình nhập mã + họ tên (câu hỏi / nộp bài / kết quả) → ExamController khóa toàn bộ
+    /// bàn phím (bài trắc nghiệm chỉ cần chuột); false = màn hình nhập thông tin (vẫn gõ được).
+    /// v1.9: đề có câu SHORT → ExamController KHÔNG khóa toàn bộ bàn phím (<see cref="ExamSession.ShouldLockKeyboard"/>).
+    /// </summary>
+    public event Action<bool>? KeyboardLockChanged;
+
+    public bool IsPastStudentInfo => _view != KioskView.StudentInfo;
+
     private void ShowView(KioskView view)
     {
+        bool wasPast = _view != KioskView.StudentInfo;
         _view = view;
+        if (wasPast != (view != KioskView.StudentInfo))
+        {
+            KeyboardLockChanged?.Invoke(view != KioskView.StudentInfo);
+        }
         _infoView.Visible = view == KioskView.StudentInfo;
         _questionsView.Visible = view == KioskView.Questions;
         _submittingView.Visible = view == KioskView.Submitting;
@@ -699,9 +723,16 @@ internal sealed class ExamKioskForm : Form
         _questionList.ResumeLayout(true);
     }
 
-    private void OnAnswerSelected(QuestionBlock block, string letter)
+    private void OnAnswerSelected(QuestionBlock block, string value)
     {
-        if (!_session.SelectAnswer(block.Question.Id, letter))
+        int id = block.Question.Id;
+        bool stored = block.Question.Kind switch
+        {
+            QuestionKind.Multiple => _session.SetMultipleAnswer(id, value),
+            QuestionKind.Short => _session.SetTextAnswer(id, value),
+            _ => _session.SelectAnswer(id, value),
+        };
+        if (!stored)
         {
             // Submitted already (or invalid letter): show the session's truth again.
             block.SetSelected(_session.GetAnswer(block.Question.Id));
@@ -884,6 +915,10 @@ internal sealed class ExamKioskForm : Form
         return block;
     }
 
+    /// <summary>v1.15: dòng thông báo giám sát trên màn hình thông tin trước khi làm bài.</summary>
+    public const string ProctoringNotice =
+        "Bài kiểm tra được giám sát: khi có vi phạm, màn hình sẽ được chụp lại làm bằng chứng gửi giảng viên.";
+
     private Control BuildInfoCard()
     {
         BorderedTable card = Theme.MakeCard(480, new Padding(32, 28, 32, 32));
@@ -894,8 +929,13 @@ internal sealed class ExamKioskForm : Form
                 ? $"Thông tin lấy từ lúc bạn vào {Core.AgentTerms.Current.Session} trên máy này.\nKiểm tra lại rồi bấm “Bắt đầu làm bài”. Thông tin không thể thay đổi sau đó."
                 : $"Nhập chính xác {Core.AgentTerms.Current.UserCode} và họ tên trước khi bắt đầu.\nThông tin không thể thay đổi sau khi bắt đầu làm bài.",
             Theme.Body, Theme.TextSecondary);
-        intro.Margin = new Padding(0, 4, 0, 20);
+        intro.Margin = new Padding(0, 4, 0, 12);
         Theme.AddRow(card, intro);
+
+        // v1.15 (docs/04 §18): báo trước việc chụp màn hình làm bằng chứng
+        Label proctorNotice = Theme.MakeWrappingLabel(ProctoringNotice, Theme.Small, Theme.Warning, 416);
+        proctorNotice.Margin = new Padding(0, 0, 0, 20);
+        Theme.AddRow(card, proctorNotice);
 
         var summary = new BorderedTable(BorderSides.All, Theme.Border)
         {
@@ -1006,8 +1046,11 @@ internal sealed class ExamKioskForm : Form
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         bar.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
+        bool singleChoiceOnly = _session.Questions.All(q => q.Kind is QuestionKind.Single or QuestionKind.TrueFalse);
         Label hint = Theme.MakeLabel(
-            "Chọn một đáp án cho mỗi câu. Có thể đổi đáp án bất kỳ lúc nào trước khi nộp bài.",
+            singleChoiceOnly
+                ? "Chọn một đáp án cho mỗi câu. Có thể đổi đáp án bất kỳ lúc nào trước khi nộp bài."
+                : "Trả lời từng câu theo hướng dẫn. Có thể đổi đáp án bất kỳ lúc nào trước khi nộp bài.",
             Theme.Body, Theme.TextSecondary);
         hint.Anchor = AnchorStyles.Left;
         _submitButton.MinimumSize = new Size(140, 40);

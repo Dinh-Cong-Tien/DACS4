@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
-import type { SessionReport } from '../api/types';
-import { DATE_FORMAT, ROSTER_SHEET_NAME, SHEET_NAMES, buildReportSheets, buildWorkbook, excelDate, reportFileName } from './reportXlsx';
+import type { RoomMessage, SessionReport } from '../api/types';
+import { CONVERSATION_SHEET_NAME, DATE_FORMAT, ROSTER_SHEET_NAME, SHEET_NAMES, buildReportSheets, buildWorkbook, excelDate, reportFileName } from './reportXlsx';
 
 const report: SessionReport = {
   session: {
@@ -116,5 +116,53 @@ describe('v1.8 – sheet "Danh sách lớp"', () => {
     await back.xlsx.load(buf as ArrayBuffer);
     expect(back.worksheets).toHaveLength(7);
     expect(back.getWorksheet(ROSTER_SHEET_NAME)!.getRow(2).getCell(7).numFmt).toBe(DATE_FORMAT);
+  });
+});
+
+describe('v1.11 – sheet "Hội thoại" + thống kê hội thoại', () => {
+  const base = { roomId: 1, sessionId: 7, replyTo: null, senderName: null, studentCode: null, studentName: null, level: null, readAt: null } as const;
+  const messages: RoomMessage[] = [
+    { ...base, id: 1, computerId: 1, computerName: 'PC01', direction: 'TEACHER', messageId: 'm-a', senderName: 'Thầy A', level: 'INFO', body: 'Mở bài 2', readAt: '2026-11-13T07:11:00', createdAt: '2026-11-13T07:10:00' },
+    { ...base, id: 2, computerId: 2, computerName: 'PC02', direction: 'TEACHER', messageId: 'm-a', senderName: 'Thầy A', level: 'INFO', body: 'Mở bài 2', createdAt: '2026-11-13T07:10:00' },
+    { ...base, id: 3, computerId: 2, computerName: 'PC02', direction: 'STUDENT', messageId: null, studentName: 'Nguyễn Văn An', studentCode: '2251220001', body: 'Em chưa thấy file', createdAt: '2026-11-13T07:12:00' },
+  ];
+  it('không truyền tin nhắn → không có sheet Hội thoại (như cũ)', () => {
+    expect(buildReportSheets(report).map((s) => s.name)).not.toContain(CONVERSATION_SHEET_NAME);
+  });
+  it('gom tin TEACHER cùng messageId thành 1 dòng, đếm máy nhận / đã hiểu', () => {
+    const sheet = buildReportSheets(report, messages).at(-1)!;
+    expect(sheet.name).toBe(CONVERSATION_SHEET_NAME);
+    expect(sheet.rows).toHaveLength(2);
+    expect(sheet.rows[0][3]).toBe('PC01, PC02');
+    expect(sheet.rows[0][7]).toBe(1);
+    expect(sheet.rows[0][8]).toBe(2);
+    expect(sheet.rows[1][2]).toBe('Nguyễn Văn An · 2251220001');
+    expect(sheet.rows[1][6]).toBe('Chưa đọc');
+    expect(sheet.rows[1][0]).toEqual(excelDate('2026-11-13T07:12:00'));
+  });
+  it('thống kê hội thoại vào sheet Tổng quan khi Server gửi `communication`', () => {
+    const ov = buildReportSheets({ ...report, communication: { teacherMessages: 12, studentMessages: 7, handRaises: 4, avgHandWaitSeconds: 95 } })[0];
+    const flat = ov.rows.map((r) => r.join('|'));
+    expect(flat).toContain('Số lần giơ tay|4');
+    expect(flat).toContain('Thời gian chờ hỗ trợ trung bình|1 phút 35 giây');
+    expect(buildReportSheets(report)[0].rows.some((r) => r[0] === 'Số lần giơ tay')).toBe(false);
+  });
+  it('file .xlsx thật có sheet Hội thoại', async () => {
+    const wb = buildWorkbook(ExcelJS, report, messages);
+    const back = new ExcelJS.Workbook();
+    await back.xlsx.load((await wb.xlsx.writeBuffer()) as ArrayBuffer);
+    expect(back.worksheets.map((w) => w.name).at(-1)).toBe(CONVERSATION_SHEET_NAME);
+  });
+});
+
+describe('v1.13: sheet "Ứng dụng" + dòng "Ứng dụng dùng nhiều"', () => {
+  it('có appUsage → sheet "Ứng dụng" trước "Hội thoại"; topApps → dòng tổng quan', () => {
+    const usage = { sessionId: 7, totalSeconds: 600, apps: [{ process: 'Code.exe', seconds: 600, computers: 2, policy: 'NONE' as const }], computers: [] };
+    const sheets = buildReportSheets({ ...report, topApps: [{ process: 'Code.exe', seconds: 600 }] }, [], usage);
+    const names = sheets.map((s) => s.name);
+    expect(names.indexOf('Ứng dụng')).toBe(names.length - 2);
+    expect(names[names.length - 1]).toBe(CONVERSATION_SHEET_NAME);
+    expect(sheets[0].rows.find((r) => r[0] === 'Ứng dụng dùng nhiều')?.[1]).toBe('VS Code 10 phút');
+    expect(buildReportSheets(report).map((s) => s.name)).not.toContain('Ứng dụng');
   });
 });

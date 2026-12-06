@@ -53,6 +53,7 @@ public class BroadcastController {
                                      @RequestBody(required = false) StartRequest body,
                                      @RequestHeader(value = "X-Client-Id", required = false) String clientId,
                                      @AuthenticationPrincipal AuthUser user) {
+        RoomAccessService.requireTeaching(user); // v1.14 TEACHING: ADMIN chỉ đọc
         String cid = requireClientId(clientId, user);
         access.requireRoom(user, roomId);
         Set<Integer> targets = requireTargets(roomId, body);

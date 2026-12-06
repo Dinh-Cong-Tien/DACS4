@@ -41,6 +41,13 @@ public class HandshakeHandler {
     private final StateRestorer stateRestorer;
     private final ComputerEventService events;
     private final byte[] secret;
+    private vn.edu.vku.labmaster.service.ActivityLog activity;
+
+    /** v1.12 (setter – giữ test cũ): ghi sự kiện ONLINE vào dòng thời gian của máy. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV112(vn.edu.vku.labmaster.service.ActivityLog activity) {
+        this.activity = activity;
+    }
 
     public HandshakeHandler(LabmasterProperties props, ComputerService computerService, SessionRegistry registry,
                             RoomLocks roomLocks, StateRestorer stateRestorer, ComputerEventService events) {
@@ -100,6 +107,11 @@ public class HandshakeHandler {
             }
         });
         log.info("Agent connected: {} [{}] from {}", c.getComputerName(), mac, session.remoteIp());
+        if (activity != null && !session.isClosed()) {
+            activity.warmSession(c.getRoomId()); // nạp sẵn buổi đang mở trước mẫu metrics đầu tiên
+            activity.record(session, vn.edu.vku.labmaster.entity.ActivityType.ONLINE,
+                    vn.edu.vku.labmaster.entity.ActivitySeverity.INFO, session.remoteIp());
+        }
         // v1.7 (docs/07 §1c): Fail-safe đã tự mở khóa trong lúc mất Server → nhật ký + báo giáo viên.
         // relocked = máy còn lock_requested nên StateRestorer vừa gửi lại LOCK_MACHINE.
         ComputerEventService.FailSafeReport fs = ComputerEventService.parseFailSafe(req.get("failSafe"));

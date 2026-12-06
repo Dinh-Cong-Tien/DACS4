@@ -1,13 +1,20 @@
-import { Ban, Info, ListTree, Lock, MessageSquareText, MonitorPlay, MoreHorizontal, Power, Presentation, RotateCcw, Unlock, WifiOff, XCircle, Zap } from 'lucide-react';
+import { Ban, Info, ListTree, Lock, MessageSquareText, MessagesSquare, MonitorPlay, MoreHorizontal, Power, Presentation, RotateCcw, ShieldCheck, Unlock, Usb, WifiOff, XCircle, Zap } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { memo, useCallback, useRef, useState } from 'react';
 import { api } from '../api/endpoints';
 import { errorMessage } from '../api/http';
 import type { CommandType, Computer } from '../api/types';
 import { fmtClock } from '../lib/commandSummary';
-import { fmtAgo } from '../lib/format';
-import { useAnySeated, usePersonAt } from '../store/roomExtrasStore';
+import { activeAppLine, friendlyAppName, idleMinutes } from '../lib/appNames';
+import { fmtAgo, fmtTime } from '../lib/format';
+import type { UsbMark } from '../lib/usb';
+import { useAnySeated, useAppExceptionOf, usePersonAt } from '../store/roomExtrasStore';
+import { exceptionLabel } from '../lib/appPolicy';
+import { openConversation, useHandOf, useUnreadOf } from '../store/conversationStore';
 import { useTerms } from '../store/termsStore';
+import { useRiskOf, type RiskMark } from '../store/alertStore';
+import { useExamWatch } from '../hooks/useRoomFeed';
+import { RISK_CLASS, RISK_LEVEL_LABEL } from '../lib/integrity';
 import { ScreenThumb } from './ScreenThumb';
 import { StatusPill } from './StatusPill';
 import { cx, Meter, toast, useDismiss } from './ui';
@@ -31,6 +38,10 @@ interface Props {
   onShowcase?: (c: Computer) => void;
   /** v1.6 F5: vừa bị chặn ứng dụng (10 phút) → badge vàng. */
   blocked?: boolean;
+  /** v1.12: vừa cắm thiết bị USB (10 phút) → huy hiệu vàng / đỏ. */
+  usb?: UsbMark | null;
+  /** v1.12: có máy nào trong phòng báo ứng dụng đang dùng → mọi thẻ chừa dòng "▶ ứng dụng" để thẳng hàng. */
+  activityRow?: boolean;
 }
 
 export type ComputerHandlers = Pick<Props, 'onRemote' | 'onLockToggle' | 'onProcesses' | 'onMessage' | 'onCommand' | 'onWake' | 'onShowcase'>;
@@ -95,6 +106,73 @@ export function BlockedBadge({ compact }: { compact?: boolean }) {
     >
       <Ban className="h-3 w-3" />
       {!compact && 'Chặn ứng dụng'}
+    </span>
+  );
+}
+
+/** v1.13: huy hiệu nhỏ "Ngoại lệ" – máy có ngoại lệ kiểm soát ứng dụng (miễn hoàn toàn / cho phép thêm). */
+export function ExceptionBadge({ label, note }: { label: string; note?: string | null }) {
+  return (
+    <span
+      title={`Ngoại lệ kiểm soát ứng dụng: ${label}${note ? ` – ${note}` : ''}`}
+      className="inline-flex h-[18px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-info/30 bg-info/[0.1] px-1.5 text-2xs font-medium text-info"
+    >
+      <ShieldCheck className="h-3 w-3" />
+      Ngoại lệ
+    </span>
+  );
+}
+
+/** v1.12: huy hiệu "Rảnh N phút" (xám) – không thao tác bàn phím / chuột ≥ 5 phút. */
+export function IdleBadge({ minutes }: { minutes: number }) {
+  return (
+    <span
+      title={`Không có thao tác bàn phím / chuột trong ${minutes} phút`}
+      className="num inline-flex h-[18px] shrink-0 items-center whitespace-nowrap rounded-md border border-line bg-surface3 px-1.5 text-2xs font-medium text-muted"
+    >
+      Rảnh {minutes} phút
+    </span>
+  );
+}
+
+/** v1.12: huy hiệu USB (vàng WARN / đỏ CRIT) – cắm thiết bị trong 10 phút gần đây. */
+export function UsbBadge({ mark }: { mark: UsbMark }) {
+  const crit = mark.severity === 'CRIT';
+  return (
+    <span
+      title={`Vừa cắm ${mark.label} lúc ${fmtTime(new Date(mark.at).toISOString())} – xem ở Cảnh báo › Thiết bị USB`}
+      className={cx(
+        'inline-flex h-[18px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 text-2xs font-semibold',
+        crit ? 'border-crit/40 bg-crit/[0.12] text-crit' : 'border-warn/30 bg-warn/[0.12] text-warn',
+      )}
+    >
+      <Usb className="h-3 w-3" />
+      USB
+    </span>
+  );
+}
+
+/** v1.15: huy hiệu "Rủi ro cao" / "Rủi ro TB" khi máy đang thi có điểm rủi ro MEDIUM / HIGH (từ `riskLevel` trong alerts). */
+export function RiskBadge({ mark }: { mark: RiskMark }) {
+  const high = mark.level === 'HIGH';
+  return (
+    <span
+      title={`Điểm rủi ro gian lận ${mark.score ?? '?'} – mức ${RISK_LEVEL_LABEL[mark.level]}. Xem ở tab "Giám sát gian lận" của bài thi.`}
+      className={cx('inline-flex h-[18px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 text-2xs font-semibold', RISK_CLASS[mark.level].soft)}
+    >
+      {high ? 'Rủi ro cao' : 'Rủi ro TB'}
+    </span>
+  );
+}
+
+/** v1.11: huy hiệu "✋ N" – máy đang giơ tay, N = thứ tự trong hàng chờ (nhấp nháy nhẹ), rê chuột xem ghi chú. */
+export function HandBadge({ position, note }: { position: number; note?: string | null }) {
+  return (
+    <span
+      title={`Đang giơ tay – thứ ${position} trong hàng chờ${note ? `: “${note}”` : ''}`}
+      className="num inline-flex h-[18px] shrink-0 animate-pulse items-center gap-0.5 whitespace-nowrap rounded-md border border-warn/40 bg-warn/[0.16] px-1.5 text-2xs font-semibold text-warn"
+    >
+      ✋ {position}
     </span>
   );
 }
@@ -221,7 +299,13 @@ export function ComputerMenuItems({
       <MenuItem icon={<MessageSquareText />} onClick={pick(() => handlers.onMessage(c))} disabled={offline} title={offline ? 'Máy đang ngoại tuyến' : undefined}>
         Gửi tin nhắn
       </MenuItem>
-      {handlers.onShowcase && (
+      {/* Hội thoại 2 chiều = thao tác giảng dạy → ẩn với ADMIN (Server 403 khi trả lời / đánh dấu đã đọc). */}
+      {!admin && (
+        <MenuItem icon={<MessagesSquare />} onClick={pick(() => openConversation(c.id))} title="Xem hội thoại 2 chiều với máy này và trả lời">
+          Hội thoại
+        </MenuItem>
+      )}
+      {!admin && handlers.onShowcase && (
         <MenuItem icon={<Presentation />} onClick={pick(() => handlers.onShowcase!(c))} disabled={c.status !== 'ONLINE'} title={showcaseTitle}>
           Trình chiếu màn hình máy này
         </MenuItem>
@@ -261,6 +345,8 @@ export const ComputerCard = memo(function ComputerCard({
   onWake,
   onShowcase,
   blocked,
+  usb,
+  activityRow,
 }: Props) {
   const offline = c.status === 'OFFLINE';
   const inExam = c.status === 'IN_EXAM';
@@ -268,7 +354,16 @@ export const ComputerCard = memo(function ComputerCard({
   const t = useTerms();
   const person = usePersonAt(c.id);
   const anySeated = useAnySeated();
+  const hand = useHandOf(c.id);
+  const exception = useAppExceptionOf(c.id);
+  const unread = useUnreadOf(c.id);
+  const riskMark = useRiskOf(c.id);
+  const watchedExamId = useExamWatch((s) => s.exam?.id ?? null);
+  const risk =
+    inExam && riskMark && (riskMark.level === 'HIGH' || riskMark.level === 'MEDIUM') && (watchedExamId == null || watchedExamId === riskMark.examId) ? riskMark : null;
   const m = c.latestMetrics;
+  const idle = idleMinutes(c);
+  const appLine = offline ? null : activeAppLine(c.activeApp);
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const closeMenu = useCallback(() => setMenu(false), []);
@@ -328,12 +423,25 @@ export const ComputerCard = memo(function ComputerCard({
           ) : (
             anySeated && <div className="h-4" aria-hidden />
           )}
+          {/* v1.12: ứng dụng đang dùng (rê chuột xem tiêu đề đầy đủ) */}
+          {appLine ? (
+            <div className="truncate text-2xs text-ink/75" title={`${friendlyAppName(c.activeApp!.process)} (${c.activeApp!.process})${c.activeApp!.title ? ` – ${c.activeApp!.title}` : ''}`}>
+              <span className="text-accent">▶</span> {appLine}
+            </div>
+          ) : (
+            activityRow && <div className="h-4" aria-hidden />
+          )}
         </div>
         {/* Huy hiệu "vừa bị chặn ứng dụng" dạng biểu tượng dưới nhãn trạng thái: cột không rộng thêm → IP không bị cắt ở thẻ hẹp,
             chiều cao đầu thẻ không đổi → các thanh chỉ số vẫn thẳng hàng giữa các thẻ. */}
         <div className="flex shrink-0 flex-col items-end gap-0.5">
           <StatusPill status={c.status} violation={violation} />
+          {risk && <RiskBadge mark={risk} />}
           {blocked && <BlockedBadge compact />}
+          {hand && <HandBadge position={hand.position} note={hand.note} />}
+          {usb && <UsbBadge mark={usb} />}
+          {exception && <ExceptionBadge label={exceptionLabel({ extraProcesses: exception.extraProcesses ?? [] })} note={exception.note} />}
+          {idle != null && <IdleBadge minutes={idle} />}
           <TimerChip c={c} />
         </div>
       </div>
@@ -404,6 +512,24 @@ export const ComputerCard = memo(function ComputerCard({
           disabled={offline}
           title={offline ? 'Máy đang ngoại tuyến' : 'Xem và tắt tiến trình đang chạy'}
         />
+        {!admin && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            openConversation(c.id);
+          }}
+          title={unread ? `${unread} tin nhắn chưa đọc – mở hội thoại` : 'Tin nhắn – hội thoại với máy này'}
+          aria-label={unread ? `Tin nhắn ${c.computerName} – ${unread} chưa đọc` : `Tin nhắn ${c.computerName}`}
+          className="relative grid h-9 w-9 shrink-0 place-items-center text-muted transition-colors hover:bg-surface3/70 hover:text-ink"
+        >
+          <MessagesSquare className="h-3.5 w-3.5" />
+          {unread > 0 && (
+            <span className="num absolute right-0.5 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-crit px-1 text-[9px] font-semibold leading-none text-white">
+              {unread > 9 ? '9+' : unread}
+            </span>
+          )}
+        </button>
+        )}
         <div className="relative" ref={menuRef}>
           <button
             onClick={(e) => {

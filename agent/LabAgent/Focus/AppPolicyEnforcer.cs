@@ -168,6 +168,7 @@ public sealed class AppPolicyEnforcer : IDisposable
     public bool ShouldKill(string name, bool hasVisibleWindow, int pid)
     {
         AppPolicy policy;
+        bool lockdown;
         lock (_gate)
         {
             if (!EnforcingLocked())
@@ -175,10 +176,11 @@ public sealed class AppPolicyEnforcer : IDisposable
                 return false;
             }
 
-            policy = _policy;
+            policy = EffectiveLocked();
+            lockdown = _examLockdown;
         }
 
-        return Decide(policy, name, hasVisibleWindow, pid, _ownPid, _ownName);
+        return lockdown ? DecideLockdown(name, pid, _ownPid, _ownName) : Decide(policy, name, hasVisibleWindow, pid, _ownPid, _ownName);
     }
 
     /// <summary>
@@ -200,6 +202,21 @@ public sealed class AppPolicyEnforcer : IDisposable
             AppPolicyMode.Whitelist => hasVisibleWindow && !policy.Processes.Contains(exe),
             _ => false,
         };
+    }
+
+    /// <summary>
+    /// v1.8.9 (pure): khi đang thi tắt MỌI tiến trình trong phiên của người dùng (có cửa sổ hay chạy ngầm, đổi tên cũng
+    /// vậy) trừ tiến trình hệ thống, Agent và danh sách cho phép của <see cref="ExamLockdownPolicy"/> (bộ gõ, cửa sổ lệnh).
+    /// </summary>
+    public static bool DecideLockdown(string name, int pid, int ownPid, string? ownName)
+    {
+        if (string.IsNullOrWhiteSpace(name) || ProtectedProcesses.IsProtected(name, pid, ownPid, ownName))
+        {
+            return false;
+        }
+
+        string exe = ProtectedProcesses.StripExe(name).ToLowerInvariant() + ".exe";
+        return !ExamLockdownPolicy.Processes.Contains(exe);
     }
 
     /// <summary>Pure rule: 1 report per name per 10 s (monotonic ms).</summary>
@@ -246,6 +263,7 @@ public sealed class AppPolicyEnforcer : IDisposable
     private int ScanCore()
     {
         AppPolicy policy;
+        bool lockdown;
         long generation;
         lock (_gate)
         {
@@ -254,7 +272,8 @@ public sealed class AppPolicyEnforcer : IDisposable
                 return 0;
             }
 
-            policy = _policy;
+            policy = EffectiveLocked();
+            lockdown = _examLockdown;
             generation = _generation;
         }
 
@@ -274,7 +293,8 @@ public sealed class AppPolicyEnforcer : IDisposable
             }
 
             bool visible = windows?.ContainsKey(p.Pid) ?? false;
-            if (Decide(policy, p.Name, visible, p.Pid, _ownPid, _ownName))
+            bool kill = lockdown ? DecideLockdown(p.Name, p.Pid, _ownPid, _ownName) : Decide(policy, p.Name, visible, p.Pid, _ownPid, _ownName);
+            if (kill)
             {
                 targets.Add(p);
             }
@@ -380,7 +400,48 @@ public sealed class AppPolicyEnforcer : IDisposable
         timer?.Dispose();
     }
 
-    private bool EnforcingLocked() => !_disposed && !_suspended && _policy.Mode != AppPolicyMode.Off;
+    private bool EnforcingLocked() => !_disposed && (_examLockdown || (!_suspended && _policy.Mode != AppPolicyMode.Off));
+
+    /// <summary>Chính sách đang áp: khi đang thi = khóa mọi ứng dụng có cửa sổ (trừ bộ gõ); ngược lại = chính sách phòng.</summary>
+    private AppPolicy EffectiveLocked() => _examLockdown ? ExamLockdownPolicy : _policy;
+
+    private bool _examLockdown;
+
+    /// <summary>
+    /// v1.8.9 thi nghiêm ngặt (docs/04 §3a): đang làm bài → đóng MỌI ứng dụng có cửa sổ (UltraViewer, TeamViewer, AnyDesk,
+    /// Zalo, Discord, trình duyệt…) trừ tiến trình hệ thống, Agent và bộ gõ tiếng Việt; quét mỗi 2 s tới khi nộp bài.
+    /// Không phụ thuộc chính sách phòng / trạng thái tạm ngưng; Fail-safe (mất Server ≥ 15 s) vẫn dừng đóng ứng dụng.
+    /// </summary>
+    public static readonly AppPolicy ExamLockdownPolicy = new(AppPolicyMode.Whitelist,
+        // bộ gõ tiếng Việt + cửa sổ dòng lệnh: Agent chạy bằng run_agent.bat sẽ TỰ TẮT khi cửa sổ lệnh cha bị đóng
+        // (ParentProcessMonitor) – vẫn an toàn vì bài thi luôn nằm trên cùng, bàn phím đã khóa, thao tác "tiêm" bị chặn.
+        new[] { "unikey.exe", "unikeynt.exe", "unikey64.exe", "evkey.exe", "evkey64.exe", "evkey32.exe",
+                "cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "openconsole.exe" },
+        "Đang làm bài kiểm tra: mọi ứng dụng khác bị đóng cho tới khi nộp bài.");
+
+    public bool ExamLockdown
+    {
+        get { lock (_gate) { return _examLockdown; } }
+    }
+
+    /// <summary>Bật / tắt khóa ứng dụng khi thi (AgentController gọi theo trạng thái Kiosk). Any thread; idempotent.</summary>
+    public void SetExamLockdown(bool on)
+    {
+        bool changed;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            changed = _examLockdown != on;
+            _examLockdown = on;
+            _generation++;
+            UpdateTimerLocked();
+        }
+
+        if (changed)
+        {
+            Log.Info(on ? "Exam lockdown: closing every windowed application until the exam ends" : "Exam lockdown ended: room policy restored");
+        }
+    }
 
     private void UpdateTimerLocked()
     {

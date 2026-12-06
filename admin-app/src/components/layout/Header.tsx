@@ -1,16 +1,18 @@
-import { Bell, Check, ChevronDown, ChevronRight, Cpu, HardDrive, KeyRound, LogOut, MemoryStick, Monitor, Moon, Settings, ShieldAlert, Sun } from 'lucide-react';
+import { Bell, Check, ChevronDown, ChevronRight, Cpu, HardDrive, KeyRound, LogOut, MemoryStick, Monitor, Moon, Settings, ShieldAlert, Sun, Usb } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useConnection } from '../../api/realtime';
 import { fmtAgo, fmtTime, METRIC_LABEL, VIOLATION_LABEL } from '../../lib/format';
 import type { ThemePref } from '../../lib/settings';
 import { THEME_LABEL, useTheme } from '../../lib/theme';
+import { usbClassLabel, usbDeviceName } from '../../lib/usb';
 import { mergeFeed, useAlerts } from '../../store/alertStore';
 import { ChangePasswordDialog } from '../ChangePasswordDialog';
-import { useAuth } from '../../store/authStore';
+import { MessagesButton } from '../Conversation';
+import { isAdmin, useAuth } from '../../store/authStore';
 import { useTerms } from '../../store/termsStore';
 import { Avatar, IconButton, LiveDot, cx, useDismiss, type Tone } from '../ui';
-import { currentNav, detailLabel } from './nav';
+import { crumbHref, currentNav, detailLabel } from './nav';
 import { ROLE_LABEL } from './Sidebar';
 
 /** Trạng thái kết nối realtime: Đã kết nối / Đang kết nối lại / Mất kết nối. */
@@ -99,8 +101,9 @@ function AlertBell() {
   const t = useTerms();
   const history = useAlerts((s) => s.history);
   const resource = useAlerts((s) => s.resource);
+  const usb = useAlerts((s) => s.usb);
   const unread = useAlerts((s) => s.unread);
-  const feed = useMemo(() => mergeFeed(history, resource, 30), [history, resource]);
+  const feed = useMemo(() => mergeFeed(history, resource, 30, usb), [history, resource, usb]);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
@@ -135,9 +138,9 @@ function AlertBell() {
           <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
             <div>
               <div className="text-sm font-semibold">Cảnh báo</div>
-              <div className="text-2xs text-muted">Vi phạm {t.exam} và máy trạm quá tải CPU / RAM / ổ đĩa</div>
+              <div className="text-2xs text-muted">Vi phạm {t.exam}, máy trạm quá tải CPU / RAM / ổ đĩa, cắm thiết bị USB</div>
             </div>
-            <span className="num rounded-md bg-surface3 px-1.5 py-0.5 text-2xs text-muted">{history.length + resource.length}</span>
+            <span className="num rounded-md bg-surface3 px-1.5 py-0.5 text-2xs text-muted">{history.length + resource.length + usb.length}</span>
           </div>
           {feed.length === 0 ? (
             <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
@@ -150,7 +153,30 @@ function AlertBell() {
           ) : (
             <ul className="max-h-[400px] divide-y divide-line overflow-y-auto">
               {feed.map((a) =>
-                a.kind === 'exam' ? (
+                a.kind === 'usb' ? (
+                  <li key={a.key}>
+                    <button className="flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-surface2/70" onClick={() => go('/alerts?tab=usb')}>
+                      <span
+                        className={cx(
+                          'mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-md border border-line bg-surface2',
+                          a.event.severity === 'CRIT' ? 'text-crit' : 'text-warn',
+                        )}
+                      >
+                        <Usb className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-baseline justify-between gap-2">
+                          <span className="truncate text-sm font-semibold first-letter:uppercase">Cắm {usbClassLabel(a.event.deviceClass)}</span>
+                          <span className="num shrink-0 text-2xs text-muted">{fmtTime(a.event.at)}</span>
+                        </span>
+                        <span className="mt-0.5 block truncate text-xs text-muted">
+                          <span className="font-mono text-ink/85">{a.event.computerName}</span>
+                          {a.event.name ? ` · ${usbDeviceName(a.event.name)}` : ''} · {fmtAgo(new Date(a.receivedAt).toISOString())}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ) : a.kind === 'exam' ? (
                   <li key={a.key}>
                     <button className="flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-surface2/70" onClick={() => go(`/exams/${a.examId}`)}>
                       <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-md border border-line bg-surface2 text-crit">
@@ -289,17 +315,23 @@ function UserMenu() {
 
 export function Header() {
   const loc = useLocation();
+  const admin = isAdmin(useAuth((s) => s.user));
   useTerms(); // breadcrumb trang chi tiết đổi theo bộ từ
-  const cur = currentNav(loc.pathname);
+  const cur = currentNav(loc.pathname, admin);
   const detail = cur ? detailLabel(loc.pathname) : null;
   return (
     <header className="relative z-20 flex h-12 shrink-0 items-center gap-3 border-b border-line bg-surface px-5 lg:px-7">
       <nav className="flex min-w-0 items-center gap-2 text-sm" aria-label="Breadcrumb">
+        {admin && (
+          <span className="hidden rounded-md border border-accent/30 bg-accent/[0.1] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent sm:inline-flex">
+            Admin
+          </span>
+        )}
         <span className="hidden text-muted sm:inline">{cur?.group ?? 'LabMaster'}</span>
         {cur && <ChevronRight className="hidden h-3.5 w-3.5 text-muted/50 sm:block" />}
         {cur &&
           (detail ? (
-            <Link to={cur.to} className="truncate font-medium text-muted transition-colors hover:text-ink" title={`Quay lại ${cur.label}`}>
+            <Link to={crumbHref(loc.pathname, admin) ?? cur.to} className="truncate font-medium text-muted transition-colors hover:text-ink" title={`Quay lại ${cur.label}`}>
               {cur.label}
             </Link>
           ) : (
@@ -320,6 +352,7 @@ export function Header() {
       <div className="ml-auto flex items-center gap-1">
         <ConnectionPill />
         <ThemeMenu />
+        {!admin && <MessagesButton />}
         <AlertBell />
         <UserMenu />
       </div>

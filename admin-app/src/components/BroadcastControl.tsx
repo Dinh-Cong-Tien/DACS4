@@ -1,12 +1,15 @@
-import { AlertTriangle, Cast, CheckCircle2, Pause, Play, Radio, Square } from 'lucide-react';
+import { AlertTriangle, AppWindow, Cast, CheckCircle2, Monitor, Pause, PenLine, Play, Radio, RefreshCw, Square } from 'lucide-react';
 import type { Computer } from '../api/types';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { receptionSummary } from '../lib/broadcastRx';
+import { loadRememberedSource, preselectSource, rememberSource, screenLabel, toChoice, type CaptureChoice, type CaptureKind, type CaptureSource } from '../lib/captureSources';
 import { fmtCountdown } from '../lib/format';
 import {
   dismissBroadcastNotice,
   forceTakeOver,
+  penAvailable,
   setBroadcastPaused,
+  togglePen,
   switchBroadcastSource,
   startBroadcast,
   stopBroadcast,
@@ -14,7 +17,7 @@ import {
 } from '../store/broadcastStore';
 import { useComputers } from '../store/computerStore';
 import { useTerms } from '../store/termsStore';
-import { Button, ConfirmDialog, Modal, cx } from './ui';
+import { Button, ConfirmDialog, Modal, Segmented, cx } from './ui';
 
 /** Hộp xác nhận trước khi chiếu – nói rõ máy sinh viên sẽ bị khóa thao tác. */
 function StartConfirm({ open, count, onCancel, onConfirm }: { open: boolean; count: number | null; onCancel: () => void; onConfirm: () => void }) {
@@ -32,6 +35,139 @@ function StartConfirm({ open, count, onCancel, onConfirm }: { open: boolean; cou
       được bằng bất kỳ phím nào (Alt+Tab, Windows, Alt+F4, Ctrl+Shift+Esc…) cho tới khi bạn bấm <b>Dừng trình chiếu</b>. Nếu máy chủ mất
       kết nối quá 15 giây, các máy tự mở khóa để an toàn.
     </ConfirmDialog>
+  );
+}
+
+/**
+ * v1.11 (docs/06 Mục 9.2): hộp chọn nguồn trình chiếu – tab Toàn màn hình (mỗi màn hình 1 ô) / Cửa sổ (lưới ảnh thu nhỏ,
+ * Làm mới). Nhớ lựa chọn gần nhất theo tên. App chạy trong trình duyệt / bản cũ không có IPC → hộp xác nhận như trước.
+ */
+function SourcePicker({ open, count, onCancel, onConfirm }: { open: boolean; count: number | null; onCancel: () => void; onConfirm: (c: CaptureChoice | null) => void }) {
+  const t = useTerms();
+  const canList = !!window.labmaster?.listCaptureSources;
+  const [sources, setSources] = useState<CaptureSource[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [tab, setTab] = useState<CaptureKind>('screen');
+  const [sel, setSel] = useState<string | null>(null);
+  const firstLoad = useRef(true);
+
+  const load = useCallback(async () => {
+    const b = window.labmaster;
+    if (!b?.listCaptureSources) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const list = await b.listCaptureSources();
+      setSources(list);
+      const pre = preselectSource(list, loadRememberedSource());
+      setSel((cur) => (cur && list.some((s) => s.id === cur) ? cur : pre?.id ?? null));
+      if (pre && firstLoad.current) setTab(pre.kind);
+      firstLoad.current = false;
+    } catch (e) {
+      setError((e as Error).message || 'Không lấy được danh sách màn hình / cửa sổ.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    firstLoad.current = true;
+    setSources(null);
+    setSel(null);
+    void load();
+  }, [open, load]);
+
+  if (!canList) return <StartConfirm open={open} count={count} onCancel={onCancel} onConfirm={() => onConfirm(null)} />;
+
+  const screens = (sources ?? []).filter((s) => s.kind === 'screen');
+  const windows = (sources ?? []).filter((s) => s.kind === 'window');
+  const shown = tab === 'screen' ? screens : windows;
+  const chosen = (sources ?? []).find((s) => s.id === sel) ?? null;
+  const confirm = (s: CaptureSource | null = chosen) => {
+    if (!s) return;
+    rememberSource({ kind: s.kind, name: s.name });
+    onConfirm(toChoice(s));
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onCancel}
+      title={count == null ? 'Trình chiếu tới cả phòng' : `Trình chiếu tới ${count} máy đã chọn`}
+      subtitle="Chọn màn hình hoặc cửa sổ muốn chiếu"
+      icon={<Cast />}
+      width="max-w-3xl"
+      footer={
+        <>
+          <Button onClick={onCancel}>Hủy</Button>
+          <Button variant="primary" icon={<Cast className="h-4 w-4" />} disabled={!chosen} onClick={() => confirm()}>
+            Bắt đầu trình chiếu
+          </Button>
+        </>
+      }
+    >
+      <div className="mb-3 flex items-center gap-2">
+        <Segmented
+          label="Loại nguồn trình chiếu"
+          value={tab}
+          onChange={setTab}
+          items={[
+            { key: 'screen', label: 'Toàn màn hình', icon: <Monitor />, count: sources ? screens.length : undefined },
+            { key: 'window', label: 'Cửa sổ', icon: <AppWindow />, count: sources ? windows.length : undefined },
+          ]}
+        />
+        <Button size="sm" className="ml-auto" icon={<RefreshCw className={cx('h-3.5 w-3.5', loading && 'animate-spin')} />} disabled={loading} onClick={() => void load()}>
+          Làm mới
+        </Button>
+      </div>
+      {error ? (
+        <div className="rounded-lg bg-crit/[0.08] px-3 py-2 text-sm text-crit">{error}</div>
+      ) : !sources ? (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {Array.from({ length: 3 }, (_, i) => (
+            <div key={i} className="skeleton aspect-video rounded-lg" />
+          ))}
+        </div>
+      ) : !shown.length ? (
+        <div className="rounded-lg border border-dashed border-line px-4 py-10 text-center text-sm text-muted">
+          {tab === 'window' ? 'Không có cửa sổ nào để chiếu. Mở ứng dụng cần chiếu (PowerPoint, trình duyệt…) rồi bấm Làm mới.' : 'Không tìm thấy màn hình.'}
+        </div>
+      ) : (
+        <ul className="grid max-h-[46vh] grid-cols-2 gap-3 overflow-y-auto p-0.5 sm:grid-cols-3" role="listbox" aria-label={tab === 'screen' ? 'Màn hình' : 'Cửa sổ'}>
+          {shown.map((s, i) => {
+            const active = s.id === sel;
+            const name = s.kind === 'screen' ? screenLabel(i, screens.length) : s.name;
+            return (
+              <li key={s.id}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  onClick={() => setSel(s.id)}
+                  onDoubleClick={() => confirm(s)}
+                  title={s.name}
+                  className={cx(
+                    'w-full overflow-hidden rounded-lg border bg-surface2 text-left transition',
+                    active ? 'border-accent ring-2 ring-accent/50' : 'border-line hover:border-line-strong',
+                  )}
+                >
+                  <span className="block aspect-video bg-black">
+                    {s.thumbnail ? <img src={s.thumbnail} alt="" className="h-full w-full object-contain" draggable={false} /> : <Monitor className="m-auto h-full w-8 text-muted" />}
+                  </span>
+                  <span className={cx('block truncate px-2.5 py-1.5 text-xs font-medium', active ? 'text-accent' : 'text-ink/90')}>{name}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="mt-3 text-xs leading-relaxed text-muted [&_b]:text-ink">
+        {count == null ? 'Mọi máy đang trực tuyến trong phòng' : <><b>{count}</b> máy đã chọn</>} sẽ chuyển sang hình bạn chọn và <b>bị khóa thao tác</b> cho tới khi
+        bạn bấm <b>Dừng trình chiếu</b> (máy chủ mất kết nối quá 15 giây → các máy tự mở khóa). {tab === 'window' ? <>Chiếu cửa sổ: {t.user} chỉ thấy cửa sổ đó (kể cả khi bị che); <b>Bút vẽ</b> chỉ dùng khi chiếu toàn màn hình.</> : <>Khi đang chiếu có thể bật <b>Bút vẽ</b> để khoanh, gạch chân trên màn hình.</>}
+      </p>
+    </Modal>
   );
 }
 
@@ -89,13 +225,13 @@ export function BroadcastButton() {
       >
         Trình chiếu
       </Button>
-      <StartConfirm
+      <SourcePicker
         open={confirmStart}
         count={null}
         onCancel={() => setConfirmStart(false)}
-        onConfirm={() => {
+        onConfirm={(capture) => {
           setConfirmStart(false);
-          if (roomId != null) void startBroadcast(roomId);
+          if (roomId != null) void startBroadcast(roomId, null, null, capture);
         }}
       />
     </>
@@ -121,14 +257,14 @@ export function BroadcastSelectedButton({ computerIds, onStarted }: { computerId
       >
         Trình chiếu · {computerIds.length}
       </Button>
-      <StartConfirm
+      <SourcePicker
         open={confirmStart}
         count={computerIds.length}
         onCancel={() => setConfirmStart(false)}
-        onConfirm={() => {
+        onConfirm={(capture) => {
           setConfirmStart(false);
           if (roomId != null) {
-            void startBroadcast(roomId, computerIds);
+            void startBroadcast(roomId, computerIds, null, capture);
             onStarted?.();
           }
         }}
@@ -268,6 +404,10 @@ export function BroadcastControl() {
               <span className="normal-case tracking-normal">
                 Đang trình chiếu màn hình <b className="font-mono">{b.sourceName}</b>
               </span>
+            ) : b.captureKind === 'window' ? (
+              <span className="normal-case tracking-normal">
+                Đang trình chiếu cửa sổ <b className="inline-block max-w-[220px] truncate align-bottom">“{b.captureName}”</b>
+              </span>
             ) : (
               `Đang trình chiếu màn hình ${tm.manager}`
             )}
@@ -299,6 +439,7 @@ export function BroadcastControl() {
             </span>
           )}
           <span className="ml-auto" />
+          {!student && <PenButton />}
           <Button
             size="sm"
             variant={b.paused ? 'primary' : 'secondary'}
@@ -352,6 +493,21 @@ export function BroadcastControl() {
         <p className="mt-2 text-xs text-muted">Các máy {tm.user} chưa nhận lệnh chuyển màn hình.</p>
       </Modal>
     </>
+  );
+}
+
+/** v1.11 (docs/06 Mục 9.3): bật / tắt lớp bút vẽ – chỉ khi chiếu toàn màn hình. */
+function PenButton() {
+  const b = useBroadcast();
+  if (!window.labmaster?.overlayOpen) return null;
+  const ok = penAvailable(b);
+  const hint = b.captureKind === 'window' ? 'Bút vẽ dùng khi trình chiếu toàn màn hình' : b.penOpen ? 'Tắt bút vẽ (xóa mọi nét)' : 'Vẽ, khoanh, gạch chân trực tiếp trên màn hình đang chiếu – thanh công cụ bút không hiện trên máy nhận';
+  return (
+    <span title={hint}>
+      <Button size="sm" variant={b.penOpen ? 'primary' : 'secondary'} icon={<PenLine className="h-3.5 w-3.5" />} disabled={!ok && !b.penOpen} onClick={() => void togglePen()} aria-pressed={b.penOpen}>
+        {b.penOpen ? 'Tắt bút vẽ' : 'Bút vẽ'}
+      </Button>
+    </span>
   );
 }
 

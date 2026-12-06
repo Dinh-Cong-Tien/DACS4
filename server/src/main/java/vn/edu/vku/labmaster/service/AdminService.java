@@ -47,6 +47,21 @@ public class AdminService {
     private final TransactionTemplate tx;
     private AppPolicyService appPolicies;
     private ParticipantService participants;
+    private WorkspaceService workspaces;
+
+    /** v1.10 (setter): máy rời phòng có bài tập đang chạy → WORKSPACE_END. */
+    private HandService hands;
+
+    /** v1.11 (setter): máy đổi phòng → hạ tay ở phòng cũ. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV111(HandService hands) {
+        this.hands = hands;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setWorkspaces(WorkspaceService workspaces) {
+        this.workspaces = workspaces;
+    }
 
     /** v1.8 (setter): máy chuyển phòng → người đang ở máy rời buổi của phòng cũ. */
     @org.springframework.beans.factory.annotation.Autowired
@@ -230,6 +245,8 @@ public class AdminService {
             }
             computers.setRoom(computerId, targetRoom);
             if (participants != null) participants.onComputerLeavingRoom(computerId, from);
+            if (appPolicies != null) appPolicies.onComputerMoved(computerId, from); // v1.13: ngoại lệ ở phòng cũ bị xóa
+            if (hands != null) hands.onComputerLeftRoom(computerId, actor == null ? null : actor.id()); // v1.11
             ClientSession s = registry.get(computerId);
             if (s != null) {
                 s.bind(s.computerId(), s.mac(), targetRoom, s.computerName());
@@ -237,6 +254,8 @@ public class AdminService {
                 if (broadcast.isActiveForRoom(from)) s.send(Opcode.BROADCAST_STOP);
                 // Lưới giám sát: phòng cũ có người xem mà phòng mới không → thôi gửi ảnh (phòng mới có → restore gửi START)
                 if (thumbnails.isWatched(from) && !thumbnails.isWatched(targetRoom)) s.send(Opcode.STOP_THUMBNAILS);
+                // v1.10: phòng cũ có bài tập đang chạy → máy đóng đồng hồ (phòng mới có bài → restore gửi START)
+                if (workspaces != null) workspaces.onComputerLeftRoom(s, from);
             }
             cur.setRoomId(targetRoom);
             // Dashboard: thẻ rời phòng cũ, vào phòng mới. v1.5: phát 2 lần với nhãn phòng cũ và mới để giáo viên

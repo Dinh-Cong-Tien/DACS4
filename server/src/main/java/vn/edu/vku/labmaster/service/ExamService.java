@@ -41,7 +41,9 @@ public class ExamService {
     static final Duration GRACE = Duration.ofSeconds(30);
     static final Duration ENDING_WINDOW = Duration.ofSeconds(10);
     private static final Set<ViolationType> AGENT_VIOLATIONS =
-            EnumSet.of(ViolationType.VM_DETECTED, ViolationType.MULTI_MONITOR, ViolationType.FOCUS_LOST);
+            EnumSet.of(ViolationType.VM_DETECTED, ViolationType.MULTI_MONITOR, ViolationType.FOCUS_LOST,
+                    ViolationType.TOOL_BLOCKED, // v1.8.9
+                    ViolationType.USB_DEVICE);  // v1.12
 
     private final ExamRepository exams;
     private final ExamSubmissionRepository submissions;
@@ -54,6 +56,70 @@ public class ExamService {
     private final AuditService audit;
     private final ExamTimerService timers;
     private final boolean shuffle;
+    private HandService hands;
+
+    /** v1.11 (setter – giữ test cũ): máy vào thi → hạ tay (SELF). */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV111(HandService hands) {
+        this.hands = hands;
+    }
+
+
+    private ActivityLog activity;
+
+    /** v1.12 (setter – giữ test cũ): EXAM_START / EXAM_SUBMIT / VIOLATION vào dòng thời gian của máy. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV112(ActivityLog activity) {
+        this.activity = activity;
+    }
+
+    private ExamIntegrityReviewRepository reviews;
+
+    /** v1.15 (setter – giữ test cũ): kết luận gian lận cho bảng kết quả (riskScore / verdict / finalScore). */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV115(ExamIntegrityReviewRepository reviews) {
+        this.reviews = reviews;
+    }
+
+    private ExamVariantService variants;
+    private QuestionBankStats bankStats;
+    private org.springframework.transaction.support.TransactionTemplate tx;
+
+    /**
+     * v1.17 (setter – giữ test cũ): mã đề theo chỗ ngồi + seedKey, thống kê ngân hàng câu hỏi khi FINISHED, transaction
+     * chung cho DRAFT→ACTIVE + gán mã đề. Thiếu (test cũ) → hành vi v1.16.
+     */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV117(ExamVariantService variants, QuestionBankStats bankStats,
+                        org.springframework.transaction.support.TransactionTemplate tx) {
+        this.variants = variants;
+        this.bankStats = bankStats;
+        this.tx = tx;
+    }
+
+    private vn.edu.vku.labmaster.repository.UserRepository users;
+
+    /** v1.18 (setter – giữ test cũ): tên đăng nhập người tạo cho danh sách / chi tiết ca thi. Thiếu → null. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV118(vn.edu.vku.labmaster.repository.UserRepository users) {
+        this.users = users;
+    }
+
+    /** v1.18 – id người tạo → tên đăng nhập (tài khoản đã xóa / không có → không có khóa). */
+    private Map<Integer, String> usernames(java.util.Collection<Integer> ids) {
+        Map<Integer, String> m = new HashMap<>();
+        if (users == null) return m;
+        Set<Integer> want = ids.stream().filter(Objects::nonNull).collect(java.util.stream.Collectors.toSet());
+        if (want.isEmpty()) return m;
+        users.findAllById(want).forEach(u -> m.put(u.getId(), u.getUsername()));
+        return m;
+    }
+
+    /** v1.15 – eventId của Agent: ≤ 40 ký tự [A-Za-z0-9_-] (docs/01 0x0021). */
+    public static final java.util.regex.Pattern EVENT_ID = java.util.regex.Pattern.compile("^[A-Za-z0-9_-]{1,40}$");
+
+    /** v1.15 – tiền tố details của lần quét lúc phát đề (Agent cũ không gửi severity → suy ra INFO). */
+    static final String SWEEP_PREFIX = "Khi phát đề";
 
     public ExamService(ExamRepository exams, ExamSubmissionRepository submissions, ExamViolationRepository violations,
                        ComputerRepository computers, ComputerRoomRepository rooms, SessionRegistry registry,
@@ -81,15 +147,34 @@ public class ExamService {
             throw ApiException.badRequest("Phòng máy " + req.roomId() + " không tồn tại");
         }
         ObjectNode clean = ExamValidator.validateExamData(req.examData());
+        return save(req.roomId(), req.title(), req.durationMinutes(), clean, user, null);
+    }
 
+    /**
+     * v1.17 – đường tạo chung (4.1 và 21.8 tạo từ ngân hàng): kiểm tiêu đề / thời gian / phòng + validator chung rồi lưu
+     * ca DRAFT. {@code auditExtra} thêm vào details của {@code CREATE_EXAM} (vd. {@code source=BANK, mode=VARIANTS…}).
+     */
+    public CreatedExam createValidated(Integer roomId, String title, Integer durationMinutes, JsonNode examData,
+                                       AuthUser user, String auditExtra) {
+        ExamValidator.validateHeader(title, durationMinutes);
+        if (roomId == null || !rooms.existsById(roomId)) {
+            throw ApiException.badRequest("Phòng máy " + roomId + " không tồn tại");
+        }
+        ObjectNode clean = ExamValidator.validateExamData(examData);
+        return save(roomId, title, durationMinutes, clean, user, auditExtra);
+    }
+
+    private CreatedExam save(Integer roomId, String title, Integer durationMinutes, ObjectNode clean, AuthUser user,
+                             String auditExtra) {
         Exam e = new Exam();
         e.setCreatedBy(user.id());
-        e.setRoomId(req.roomId());
-        e.setTitle(req.title().trim());
-        e.setDurationMinutes(req.durationMinutes());
+        e.setRoomId(roomId);
+        e.setTitle(title.trim());
+        e.setDurationMinutes(durationMinutes);
         e.setExamData(clean);
         e = exams.save(e);
-        audit.log(user.id(), null, "CREATE_EXAM", "examId=" + e.getId() + ", " + e.getTitle());
+        audit.log(user.id(), null, "CREATE_EXAM", "examId=" + e.getId() + ", " + e.getTitle()
+                + (auditExtra == null ? "" : ", " + auditExtra));
         return new CreatedExam(e.getId(), e.getStatus());
     }
 
@@ -105,14 +190,16 @@ public class ExamService {
             list = statuses.isEmpty() ? exams.findAllByOrderByCreatedAtDesc()
                     : exams.findByStatusInOrderByCreatedAtDesc(statuses);
         }
-        return list.stream().filter(e -> allowedRooms == null || allowedRooms.contains(e.getRoomId()))
-                .map(this::summary).toList();
+        List<Exam> visible = list.stream().filter(e -> allowedRooms == null || allowedRooms.contains(e.getRoomId())).toList();
+        Map<Integer, String> names = usernames(visible.stream().map(Exam::getCreatedBy).toList());
+        return visible.stream().map(e -> summary(e, names.get(e.getCreatedBy()))).toList();
     }
 
     public ExamDetail detail(Integer id) {
         Exam e = find(id);
         return new ExamDetail(e.getId(), e.getRoomId(), e.getTitle(), e.getDurationMinutes(), e.getStatus(),
-                e.getCreatedAt(), e.getStartedAt(), e.getEndedAt(), submissions.countByExamId(e.getId()), e.getExamData());
+                e.getCreatedAt(), e.getStartedAt(), e.getEndedAt(), submissions.countByExamId(e.getId()), e.getExamData(),
+                usernames(java.util.Collections.singleton(e.getCreatedBy())).get(e.getCreatedBy()));
     }
 
     public StartResult start(Integer id, AuthUser user) {
@@ -131,8 +218,22 @@ public class ExamService {
                 throw ApiException.conflict("EXAM_ALREADY_ACTIVE", "Phòng máy đang có " + vn.edu.vku.labmaster.service.Terms.current().exam() + " khác diễn ra");
             }
             int rows;
+            Map<Integer, Integer> assigned = Map.of();
             try {
-                rows = exams.activate(id);
+                if (variants != null && SeatVariants.isVariants(current.getExamData())) {
+                    // v1.17: DRAFT→ACTIVE + gán mã đề cho mọi máy của phòng trong CÙNG transaction
+                    Object[] out = new Object[2];
+                    Runnable work = () -> {
+                        out[0] = exams.activate(id);
+                        out[1] = (Integer) out[0] > 0 ? variants.assignAll(current) : Map.<Integer, Integer>of();
+                    };
+                    if (tx != null) tx.executeWithoutResult(st -> work.run()); else work.run();
+                    rows = (Integer) out[0];
+                    @SuppressWarnings("unchecked") Map<Integer, Integer> m = (Map<Integer, Integer>) out[1];
+                    assigned = m;
+                } else {
+                    rows = exams.activate(id);
+                }
             } catch (DataIntegrityViolationException e) {
                 if (isConstraint(e, "uq_exams_one_active_per_room")) {
                     throw ApiException.conflict("EXAM_ALREADY_ACTIVE", "Phòng máy đang có " + vn.edu.vku.labmaster.service.Terms.current().exam() + " khác diễn ra");
@@ -149,9 +250,18 @@ public class ExamService {
             List<Integer> skipped = new ArrayList<>();
             for (Computer c : computers.findByRoomIdOrderByComputerNameAsc(active.getRoomId())) {
                 ClientSession s = registry.get(c.getId());
-                if (s != null && s.sendJson(Opcode.START_EXAM, ExamPayloads.startExam(active, remaining, c.getId(), shuffle))) {
+                if (s == null) {
+                    skipped.add(c.getId());
+                    continue;
+                }
+                Integer variant = assigned.get(c.getId());
+                if (variant == null && variants != null) variant = variants.ensureVariant(active, c.getId());
+                if (s.sendJson(Opcode.START_EXAM, ExamPayloads.startExam(active, remaining, c.getId(), shuffle, variant))) {
                     computers.setStatus(c.getId(), ComputerStatus.IN_EXAM);
                     publisher.publishStatus(c, ComputerStatus.IN_EXAM);
+                    if (hands != null) hands.onExamStarted(c.getId()); // v1.11: Kiosk không có giơ tay
+                    if (activity != null) activity.record(c, vn.edu.vku.labmaster.entity.ActivityType.EXAM_START,
+                            vn.edu.vku.labmaster.entity.ActivitySeverity.INFO, "#" + id + " " + active.getTitle());
                     dispatched++;
                 } else {
                     skipped.add(c.getId());
@@ -200,10 +310,13 @@ public class ExamService {
 
     /** Pha 2: ENDING → FINISHED; trả máy còn IN_EXAM (đang có session) về ONLINE hoặc khóa lại. */
     public void finish(Integer id) {
+        boolean[] won = {false};
+        Exam exam;
         try {
-            Exam exam = find(id);
+            exam = find(id);
             roomLocks.run(exam.getRoomId(), () -> {
                 if (exams.markFinished(id) == 0) return;
+                won[0] = true;
                 for (Computer c : computers.findByRoomIdOrderByComputerNameAsc(exam.getRoomId())) {
                     if (c.getStatus() != ComputerStatus.IN_EXAM) continue;
                     ClientSession s = registry.get(c.getId());
@@ -219,7 +332,27 @@ public class ExamService {
             });
         } catch (Exception e) {
             log.error("Lỗi khi kết thúc ca thi #{}", id, e);
+            return;
         }
+        // v1.17: thống kê ngân hàng câu hỏi – đúng 1 lần (chỉ lời gọi thắng cổng ENDING→FINISHED), transaction riêng
+        if (won[0] && bankStats != null) {
+            try {
+                bankStats.onExamFinished(exam);
+            } catch (Exception e) {
+                log.error("Cập nhật thống kê ngân hàng câu hỏi cho ca #{} lỗi", id, e);
+            }
+        }
+    }
+
+    /** v1.9 – phân tích sau thi (docs/03 Mục 4.7). */
+    public ExamAnalytics analytics(Integer id) {
+        Exam e = find(id);
+        List<ExamSubmission> subs = submissions.findByExamIdOrderBySubmittedAtAsc(id);
+        Map<Integer, String> names = new HashMap<>();
+        Set<Integer> ids = subs.stream().map(ExamSubmission::getComputerId).collect(Collectors.toSet());
+        if (!ids.isEmpty()) computers.findAllById(ids).forEach(c -> names.put(c.getId(), c.getComputerName()));
+        Map<Integer, Integer> variantOf = variants == null ? Map.of() : variants.variantsOf(e);
+        return ExamAnalyticsCalculator.compute(e, subs, cid -> names.getOrDefault(cid, "#" + cid), variantOf::get);
     }
 
     public ExamResults results(Integer id) {
@@ -239,7 +372,14 @@ public class ExamService {
             return c == null ? "#" + cid : c.getComputerName();
         };
 
-        List<SubmissionDto> subDtos = subs.stream().map(s -> toDto(s, name.apply(s.getComputerId()))).toList();
+        // v1.15: điểm rủi ro + kết luận theo máy
+        Map<Integer, List<ExamViolation>> byComputer = vios.stream().collect(Collectors.groupingBy(ExamViolation::getComputerId));
+        Map<Integer, ExamIntegrityReview> verdicts = new HashMap<>();
+        if (reviews != null) reviews.findByExamId(id).forEach(r -> verdicts.put(r.getComputerId(), r));
+        Map<Integer, Integer> variantOf = variants == null ? Map.of() : variants.variantsOf(e);
+        List<SubmissionDto> subDtos = subs.stream().map(s -> toDto(s, name.apply(s.getComputerId()),
+                byComputer.getOrDefault(s.getComputerId(), List.of()), verdicts.get(s.getComputerId()),
+                variantOf.get(s.getComputerId()))).toList();
         List<ViolationDto> vioDtos = vios.stream().map(v -> new ViolationDto(v.getComputerId(), name.apply(v.getComputerId()),
                 v.getViolationType(), v.getDetails(), v.getDetectedAt())).toList();
         Set<Integer> submitted = subs.stream().map(ExamSubmission::getComputerId).collect(Collectors.toSet());
@@ -287,9 +427,16 @@ public class ExamService {
             session.sendJson(Opcode.EXAM_RESULT, result);
             log.info("Bài nộp ca #{} từ {} → {}{}", examId, session.describe(), status,
                     saved != null ? " (" + saved.getScore() + " điểm)" : "");
+            if (saved != null && activity != null) {
+                activity.record(session, vn.edu.vku.labmaster.entity.ActivityType.EXAM_SUBMIT,
+                        vn.edu.vku.labmaster.entity.ActivitySeverity.INFO, "#" + examId + (saved.isAutoSubmitted() ? " (tự nộp)" : ""));
+            }
 
             if (saved != null) {
-                SubmissionDto dto = toDto(saved, session.computerName());
+                SubmissionDto dto = toDto(saved, session.computerName(),
+                        violations.findByExamIdAndComputerIdOrderByDetectedAtAscIdAsc(examId, session.computerId()),
+                        reviews == null ? null : reviews.findByExamIdAndComputerId(examId, session.computerId()).orElse(null),
+                        variants == null ? null : variants.variantOf(exam, session.computerId()));
                 Map<String, Object> ev = new LinkedHashMap<>();
                 ev.put("examId", examId);
                 ev.putAll(Json.MAPPER.convertValue(dto, Map.class));
@@ -323,7 +470,38 @@ public class ExamService {
             return;
         }
         String details = body.hasNonNull("details") ? truncate(body.get("details").asText(), 1000) : null;
-        saveViolation(exam.getId(), exam.getRoomId(), session.computerId(), session.computerName(), type, details);
+        String eventId = parseEventId(body);
+        ViolationSeverity severity = parseSeverity(body, type, details);
+        saveViolation(exam.getId(), exam.getRoomId(), session.computerId(), session.computerName(), type, details, eventId, severity);
+        if (activity != null) activity.record(session, vn.edu.vku.labmaster.entity.ActivityType.VIOLATION,
+                severity == ViolationSeverity.INFO ? vn.edu.vku.labmaster.entity.ActivitySeverity.INFO
+                        : vn.edu.vku.labmaster.entity.ActivitySeverity.CRIT,
+                type.name() + (details == null ? "" : " · " + details));
+    }
+
+    /** v1.15: eventId hợp lệ hoặc null (thiếu / sai định dạng). */
+    static String parseEventId(JsonNode body) {
+        JsonNode n = body.get("eventId");
+        if (n == null || n.isNull() || !n.isTextual()) return null;
+        String v = n.asText();
+        return EVENT_ID.matcher(v).matches() ? v : null;
+    }
+
+    /**
+     * v1.15: severity tường minh (WARN | INFO; giá trị lạ → WARN). Agent cũ không gửi → INFO nếu TOOL_BLOCKED và details
+     * bắt đầu "Khi phát đề" (lần quét lúc phát đề), còn lại WARN.
+     */
+    static ViolationSeverity parseSeverity(JsonNode body, ViolationType type, String details) {
+        JsonNode n = body.get("severity");
+        if (n != null && !n.isNull()) {
+            return "INFO".equalsIgnoreCase(n.asText().trim()) ? ViolationSeverity.INFO : ViolationSeverity.WARN;
+        }
+        return inferLegacySeverity(type, details);
+    }
+
+    static ViolationSeverity inferLegacySeverity(ViolationType type, String details) {
+        return type == ViolationType.TOOL_BLOCKED && details != null && details.startsWith(SWEEP_PREFIX)
+                ? ViolationSeverity.INFO : ViolationSeverity.WARN;
     }
 
     /** Gọi trong lock của phòng khi máy đang IN_EXAM bị mất kết nối. */
@@ -331,9 +509,34 @@ public class ExamService {
         exams.findFirstByRoomIdAndStatusIn(c.getRoomId(), RUNNING).ifPresent(exam -> {
             if (!submissions.existsByExamIdAndComputerId(exam.getId(), c.getId())) {
                 saveViolation(exam.getId(), exam.getRoomId(), c.getId(), c.getComputerName(), ViolationType.AGENT_DISCONNECTED,
-                        "Mất kết nối với máy chủ");
+                        "Mất kết nối với máy chủ", null, ViolationSeverity.WARN);
             }
         });
+    }
+
+    /** v1.8.9: máy mất kết nối ≥ ngưỡng Fail-safe → Agent đã thoát Kiosk (luật Fail-safe 15 s), coi như đã rời bài. */
+    public static final long LEFT_EXAM_SECONDS = 15;
+
+    /**
+     * v1.8.9 – máy đang thi kết nối lại (StateRestorer): tính thời gian mất kết nối từ vi phạm AGENT_DISCONNECTED chưa
+     * được "đóng"; ≥ {@link #LEFT_EXAM_SECONDS} → ghi thêm vi phạm (còi đỏ cho giảng viên) "Rời bài thi N giây". Rút dây
+     * mạng để thoát Kiosk tra cứu rồi cắm lại → giảng viên thấy ngay, có bằng chứng trong bảng vi phạm / báo cáo.
+     * @return số giây mất kết nối (null nếu không có lần mất kết nối nào chưa đóng)
+     */
+    public Long recordReconnect(Exam exam, Computer c) {
+        ExamViolation last = violations.findFirstByExamIdAndComputerIdAndViolationTypeOrderByDetectedAtDesc(
+                exam.getId(), c.getId(), ViolationType.AGENT_DISCONNECTED).orElse(null);
+        if (last == null || last.getDetails() == null || !last.getDetails().startsWith("Mất kết nối")) return null;
+        long seconds = java.time.Duration.between(last.getDetectedAt(), LocalDateTime.now()).toSeconds();
+        if (seconds >= LEFT_EXAM_SECONDS) {
+            saveViolation(exam.getId(), exam.getRoomId(), c.getId(), c.getComputerName(), ViolationType.AGENT_DISCONNECTED,
+                    "Kết nối lại sau " + seconds + " giây – máy đã RỜI bài thi (Kiosk tự mở sau 15 s mất kết nối), có thể đã tra cứu",
+                    null, ViolationSeverity.WARN);
+        } else {
+            saveViolation(exam.getId(), exam.getRoomId(), c.getId(), c.getComputerName(), ViolationType.AGENT_DISCONNECTED,
+                    "Kết nối lại sau " + seconds + " giây (chưa rời Kiosk)", null, ViolationSeverity.WARN);
+        }
+        return seconds;
     }
 
     // ------------------------------------------------------------------ dùng bởi StateRestorer / khởi động
@@ -344,7 +547,8 @@ public class ExamService {
 
     /** Đề (đã xáo theo máy nếu bật) với remainingSeconds tính lại – dùng bởi StateRestorer. */
     public Map<String, Object> startPayload(Exam e, int computerId) {
-        return ExamPayloads.startExam(e, remainingSeconds(e), computerId, shuffle);
+        Integer variant = variants == null ? null : variants.ensureVariant(e, computerId); // v1.17: máy vào sau
+        return ExamPayloads.startExam(e, remainingSeconds(e), computerId, shuffle, variant);
     }
 
     public boolean hasSubmitted(Integer examId, Integer computerId) {
@@ -412,26 +616,38 @@ public class ExamService {
     private ExamSubmission buildSubmission(Exam exam, ClientSession session, JsonNode body) {
         JsonNode answers = body.path("answers");
         ArrayNode clean = JsonNodeFactory.instance.arrayNode();
+        // v1.9: chỉ các câu máy này nhận (ngân hàng câu hỏi) – questionId ngoài tập bị bỏ qua
+        // v1.17: seedKey = computerId, hoặc -mã đề ở chế độ MÃ ĐỀ (cùng hàm với lúc phát đề)
+        Integer variant = variants == null ? null : variants.ensureVariant(exam, session.computerId());
+        int seedKey = ExamShuffler.seedKey(exam.getExamData(), session.computerId(), variant);
+        List<JsonNode> mine = ExamShuffler.questionsFor(exam.getExamData(), exam.getId(), seedKey, shuffle);
+        Map<Long, JsonNode> byId = new HashMap<>();
+        mine.forEach(q -> byId.put(q.path("id").asLong(), q));
         if (answers.isArray()) {
             int limit = 0;
             for (JsonNode a : answers) {
                 if (++limit > 500) break;
                 if (!a.has("questionId") || !a.get("questionId").canConvertToLong()) continue;
-                ObjectNode o = clean.addObject();
                 long qid = a.get("questionId").asLong();
+                JsonNode q = byId.get(qid);
+                if (q == null) continue;
+                ObjectNode o = clean.addObject();
                 o.put("questionId", qid);
-                JsonNode sel = a.get("selected");
-                if (sel == null || sel.isNull()) {
+                if ("SHORT".equals(ExamValidator.typeOf(q))) {
                     o.putNull("selected");
-                } else {
-                    String shown = truncate(sel.asText(), 1);
-                    // Chữ cái theo thứ tự HIỂN THỊ trên máy → chữ cái gốc của đề (lưu & chấm theo đề gốc)
-                    o.put("selected", shuffle ? ExamShuffler.toOriginalLetter(exam.getExamData(), exam.getId(),
-                            session.computerId(), qid, shown) : shown);
+                    JsonNode t = a.get("text");
+                    String text = t == null || t.isNull() ? "" : truncate(t.asText().trim(), ExamValidator.MAX_TEXT);
+                    if (text.isEmpty()) o.putNull("text"); else o.put("text", text);
+                    continue;
                 }
+                JsonNode sel = a.get("selected");
+                // Chữ cái theo thứ tự HIỂN THỊ trên máy → chữ cái gốc của đề, sắp xếp (lưu & chấm theo đề gốc)
+                String orig = sel == null || sel.isNull() ? null : ExamShuffler.toOriginalSelection(q, exam.getId(),
+                        seedKey, truncate(sel.asText(), 6), shuffle);
+                if (orig == null) o.putNull("selected"); else o.put("selected", orig);
             }
         }
-        ExamScoring.Result r = ExamScoring.score(exam.getExamData(), clean);
+        ExamScoring.Result r = ExamScoring.score(mine, clean);
 
         String code = truncate(body.path("studentCode").asText("").trim(), 20);
         String name = truncate(body.path("studentName").asText("").trim(), 100);
@@ -451,17 +667,27 @@ public class ExamService {
         return sub;
     }
 
-    private void saveViolation(Integer examId, Integer roomId, Integer computerId, String computerName, ViolationType type, String details) {
-        ExamViolation v = violations.save(new ExamViolation(examId, computerId, type, details));
+    private void saveViolation(Integer examId, Integer roomId, Integer computerId, String computerName, ViolationType type,
+                               String details, String eventId, ViolationSeverity severity) {
+        ExamViolation v = violations.save(new ExamViolation(examId, computerId, type, details, eventId, severity));
+        // v1.15: điểm rủi ro MỚI của máy (gồm vi phạm vừa lưu)
+        List<ExamViolation> mine = new ArrayList<>(violations.findByExamIdAndComputerIdOrderByDetectedAtAscIdAsc(examId, computerId));
+        if (v != null && mine.stream().noneMatch(x -> x == v || (x.getId() != null && x.getId().equals(v.getId())))) mine.add(v);
+        IntegrityScorer.Result risk = IntegrityScorer.score(mine);
         Map<String, Object> ev = new LinkedHashMap<>();
         ev.put("examId", examId);
         ev.put("computerId", computerId);
         ev.put("computerName", computerName);
         ev.put("violationType", type.name());
         ev.put("details", details);
-        ev.put("detectedAt", v.getDetectedAt());
+        ev.put("detectedAt", v == null ? null : v.getDetectedAt());
+        ev.put("violationId", v == null ? null : v.getId());
+        ev.put("eventId", eventId);
+        ev.put("severity", (severity == null ? ViolationSeverity.WARN : severity).name());
+        ev.put("riskScore", risk.score());
+        ev.put("riskLevel", risk.level().name());
         publisher.send("/topic/exams/" + examId + "/alerts", roomId, ev);
-        log.warn("VI PHẠM ca #{}: {} {} ({})", examId, computerName, type, details);
+        log.warn("VI PHẠM ca #{}: {} {} [{}] ({})", examId, computerName, type, severity, details);
     }
 
     private void publishExamStatus(Exam e, ExamStatus status) {
@@ -474,13 +700,25 @@ public class ExamService {
     }
 
     private ExamSummary summary(Exam e) {
-        return new ExamSummary(e.getId(), e.getRoomId(), e.getTitle(), e.getDurationMinutes(), e.getStatus(),
-                e.getCreatedAt(), e.getStartedAt(), e.getEndedAt(), submissions.countByExamId(e.getId()));
+        return summary(e, usernames(java.util.Collections.singleton(e.getCreatedBy())).get(e.getCreatedBy()));
     }
 
-    private static SubmissionDto toDto(ExamSubmission s, String computerName) {
+    private ExamSummary summary(Exam e, String createdByUsername) {
+        int k = SeatVariants.variantCount(e.getExamData());
+        return new ExamSummary(e.getId(), e.getRoomId(), e.getTitle(), e.getDurationMinutes(), e.getStatus(),
+                e.getCreatedAt(), e.getStartedAt(), e.getEndedAt(), submissions.countByExamId(e.getId()),
+                SeatVariants.mode(e.getExamData()), k == 0 ? null : k, createdByUsername);
+    }
+
+    private static SubmissionDto toDto(ExamSubmission s, String computerName, List<ExamViolation> vios, ExamIntegrityReview review,
+                                       Integer variantCode) {
+        IntegrityScorer.Result risk = IntegrityScorer.score(vios);
+        IntegrityVerdict verdict = review == null ? null : review.getVerdict();
+        boolean voidScore = review != null && review.isVoidScore();
         return new SubmissionDto(s.getComputerId(), computerName, s.getStudentCode(), s.getStudentName(),
-                s.getCorrectCount(), s.getTotalQuestions(), s.getScore(), s.isAutoSubmitted(), s.getSubmittedAt());
+                s.getCorrectCount(), s.getTotalQuestions(), s.getScore(), s.isAutoSubmitted(), s.getSubmittedAt(),
+                risk.score(), risk.level().name(), verdict == null ? null : verdict.name(), voidScore,
+                IntegrityScorer.finalScore(s.getScore(), verdict, voidScore), variantCode);
     }
 
     private Exam find(Integer id) {

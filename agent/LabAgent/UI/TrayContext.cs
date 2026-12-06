@@ -21,6 +21,11 @@ internal sealed class TrayContext : ApplicationContext
     private readonly ToolStripMenuItem _studentItem = new() { Visible = false };
     private readonly ToolStripSeparator _studentSeparator = new() { Visible = false };
     private Core.StudentTrayAction _studentAction;
+    // v1.11 (docs/04 §16): "✋ Giơ tay" / "Hạ tay" + "Nhắn giảng viên…"
+    private readonly ToolStripMenuItem _handItem = new() { Visible = false };
+    private readonly ToolStripMenuItem _chatItem = new() { Visible = false };
+    private readonly ToolStripSeparator _chatSeparator = new() { Visible = false };
+    private Chat.ChatTrayState? _chatState;
     private string _connectionStatus = "Đang kết nối tới máy chủ...";
     private bool _remoteControlActive;
     private string _remoteText = RemoteIndicatorForm.IndicatorText;
@@ -34,6 +39,11 @@ internal sealed class TrayContext : ApplicationContext
         _studentItem.Click += (_, _) => OnStudentItemClick();
         _menu.Items.Add(_studentItem);       // v1.8: "Vào buổi…" / "Đang chờ duyệt…" / "Rời buổi (…)"
         _menu.Items.Add(_studentSeparator);
+        _handItem.Click += (_, _) => HandToggleRequested?.Invoke();
+        _chatItem.Click += (_, _) => ChatRequested?.Invoke();
+        _menu.Items.Add(_handItem);
+        _menu.Items.Add(_chatItem);
+        _menu.Items.Add(_chatSeparator);
         _menu.Items.Add("Thông tin", null, (_, _) => ShowAbout());
         if (settings.AppMode)
         {
@@ -144,6 +154,27 @@ internal sealed class TrayContext : ApplicationContext
 
     /// <summary>v1.8: tray "Rời buổi (…)" clicked (UI thread).</summary>
     public event Action? LeaveSessionRequested;
+
+    /// <summary>v1.11: tray "✋ Giơ tay" / "Hạ tay" clicked (UI thread).</summary>
+    public event Action? HandToggleRequested;
+
+    /// <summary>v1.11: tray "Nhắn giảng viên…" clicked (UI thread).</summary>
+    public event Action? ChatRequested;
+
+    /// <summary>v1.11 items from <c>ChatTrayRules.Compute</c>. Idempotent (called on every refresh). UI thread only.</summary>
+    public void SetChatItems(Chat.ChatTrayState state)
+    {
+        if (state == _chatState)
+        {
+            return;
+        }
+
+        _chatState = state;
+        _handItem.Visible = _chatItem.Visible = _chatSeparator.Visible = state.Visible;
+        _handItem.Enabled = _chatItem.Enabled = state.Enabled;
+        _handItem.Text = state.HandText.Replace("&", "&&", StringComparison.Ordinal);
+        _chatItem.Text = state.ChatItemText.Replace("&", "&&", StringComparison.Ordinal);
+    }
 
     /// <summary>v1.8 menu item from <c>StudentJoinPolicy.TrayItem</c>; null hides it. UI thread only.</summary>
     public void SetStudentItem(Core.StudentTrayItem? item)

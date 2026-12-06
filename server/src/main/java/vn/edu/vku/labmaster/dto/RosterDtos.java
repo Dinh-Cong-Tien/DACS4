@@ -32,12 +32,20 @@ public final class RosterDtos {
                                  boolean verified, Integer computerId, String computerName, LocalDateTime joinedAt,
                                  LocalDateTime admittedAt, String decidedBy, LocalDateTime leftAt) {}
 
-    /** total = số người trong danh sách lớp; present (gồm trễ) / late / absent chỉ tính người trong danh sách. */
-    public record RosterSummary(long total, long present, long late, long absent, long guests, long pending, long rejected) {}
+    /**
+     * total = số người trong danh sách lớp; present (gồm trễ) / late / absent chỉ tính người trong danh sách. v1.13: tính
+     * từ trạng thái cuối (đã áp student_attendance_overrides); excused = người trong danh sách được ghi "vắng có phép".
+     */
+    public record RosterSummary(long total, long present, long late, long absent, long guests, long pending, long rejected,
+                                long excused) {}
 
-    /** status ∈ PRESENT | LATE | ABSENT | PENDING | REJECTED. */
+    /**
+     * status ∈ PRESENT | LATE | ABSENT | PENDING | REJECTED (v1.13: + EXCUSED) – trạng thái cuối. v1.13: autoStatus =
+     * trạng thái tự tính, overridden / note = ghi đè chuyên cần (docs/03 18.2).
+     */
     public record RosterRow(String studentCode, String fullName, boolean inRoster, boolean verified, String status,
-                            String computerName, LocalDateTime joinedAt, LocalDateTime admittedAt, LocalDateTime leftAt) {}
+                            String computerName, LocalDateTime joinedAt, LocalDateTime admittedAt, LocalDateTime leftAt,
+                            String autoStatus, boolean overridden, String note) {}
 
     public record Roster(RosterSummary summary, List<RosterRow> rows) {}
 }

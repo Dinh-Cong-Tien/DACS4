@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import type { CommandType, Computer, ComputerStatus } from '../api/types';
 import { BroadcastButton, BroadcastSelectedButton, ShowcaseDialog } from '../components/BroadcastControl';
 import { CommandDialog, MessageDialog, wakeComputers } from '../components/CommandDialogs';
+import { HandsPanel } from '../components/Conversation';
 import { EmptyRoomGuide } from '../components/EmptyRoomGuide';
 import { ComputerCard, isLockOn } from '../components/ComputerCard';
 import { AppBlocksButton, FocusModeButton } from '../components/FocusMode';
@@ -17,6 +18,8 @@ import { useNow } from '../hooks/useNow';
 import { usePageVisible } from '../hooks/usePageVisible';
 import { useThumbnailFeed } from '../hooks/useThumbnailFeed';
 import { isRecentBlock } from '../lib/appPolicy';
+import { idleMinutes, matchesComputerQuery } from '../lib/appNames';
+import { activeUsbMark } from '../lib/usb';
 import { EXAM_STATUS_LABEL } from '../lib/format';
 import { loadSettings, saveSettings } from '../lib/settings';
 import { useAlerts } from '../store/alertStore';
@@ -26,13 +29,15 @@ import { useRoomExtras } from '../store/roomExtrasStore';
 import { useTerms } from '../store/termsStore';
 import { useThumbs } from '../store/thumbnailStore';
 
-type Filter = 'ALL' | ComputerStatus;
+/** v1.12: 'IDLE' = máy đang bật nhưng không thao tác ≥ 5 phút. */
+type Filter = 'ALL' | ComputerStatus | 'IDLE';
 const FILTERS: { key: Filter; label: string; tone: Tone }[] = [
   { key: 'ALL', label: 'Tất cả', tone: 'accent' },
   { key: 'ONLINE', label: 'Trực tuyến', tone: 'ok' },
   { key: 'LOCKED', label: 'Đang khóa', tone: 'warn' },
   { key: 'IN_EXAM', label: 'Đang thi', tone: 'info' },
   { key: 'OFFLINE', label: 'Ngoại tuyến', tone: 'muted' },
+  { key: 'IDLE', label: 'Đang rảnh', tone: 'muted' },
 ];
 
 export default function Dashboard() {
@@ -40,6 +45,7 @@ export default function Dashboard() {
   const admin = isAdmin(useAuth((s) => s.user));
   const { rooms, roomId, computers, order, loaded, loadError } = useComputers();
   const flashing = useAlerts((s) => s.flashing);
+  const usbMarks = useAlerts((s) => s.usbMarks);
   const exam = useExamWatch((s) => s.exam);
 
   const [filter, setFilter] = useState<Filter>('ALL');
@@ -91,8 +97,11 @@ export default function Dashboard() {
   const all = useMemo(() => order.map((id) => computers[id]).filter(Boolean), [order, computers]);
 
   const counts = useMemo(() => {
-    const c: Record<Filter, number> = { ALL: all.length, ONLINE: 0, LOCKED: 0, IN_EXAM: 0, OFFLINE: 0 };
-    for (const x of all) c[x.status]++;
+    const c: Record<Filter, number> = { ALL: all.length, ONLINE: 0, LOCKED: 0, IN_EXAM: 0, OFFLINE: 0, IDLE: 0 };
+    for (const x of all) {
+      c[x.status]++;
+      if (idleMinutes(x) != null) c.IDLE++;
+    }
     return c;
   }, [all]);
 
@@ -100,14 +109,15 @@ export default function Dashboard() {
     const on = all.filter((c) => c.latestMetrics);
     return on.length ? on.reduce((a, c) => a + c.latestMetrics!.cpuPercent, 0) / on.length : null;
   }, [all]);
+  const activityRow = useMemo(() => all.some((c) => c.status !== 'OFFLINE' && !!c.activeApp), [all]);
   const hot = useMemo(() => all.filter((c) => (c.latestMetrics?.cpuPercent ?? 0) > 85).length, [all]);
 
   const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    // v1.12: tìm cả theo tên ứng dụng / tiêu đề cửa sổ đang dùng
     return all.filter(
       (c) =>
-        (filter === 'ALL' || c.status === filter) &&
-        (!q || c.computerName.toLowerCase().includes(q) || c.ipAddress.includes(q)),
+        (filter === 'ALL' || (filter === 'IDLE' ? idleMinutes(c) != null : c.status === filter)) &&
+        matchesComputerQuery(c, query),
     );
   }, [all, filter, query]);
 
@@ -153,8 +163,8 @@ export default function Dashboard() {
   const [waking, setWaking] = useState(false);
   const onShowcase = useCallback((c: Computer) => setShowcaseOf(c), []);
   const handlers = useMemo(
-    () => ({ onRemote: setRemote, onLockToggle, onProcesses: setProcOf, onMessage, onCommand, onWake, onShowcase }),
-    [onLockToggle, onMessage, onCommand, onWake, onShowcase],
+    () => ({ onRemote: setRemote, onLockToggle, onProcesses: setProcOf, onMessage, onCommand, onWake, onShowcase: admin ? undefined : onShowcase }),
+    [admin, onLockToggle, onMessage, onCommand, onWake, onShowcase],
   );
 
   // Esc bỏ chọn nhanh (khi không có hộp thoại / menu nào đang mở – các thành phần đó tự xử lý Esc).
@@ -215,17 +225,51 @@ export default function Dashboard() {
           )
         }
         actions={
-          <>
-            <BroadcastButton />
-            <FocusModeButton />
-            <AppBlocksButton />
-          </>
+          admin ? (
+            <>
+              <Button
+                icon={<Zap className="h-4 w-4" />}
+                loading={waking}
+                disabled={!counts.OFFLINE}
+                onClick={async () => {
+                  setWaking(true);
+                  await wakeComputers(all.filter((c) => c.status === 'OFFLINE'));
+                  setWaking(false);
+                }}
+              >
+                Bật cả phòng{counts.OFFLINE ? ` (${counts.OFFLINE})` : ''}
+              </Button>
+              <Button
+                icon={<RotateCcw className="h-4 w-4" />}
+                disabled={!online}
+                onClick={() => setCmd({ command: 'REBOOT', targets: all })}
+              >
+                Khởi động lại
+              </Button>
+              <Button
+                variant="danger-outline"
+                icon={<Power className="h-4 w-4" />}
+                disabled={!online}
+                onClick={() => setCmd({ command: 'SHUTDOWN', targets: all })}
+              >
+                Tắt cả phòng
+              </Button>
+              {/* Kiểm soát ứng dụng (app policy) = thao tác giảng dạy → ADMIN chỉ xem nhật ký chặn. */}
+              <AppBlocksButton />
+            </>
+          ) : (
+            <>
+              <BroadcastButton />
+              <FocusModeButton />
+              <AppBlocksButton />
+            </>
+          )
         }
       />
 
-      <SessionBanner />
+      {!admin && <SessionBanner />}
 
-      {exam && (
+      {!admin && exam && (
         <Callout
           tone="info"
           icon={<ClipboardList />}
@@ -240,6 +284,9 @@ export default function Dashboard() {
           nhấp nháy đỏ.
         </Callout>
       )}
+
+      {/* v1.11: hàng chờ giơ tay (chỉ hiện cho Giảng viên khi có máy giơ tay) */}
+      {!admin && <HandsPanel onRemote={setRemote} />}
 
       {/* Thanh công cụ: kiểu xem · tìm kiếm · lọc trạng thái | kiểu thẻ · chọn tất cả */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -258,8 +305,8 @@ export default function Dashboard() {
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
           <input
             className={cx('field pl-8', query && 'pr-8')}
-            placeholder="Tìm tên máy hoặc IP..."
-            aria-label="Tìm máy theo tên hoặc địa chỉ IP"
+            placeholder="Tìm tên máy, IP, ứng dụng..."
+            aria-label="Tìm máy theo tên, địa chỉ IP hoặc ứng dụng đang dùng"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === 'Escape' && query && (e.stopPropagation(), setQuery(''))}
@@ -280,7 +327,7 @@ export default function Dashboard() {
           label="Lọc theo trạng thái"
           value={filter}
           onChange={setFilter}
-          items={FILTERS.map((f) => ({ key: f.key, label: f.label, count: counts[f.key], tone: f.tone, title: f.key === 'ALL' ? 'Hiện mọi máy trong phòng' : `Chỉ hiện máy ${f.label.toLowerCase()}` }))}
+          items={FILTERS.map((f) => ({ key: f.key, label: f.label, count: counts[f.key], tone: f.tone, title: f.key === 'ALL' ? 'Hiện mọi máy trong phòng' : f.key === 'IDLE' ? 'Chỉ hiện máy không có thao tác bàn phím / chuột từ 5 phút trở lên' : `Chỉ hiện máy ${f.label.toLowerCase()}` }))}
         />
         </>
         )}
@@ -365,7 +412,7 @@ export default function Dashboard() {
               </Button>
             }
           >
-            {query.trim() ? 'Kiểm tra lại tên máy hoặc địa chỉ IP.' : 'Trạng thái máy cập nhật trực tiếp – danh sách sẽ tự thay đổi khi có máy chuyển trạng thái.'}
+            {query.trim() ? 'Kiểm tra lại tên máy, địa chỉ IP hoặc tên ứng dụng.' : 'Trạng thái máy cập nhật trực tiếp – danh sách sẽ tự thay đổi khi có máy chuyển trạng thái.'}
           </Empty>
         </div>
       ) : (
@@ -391,8 +438,10 @@ export default function Dashboard() {
               onMessage={onMessage}
               onCommand={onCommand}
               onWake={onWake}
-              onShowcase={onShowcase}
+              onShowcase={admin ? undefined : onShowcase}
               blocked={isRecentBlock(lastBlockAt[c.id], now)}
+              usb={activeUsbMark(usbMarks[c.id], now)}
+              activityRow={activityRow}
             />
           ))}
         </div>
@@ -405,8 +454,12 @@ export default function Dashboard() {
             <span className="mr-2 text-sm text-muted">
               Đã chọn <b className="num text-ink">{selected.size}</b> máy
             </span>
-            <BroadcastSelectedButton computerIds={selectedList.map((c) => c.id)} onStarted={() => setSelected(new Set())} />
-            <span className="mx-1 h-5 w-px bg-line" />
+            {!admin && (
+              <>
+                <BroadcastSelectedButton computerIds={selectedList.map((c) => c.id)} onStarted={() => setSelected(new Set())} />
+                <span className="mx-1 h-5 w-px bg-line" />
+              </>
+            )}
             <Button size="sm" icon={<Lock className="h-3.5 w-3.5" />} onClick={() => setCmd({ command: 'LOCK_SCREEN', targets: selectedList })}>
               Khóa
             </Button>

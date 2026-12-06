@@ -1,9 +1,11 @@
-import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, screen, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, screen, session, shell } from 'electron';
 import { writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MulticastBroadcaster } from './MulticastBroadcaster';
+import { extractZipTo, readZipFile, scanFolder } from './workspaceFiles';
+import { parseOverlayCmd, type OverlayCmd } from '../src/lib/strokes';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const broadcaster = new MulticastBroadcaster();
@@ -50,10 +52,210 @@ function createWindow() {
     }
   });
 
-  const devUrl = process.env.VITE_DEV_SERVER_URL;
-  if (devUrl) win.loadURL(devUrl);
-  else win.loadFile(path.join(__dirname, '../dist/index.html'));
+  // v1.11: đóng cửa sổ chính → đóng luôn lớp bút vẽ (nếu không app không thoát được vì còn cửa sổ).
+  win.on('closed', () => {
+    closeOverlay(false);
+    win = null;
+  });
+
+  loadRenderer(win, '');
 }
+
+/** Nạp renderer (cùng bản build Vite) với hash route – '' = app chính, '/overlay', '/overlay-toolbar' = lớp bút vẽ. */
+function loadRenderer(w: BrowserWindow, hash: string) {
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) void w.loadURL(hash ? `${devUrl}#${hash}` : devUrl);
+  else void w.loadFile(path.join(__dirname, '../dist/index.html'), hash ? { hash } : undefined);
+}
+
+// ---------------- v1.11 (docs/06 Mục 9.2): chọn nguồn trình chiếu ----------------
+
+/** id nguồn desktopCapturer của mọi cửa sổ thuộc Admin App (bỏ khỏi danh sách chọn cửa sổ). */
+function ownWindowSourceIds(): Set<string> {
+  const ids = new Set<string>();
+  for (const w of BrowserWindow.getAllWindows()) {
+    try {
+      ids.add(w.getMediaSourceId());
+    } catch {
+      /* cửa sổ đang đóng */
+    }
+  }
+  return ids;
+}
+
+ipcMain.handle('labmaster:list-capture-sources', async () => {
+  const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: false });
+  const own = ownWindowSourceIds();
+  const primaryId = String(screen.getPrimaryDisplay().id);
+  const list = sources
+    .filter((s) => !own.has(s.id))
+    .map((s) => {
+      const kind: 'screen' | 'window' = s.id.startsWith('screen:') ? 'screen' : 'window';
+      return {
+        id: s.id,
+        name: s.name,
+        kind,
+        thumbnail: s.thumbnail.isEmpty() ? '' : s.thumbnail.toDataURL(),
+        displayId: kind === 'screen' && s.display_id ? s.display_id : undefined,
+      };
+    })
+    // Cửa sổ không tên / không có ảnh (cửa sổ ẩn của hệ thống) → không cho chọn
+    .filter((s) => s.kind === 'screen' || (s.name.trim() && s.thumbnail));
+  // Màn hình trước cửa sổ; màn hình chính lên đầu (hộp chọn mặc định chọn màn hình đầu tiên)
+  const rank = (s: (typeof list)[number]) => (s.kind === 'screen' ? (s.displayId === primaryId ? 0 : 1) : 2);
+  return list.map((s, i) => ({ s, i })).sort((a, b) => rank(a.s) - rank(b.s) || a.i - b.i).map((x) => x.s);
+});
+
+// ---------------- v1.11 (docs/06 Mục 9.3): bút vẽ chú thích ----------------
+// Lớp vẽ: cửa sổ trong suốt, không khung, phủ đúng màn hình đang trình chiếu → nét vẽ nằm trên màn hình thật nên tự có
+// trong hình gửi sinh viên. Thanh công cụ: cửa sổ nhỏ riêng, setContentProtection(true) → không lọt vào hình trình chiếu.
+
+let overlayWin: BrowserWindow | null = null;
+let toolbarWin: BrowserWindow | null = null;
+let overlayDisplayId: string | null = null;
+
+const overlayPrefs = (): Electron.WebPreferences => ({
+  preload: path.join(__dirname, 'preload.cjs'),
+  contextIsolation: true,
+  nodeIntegration: false,
+  sandbox: true,
+  backgroundThrottling: false,
+});
+
+function overlayDisplay(): Electron.Display {
+  return screen.getAllDisplays().find((d) => String(d.id) === overlayDisplayId) ?? screen.getPrimaryDisplay();
+}
+
+function fitOverlay() {
+  if (!overlayWin || overlayWin.isDestroyed()) return;
+  const d = overlayDisplay();
+  overlayWin.setBounds(d.bounds);
+  if (toolbarWin && !toolbarWin.isDestroyed()) {
+    const b = toolbarWin.getBounds();
+    const inside = b.x >= d.bounds.x && b.y >= d.bounds.y && b.x + b.width <= d.bounds.x + d.bounds.width && b.y + b.height <= d.bounds.y + d.bounds.height;
+    if (!inside) toolbarWin.setPosition(Math.round(d.workArea.x + (d.workArea.width - b.width) / 2), d.workArea.y + 12);
+  }
+}
+
+function setOverlayMode(mode: 'draw' | 'mouse') {
+  if (!overlayWin || overlayWin.isDestroyed()) return;
+  if (mode === 'mouse') {
+    overlayWin.setIgnoreMouseEvents(true);
+  } else {
+    overlayWin.setIgnoreMouseEvents(false);
+    overlayWin.focus();
+  }
+  // Lớp vẽ vừa được kích hoạt có thể nổi lên trên → đưa thanh công cụ lên lại
+  if (toolbarWin && !toolbarWin.isDestroyed()) toolbarWin.moveTop();
+}
+
+function sendOverlay(cmd: OverlayCmd) {
+  for (const w of [overlayWin, toolbarWin]) if (w && !w.isDestroyed()) w.webContents.send('labmaster:overlay-event', cmd);
+}
+
+function closeOverlay(notify = true) {
+  const o = overlayWin;
+  const t = toolbarWin;
+  overlayWin = toolbarWin = null;
+  overlayDisplayId = null;
+  for (const w of [o, t]) if (w && !w.isDestroyed()) w.destroy();
+  if (notify && (o || t) && win && !win.isDestroyed()) win.webContents.send('labmaster:overlay-closed');
+}
+
+function openOverlay(displayId: string | null): boolean {
+  if (overlayWin && !overlayWin.isDestroyed()) {
+    overlayDisplayId = displayId;
+    fitOverlay();
+    setOverlayMode('draw');
+    sendOverlay({ type: 'mode', mode: 'draw' });
+    return true;
+  }
+  overlayDisplayId = displayId;
+  const d = overlayDisplay();
+  const ov = new BrowserWindow({
+    ...d.bounds,
+    transparent: true,
+    backgroundColor: '#00000000',
+    frame: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    enableLargerThanScreen: true,
+    show: false,
+    title: 'LabMaster – Lớp bút vẽ',
+    webPreferences: overlayPrefs(),
+  });
+  overlayWin = ov;
+  ov.setAlwaysOnTop(true, 'screen-saver');
+  ov.setMenu(null);
+  ov.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  ov.on('focus', () => toolbarWin && !toolbarWin.isDestroyed() && toolbarWin.moveTop());
+  ov.on('closed', () => {
+    if (overlayWin === ov) closeOverlay();
+  });
+  loadRenderer(ov, '/overlay');
+  ov.once('ready-to-show', () => {
+    if (ov.isDestroyed()) return;
+    ov.setBounds(overlayDisplay().bounds); // màn hình khác DPI với màn hình chính: đặt lại sau khi tạo
+    ov.showInactive();
+    setOverlayMode('draw');
+  });
+
+  const TB_W = 640;
+  const TB_H = 56;
+  const tb = new BrowserWindow({
+    x: Math.round(d.workArea.x + (d.workArea.width - TB_W) / 2),
+    y: d.workArea.y + 12,
+    width: TB_W,
+    height: TB_H,
+    frame: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    show: false,
+    backgroundColor: '#111827',
+    title: 'LabMaster – Thanh bút vẽ',
+    webPreferences: overlayPrefs(),
+  });
+  toolbarWin = tb;
+  tb.setAlwaysOnTop(true, 'screen-saver');
+  // Không xuất hiện trong hình chụp màn hình (Windows 10 2004+: WDA_EXCLUDEFROMCAPTURE) → sinh viên không thấy thanh công cụ
+  tb.setContentProtection(true);
+  tb.setMenu(null);
+  tb.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  tb.on('closed', () => {
+    if (toolbarWin === tb) closeOverlay();
+  });
+  loadRenderer(tb, '/overlay-toolbar');
+  tb.once('ready-to-show', () => {
+    if (tb.isDestroyed()) return;
+    tb.show();
+    tb.moveTop();
+  });
+  return true;
+}
+
+ipcMain.handle('labmaster:overlay-open', (_e, displayId: unknown) => openOverlay(typeof displayId === 'string' && /^\d{1,20}$/.test(displayId) ? displayId : null));
+ipcMain.handle('labmaster:overlay-close', () => closeOverlay(false));
+// Lệnh từ thanh công cụ / lớp vẽ (chỉ nhận từ 2 cửa sổ này): main áp chế độ chuột (xuyên qua) rồi chuyển tiếp cho cả 2.
+ipcMain.on('labmaster:overlay-cmd', (e, raw: unknown) => {
+  const ours = [overlayWin, toolbarWin].some((w) => w && !w.isDestroyed() && w.webContents === e.sender);
+  if (!ours) return;
+  const cmd = parseOverlayCmd(raw);
+  if (!cmd) return;
+  if (cmd.type === 'close') {
+    closeOverlay();
+    return;
+  }
+  if (cmd.type === 'mode') setOverlayMode(cmd.mode);
+  sendOverlay(cmd);
+});
 
 ipcMain.handle('labmaster:list-nics', () => {
   const result: { name: string; address: string }[] = [];
@@ -90,6 +292,19 @@ ipcMain.handle('labmaster:broadcast-prepare', () => broadcaster.prepareUnicast()
 ipcMain.handle('labmaster:broadcast-targets', (_e, targets: string[]) => broadcaster.setTargets(Array.isArray(targets) ? targets : []));
 ipcMain.handle('labmaster:app-version', () => app.getVersion());
 
+// v1.12 (docs/03 Mục 17.4): clipboard văn bản của máy giảng viên cho cửa sổ Điều khiển ("Dán clipboard của tôi" /
+// "Lấy clipboard máy này"). Chỉ văn bản, tối đa 65 536 ký tự (giới hạn của giao thức).
+const CLIPBOARD_MAX = 65_536;
+ipcMain.handle('labmaster:clipboard-read-text', () => {
+  const text = clipboard.readText();
+  return { text: text.slice(0, CLIPBOARD_MAX), truncated: text.length > CLIPBOARD_MAX };
+});
+ipcMain.handle('labmaster:clipboard-write-text', (_e, text: unknown) => {
+  if (typeof text !== 'string') return false;
+  clipboard.writeText(text.slice(0, CLIPBOARD_MAX));
+  return true;
+});
+
 // v1.6 F4: xuất báo cáo buổi học ra PDF – in chính trang đang mở (CSS @media print chỉ giữ bản in A4 `.print-root`)
 // rồi hỏi nơi lưu. Trả { saved, path } cho renderer; hủy hộp thoại → saved=false.
 const PDF_FOOTER =
@@ -121,6 +336,56 @@ ipcMain.handle('report:pdf', async (e, defaultFileName: unknown) => {
   return { saved: true, path: r.filePath };
 });
 
+
+// v1.10 (docs/06 Mục 8): bài tập thực hành – chọn thư mục / file zip đề, lưu toàn bộ bài nộp.
+// Main chỉ đọc đúng thư mục / file người dùng vừa chọn trong hộp thoại và chỉ ghi vào thư mục người dùng vừa chọn.
+const ownerOf = (e: Electron.IpcMainInvokeEvent) => BrowserWindow.fromWebContents(e.sender) ?? win;
+/** Thư mục vừa lưu bài nộp – chỉ những thư mục này được mở bằng Explorer (IPC workspace-open-path). */
+const lastSavedDirs = new Set<string>();
+const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+ipcMain.handle('workspace-pick-folder', async (e) => {
+  const owner = ownerOf(e);
+  const opts: Electron.OpenDialogOptions = { title: 'Chọn thư mục đề bài tập', properties: ['openDirectory'] };
+  const r = owner ? await dialog.showOpenDialog(owner, opts) : await dialog.showOpenDialog(opts);
+  if (r.canceled || !r.filePaths[0]) return null;
+  try {
+    return await scanFolder(r.filePaths[0]);
+  } catch (err) {
+    return { error: `Không đọc được thư mục: ${errText(err)}` };
+  }
+});
+
+ipcMain.handle('workspace-pick-zip', async (e) => {
+  const owner = ownerOf(e);
+  const opts: Electron.OpenDialogOptions = { title: 'Chọn file .zip chứa đề', properties: ['openFile'], filters: [{ name: 'File nén ZIP', extensions: ['zip'] }] };
+  const r = owner ? await dialog.showOpenDialog(owner, opts) : await dialog.showOpenDialog(opts);
+  if (r.canceled || !r.filePaths[0]) return null;
+  try {
+    return await readZipFile(r.filePaths[0]);
+  } catch (err) {
+    return { error: `Không đọc được file: ${errText(err)}` };
+  }
+});
+
+ipcMain.handle('workspace-save-dir', async (e, req: unknown) => {
+  const { suggestedName, data } = (req ?? {}) as { suggestedName?: unknown; data?: unknown };
+  if (!(data instanceof ArrayBuffer)) return { saved: false, error: 'Dữ liệu bài nộp không hợp lệ' };
+  const owner = ownerOf(e);
+  const opts: Electron.OpenDialogOptions = { title: 'Chọn thư mục lưu bài nộp', properties: ['openDirectory', 'createDirectory'] };
+  const r = owner ? await dialog.showOpenDialog(owner, opts) : await dialog.showOpenDialog(opts);
+  if (r.canceled || !r.filePaths[0]) return { saved: false };
+  try {
+    const out = await extractZipTo(r.filePaths[0], typeof suggestedName === 'string' ? suggestedName : 'BaiNop', data);
+    lastSavedDirs.add(out.path);
+    return { saved: true, path: out.path, count: out.count };
+  } catch (err) {
+    return { saved: false, error: errText(err) };
+  }
+});
+
+ipcMain.handle('workspace-open-path', (_e, p: unknown) => (typeof p === 'string' && lastSavedDirs.has(p) ? shell.openPath(p) : Promise.resolve('Đường dẫn không hợp lệ')));
+
 app.whenReady().then(() => {
   // CSP chỉ áp cho bản đóng gói (bản dev cần inline script của Vite).
   if (!process.env.VITE_DEV_SERVER_URL) {
@@ -137,6 +402,9 @@ app.whenReady().then(() => {
     });
   }
   createWindow();
+  // v1.11: đổi độ phân giải / DPI / cắm-rút màn hình → lớp bút vẽ phủ lại đúng màn hình
+  screen.on('display-metrics-changed', fitOverlay);
+  screen.on('display-removed', fitOverlay);
 });
 
 app.on('window-all-closed', async () => {

@@ -83,17 +83,31 @@ public sealed record MetricsReport(
     [property: JsonPropertyName("cpu")] double Cpu,
     [property: JsonPropertyName("ram")] double Ram,
     [property: JsonPropertyName("disk")] double Disk,
-    [property: JsonPropertyName("broadcast"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Broadcast.BroadcastRxDto? Broadcast = null);
+    [property: JsonPropertyName("broadcast"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Broadcast.BroadcastRxDto? Broadcast = null,
+    [property: JsonPropertyName("activeApp"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ActiveAppField? ActiveApp = null,
+    [property: JsonPropertyName("idleSeconds"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? IdleSeconds = null);
 
-/// <summary><c>0x0021 EXAM_VIOLATION</c>.</summary>
+/// <summary>
+/// <c>0x0021 EXAM_VIOLATION</c>. v1.15: <c>eventId</c> ("e-" + 8 hex, links the <c>VIOLATION_EVIDENCE</c> screenshot) and
+/// <c>severity</c> (<c>WARN</c> | <c>INFO</c> – INFO is recorded but never counts toward the risk score, e.g. the
+/// start-of-exam tool sweep). Both optional on the wire (null when absent).
+/// </summary>
 public sealed record ExamViolation(
     [property: JsonPropertyName("examId")] int ExamId,
     [property: JsonPropertyName("violationType")] string ViolationType,
-    [property: JsonPropertyName("details")] string? Details)
+    [property: JsonPropertyName("details")] string? Details,
+    [property: JsonPropertyName("eventId")] string? EventId = null,
+    [property: JsonPropertyName("severity")] string? Severity = null)
 {
     public const string VmDetected = "VM_DETECTED";
     public const string MultiMonitor = "MULTI_MONITOR";
     public const string FocusLost = "FOCUS_LOST";
+
+    /// <summary>v1.8.9: Agent đã tắt (hoặc không tắt được) một tiến trình / công cụ trong giờ thi.</summary>
+    public const string ToolBlocked = "TOOL_BLOCKED";
+
+    /// <summary>v1.12: cắm ổ nhớ / điện thoại / USB mạng trong giờ thi (docs/01 0x00A0).</summary>
+    public const string UsbDevice = "USB_DEVICE";
 }
 
 /// <summary><c>0x0030 LOCK_MACHINE</c> (payload optional).</summary>
@@ -163,6 +177,70 @@ public static class StartRemotePayload
             return false;
         }
     }
+}
+
+/// <summary>
+/// v1.18 <c>0x001C REMOTE_QUALITY</c> (S→A): <c>{"mode":"AUTO","level":2}</c>. <c>level</c> 0–4 (outside → clamped;
+/// missing / not a whole JSON number → the whole packet is ignored); <c>mode</c> AUTO|HIGH|BALANCED|LOW (unknown /
+/// missing / not a string → AUTO).
+/// </summary>
+public sealed record RemoteQualityPayload(
+    [property: JsonPropertyName("mode")] string? Mode,
+    [property: JsonPropertyName("level")] int? Level)
+{
+    /// <summary>Strict parse (never throws): false → ignore the packet (logged by the caller).</summary>
+    public static bool TryRead(byte[] payload, out Remote.RemoteQualityMode mode, out int level)
+    {
+        mode = Remote.RemoteQualityMode.Auto;
+        level = 0;
+        if (payload.Length == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(payload);
+            JsonElement root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("level", out JsonElement l)
+                || l.ValueKind != JsonValueKind.Number
+                || !l.TryGetDouble(out double d)
+                || !double.IsFinite(d)
+                || d != Math.Floor(d))
+            {
+                return false;
+            }
+
+            level = Remote.RemoteQualityProfile.ClampLevel((int)Math.Clamp(d, -1, 5));
+            mode = root.TryGetProperty("mode", out JsonElement m) && m.ValueKind == JsonValueKind.String
+                ? Remote.RemoteQualityModes.Parse(m.GetString())
+                : Remote.RemoteQualityMode.Auto;
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+}
+
+/// <summary>
+/// v1.18 <c>REMOTE_INFO.quality</c> (A→S, optional): the level the Agent applies (<c>level</c>), its inputs, the frame
+/// size being sent and the level's fps cap. Omitted (not null) when not streaming → old Servers see the v1.17 JSON.
+/// </summary>
+public sealed record RemoteQualityInfo(
+    [property: JsonPropertyName("mode")] string Mode,
+    [property: JsonPropertyName("level")] int Level,
+    [property: JsonPropertyName("serverLevel")] int ServerLevel,
+    [property: JsonPropertyName("localLevel")] int LocalLevel,
+    [property: JsonPropertyName("width")] int Width,
+    [property: JsonPropertyName("height")] int Height,
+    [property: JsonPropertyName("maxFps")] int MaxFps)
+{
+    public static RemoteQualityInfo From(Remote.RemoteQualityState state, System.Drawing.Size frame, int maxFps)
+        => new(Remote.RemoteQualityModes.ToWire(state.Mode), state.Level, state.ServerLevel, state.LocalLevel,
+            frame.Width, frame.Height, maxFps);
 }
 
 /// <summary><c>0x0061 APP_BLOCKED</c> (v1.6). action ∈ KILLED, FAILED; timestamp = Agent local time, ISO-8601 without zone.</summary>

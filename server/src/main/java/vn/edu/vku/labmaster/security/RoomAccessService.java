@@ -27,6 +27,9 @@ import java.util.stream.Collectors;
 /**
  * Nguồn sự thật DUY NHẤT cho phân quyền theo phòng (v1.5 – docs/07 Mục 6, docs/05 Mục 8).
  *
+ * <p>v1.14 (ADR-018): ADMIN qua mọi kiểm phòng (đọc / giám sát / hỗ trợ kỹ thuật) nhưng thao tác GIẢNG DẠY bị chặn bằng
+ * {@link #requireTeaching} (403 FORBIDDEN).
+ *
  * <p>Quy tắc: ROLE_ADMIN → mọi phòng; ROLE_TEACHER → chỉ phòng có dòng {@code room_assignments}; user không còn tồn
  * tại → không phòng nào (fail-closed). Role và phân công luôn đọc từ DB (không tin claim JWT), giữ trong cache theo
  * userId để lọc chiều ra STOMP (thumbnails/remote tần số cao) là O(1).
@@ -46,6 +49,9 @@ public class RoomAccessService {
 
     public static final String ROOM_FORBIDDEN = "ROOM_FORBIDDEN";
     public static final String ROOM_FORBIDDEN_MESSAGE = "Bạn không được phân công phòng máy này";
+    /** v1.14 (ADR-018) – message của 403 FORBIDDEN khi ADMIN gọi thao tác giảng dạy ({@link #requireTeaching}). */
+    public static final String TEACHING_FORBIDDEN_MESSAGE =
+            "Quản trị viên chỉ giám sát – thao tác giảng dạy do giảng viên thực hiện";
     static final long TTL_MS = 60_000;
     static final long DENIED_AUDIT_INTERVAL_MS = 60_000;
 
@@ -70,6 +76,14 @@ public class RoomAccessService {
     private final AuditService audit;
     private final ApplicationEventPublisher events;
     private final LongSupplier clock;
+
+    private vn.edu.vku.labmaster.repository.WorkspaceRepository workspaces;
+
+    /** v1.10 (setter – giữ nguyên constructor cho test): phân quyền theo phòng của bài tập thực hành. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setWorkspaces(vn.edu.vku.labmaster.repository.WorkspaceRepository workspaces) {
+        this.workspaces = workspaces;
+    }
 
     private final ConcurrentHashMap<Integer, Access> cache = new ConcurrentHashMap<>();
     private final AtomicLong generation = new AtomicLong();
@@ -151,6 +165,14 @@ public class RoomAccessService {
         return exams.findById(examId).map(e -> a.canAccess(e.getRoomId())).orElse(false);
     }
 
+    /** v1.10 – phòng của bài tập thực hành. Bài tập không tồn tại → false. */
+    public boolean canAccessWorkspace(Integer userId, Integer workspaceId) {
+        if (workspaceId == null || workspaces == null) return false;
+        Access a = access(userId);
+        if (!a.exists()) return false;
+        return workspaces.findById(workspaceId).map(w -> a.canAccess(w.getRoomId())).orElse(false);
+    }
+
     /** null = mọi phòng (ADMIN); ngược lại tập phòng được phân công (có thể rỗng; user không tồn tại → rỗng). */
     public Set<Integer> accessibleRoomIds(AuthUser user) {
         Access a = access(user == null ? null : user.id());
@@ -164,6 +186,18 @@ public class RoomAccessService {
         List<Integer> all = rooms.findAll().stream().map(r -> r.getId()).sorted().toList();
         if (allowed == null) return all;
         return all.stream().filter(allowed::contains).toList();
+    }
+
+    // ------------------------------------------------------------------ TEACHING (v1.14, ADR-018)
+
+    /**
+     * Thao tác giảng dạy (ký hiệu {@code TEACHING}, docs/03 Mục 0): chỉ ROLE_TEACHER. ROLE_ADMIN → 403 {@code FORBIDDEN}
+     * ({@link #TEACHING_FORBIDDEN_MESSAGE}) – quản trị viên vẫn ĐỌC được mọi dữ liệu đào tạo (giám sát) nhưng không điều
+     * hành giảng dạy. Gọi ĐẦU TIÊN trong controller, trước kiểm phòng và mọi tác dụng phụ. Role trong {@link AuthUser}
+     * do {@code JwtAuthFilter} đọc lại từ DB mỗi request (không tin claim JWT). user null → bỏ qua (Security đã chặn 401).
+     */
+    public static void requireTeaching(AuthUser user) {
+        if (user != null && user.isAdmin()) throw ApiException.forbidden(TEACHING_FORBIDDEN_MESSAGE);
     }
 
     // ------------------------------------------------------------------ REST (404 → 403 ROOM_FORBIDDEN)
@@ -206,6 +240,15 @@ public class RoomAccessService {
         if (e == null) throw ApiException.notFound("Không tìm thấy " + vn.edu.vku.labmaster.service.Terms.current().exam() + " #" + examId);
         if (!canAccessRoom(user, e.getRoomId())) throw forbidden(user, "examId=" + examId + ", roomId=" + e.getRoomId());
         return e;
+    }
+
+    /** v1.10 – bài tập không tồn tại → 404; phòng của bài tập không được phân công → 403. */
+    public vn.edu.vku.labmaster.entity.Workspace requireWorkspace(AuthUser user, Integer workspaceId) {
+        vn.edu.vku.labmaster.entity.Workspace w = workspaceId == null || workspaces == null ? null
+                : workspaces.findById(workspaceId).orElse(null);
+        if (w == null) throw ApiException.notFound("Không tìm thấy bài tập #" + workspaceId);
+        if (!canAccessRoom(user, w.getRoomId())) throw forbidden(user, "workspaceId=" + workspaceId + ", roomId=" + w.getRoomId());
+        return w;
     }
 
     /**

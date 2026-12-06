@@ -37,6 +37,27 @@ public class StateRestorer {
     private LockTimers lockTimers;
     private PowerTracker power;
     private ParticipantService participants;
+    private WorkspaceService workspaces;
+    private HandService hands;
+    private RemoteQualityController quality;
+
+    /** v1.18 (setter): gửi lại REMOTE_QUALITY ngay sau START_REMOTE khi máy còn người xem kết nối lại. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV118(RemoteQualityController quality) {
+        this.quality = quality;
+    }
+
+    /** v1.11 (setter): HAND_STATE SYNC khi máy kết nối lại / chuyển phòng. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV111(HandService hands) {
+        this.hands = hands;
+    }
+
+    /** v1.10 (setter): bài tập thực hành đang chạy của phòng → gửi lại WORKSPACE_START. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV110(WorkspaceService workspaces) {
+        this.workspaces = workspaces;
+    }
 
     /** v1.8 (setter): STUDENT_STATUS khi máy kết nối xong / chuyển phòng. */
     @org.springframework.beans.factory.annotation.Autowired
@@ -76,6 +97,7 @@ public class StateRestorer {
         if (running.isPresent() && !examService.hasSubmitted(running.get().getId(), c.getId())) {
             Exam e = running.get();
             if (e.getStatus() == ExamStatus.ACTIVE) {
+                examService.recordReconnect(e, c); // v1.8.9: báo giảng viên máy đã rời bài bao lâu
                 int remaining = examService.remainingSeconds(e);
                 session.sendJson(Opcode.START_EXAM, examService.startPayload(e, c.getId()));
                 log.info("Khôi phục: gửi lại START_EXAM ca #{} cho {} (còn {}s)", e.getId(), c.getComputerName(), remaining);
@@ -108,6 +130,7 @@ public class StateRestorer {
         boolean isSource = showcase.isSource(c.getId());
         if (remote.hasViewers(c.getId()) || isSource) {
             showcase.sendStartRemote(session, c.getId());
+            if (quality != null && remote.hasViewers(c.getId())) quality.onStartRemote(session); // v1.18
             log.info("Khôi phục: {} {} → gửi START_REMOTE{}", c.getComputerName(),
                     isSource ? "đang được chiếu cho cả lớp" : "còn người xem remote", isSource ? " {showcase:true}" : "");
         }
@@ -119,6 +142,10 @@ public class StateRestorer {
         if (!session.isClosed()) classSessions.onComputerOnline(c);
         // v1.8: trạng thái người dùng của máy trong buổi đang mở (session null nếu phòng không có buổi)
         if (participants != null && !session.isClosed()) participants.sendStatus(session);
+        // v1.10: bài tập thực hành RUNNING → WORKSPACE_START; COLLECTING & máy chưa nộp → START {collecting:true}
+        if (workspaces != null && !session.isClosed()) workspaces.restoreFor(session, c);
+        // v1.11: trạng thái giơ tay + thứ tự hàng chờ (Agent khôi phục huy hiệu)
+        if (hands != null && !session.isClosed()) hands.syncOnRestore(session);
 
         // Gửi thất bại (socket đã đóng) → không đổi status: luồng đọc sẽ dọn phiên và ghi OFFLINE.
         if (!session.isClosed()) {

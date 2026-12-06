@@ -121,6 +121,7 @@ public class ScheduleService {
     public ScheduleDto update(Integer id, ScheduleRequest req, AuthUser user) {
         Schedule s = require(id);
         if (s.getAction() == ScheduleAction.SHUTDOWN && !user.isAdmin()) throw shutdownForbidden();
+        if (s.getAction().isTeaching()) RoomAccessService.requireTeaching(user); // v1.14: gồm cả bật/tắt nhanh
         apply(s, req, user, false);
         editedAt.put(s.getId(), now());
         s = schedules.save(s);
@@ -131,6 +132,7 @@ public class ScheduleService {
         return dto;
     }
 
+    /** v1.14: ADMIN được xóa cả lịch giảng dạy (dọn dẹp lịch không còn chạy được) – chỉ chặn tạo / sửa / chạy. */
     public void delete(Integer id, AuthUser user) {
         Schedule s = require(id);
         if (s.getAction() == ScheduleAction.SHUTDOWN && !user.isAdmin()) throw shutdownForbidden();
@@ -148,6 +150,7 @@ public class ScheduleService {
     public ScheduleDto runNow(Integer id, AuthUser user) {
         Schedule s = require(id);
         if (s.getAction() == ScheduleAction.SHUTDOWN && !user.isAdmin()) throw shutdownForbidden();
+        if (s.getAction().isTeaching()) RoomAccessService.requireTeaching(user);
         synchronized (execLock) {
             String result = execute(s, user.id(), "run-now");
             return finish(s.getId(), now(), result, false);
@@ -244,6 +247,10 @@ public class ScheduleService {
         if (s.getAction() == ScheduleAction.SHUTDOWN && u.getRole() != Role.ROLE_ADMIN) {
             return "Không chạy: chỉ quản trị viên được tắt máy (" + u.getUsername() + " không còn là quản trị viên)";
         }
+        if (s.getAction().isTeaching() && u.getRole() == Role.ROLE_ADMIN) {
+            // v1.14 (ADR-018): lịch giảng dạy của người (nay) là quản trị viên → không chạy
+            return "Không chạy: " + RoomAccessService.TEACHING_FORBIDDEN_MESSAGE + " (" + u.getUsername() + " là quản trị viên)";
+        }
         AuthUser actor = new AuthUser(u.getId(), u.getUsername(), u.getRole().name());
         Integer roomId = s.getRoomId();
         JsonNode p = s.getParams();
@@ -328,6 +335,7 @@ public class ScheduleService {
             throw ApiException.badRequest("action không hợp lệ: " + req.action());
         }
         if (action == ScheduleAction.SHUTDOWN && !user.isAdmin()) throw shutdownForbidden();
+        if (action.isTeaching()) RoomAccessService.requireTeaching(user); // v1.14 (ADR-018)
 
         LocalTime time = parseTime(req.runTime());
         boolean weekly = req.daysOfWeek() != null && !req.daysOfWeek().isEmpty();

@@ -45,23 +45,27 @@ public class RosterController {
 
     @PostMapping("/classes")
     public ResponseEntity<ClassDto> create(@RequestBody(required = false) ClassRequest req, @AuthenticationPrincipal AuthUser user) {
+        RoomAccessService.requireTeaching(user); // v1.14 TEACHING: ADMIN chỉ đọc
         return ResponseEntity.status(HttpStatus.CREATED).body(classes.create(req, user));
     }
 
     @PutMapping("/classes/{id}")
     public ClassDto update(@PathVariable Integer id, @RequestBody(required = false) ClassRequest req,
                            @AuthenticationPrincipal AuthUser user) {
+        RoomAccessService.requireTeaching(user); // v1.14 TEACHING: ADMIN chỉ đọc
         return classes.update(id, req, user);
     }
 
     @DeleteMapping("/classes/{id}")
     public ResponseEntity<Void> delete(@PathVariable Integer id, @AuthenticationPrincipal AuthUser user) {
+        RoomAccessService.requireTeaching(user); // v1.14 TEACHING: ADMIN chỉ đọc
         classes.delete(id, user);
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/classes/{id}/activation-code")
     public ClassDto rotateActivationCode(@PathVariable Integer id, @AuthenticationPrincipal AuthUser user) {
+        RoomAccessService.requireTeaching(user); // v1.14 TEACHING: ADMIN chỉ đọc
         return classes.rotateActivationCode(id, user);
     }
 
@@ -75,24 +79,28 @@ public class RosterController {
     @PostMapping("/classes/{id}/students")
     public ResponseEntity<StudentDto> addStudent(@PathVariable Integer id, @RequestBody(required = false) StudentRequest req,
                                                  @AuthenticationPrincipal AuthUser user) {
+        RoomAccessService.requireTeaching(user); // v1.14 TEACHING: ADMIN chỉ đọc
         return ResponseEntity.status(HttpStatus.CREATED).body(classes.addStudent(id, req, user));
     }
 
     @PostMapping("/classes/{id}/students/import")
     public ImportResult importStudents(@PathVariable Integer id, @RequestBody(required = false) ImportRequest req,
                                        @AuthenticationPrincipal AuthUser user) {
+        RoomAccessService.requireTeaching(user); // v1.14 TEACHING: ADMIN chỉ đọc
         return classes.importStudents(id, req, user);
     }
 
     @DeleteMapping("/classes/{id}/students/{studentId}")
     public ResponseEntity<Void> deleteStudent(@PathVariable Integer id, @PathVariable Integer studentId,
                                               @AuthenticationPrincipal AuthUser user) {
+        RoomAccessService.requireTeaching(user); // v1.14 TEACHING: ADMIN chỉ đọc
         classes.deleteStudent(id, studentId, user);
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/classes/{id}/students/{studentId}/reset-pin")
     public StudentDto resetPin(@PathVariable Integer id, @PathVariable Integer studentId, @AuthenticationPrincipal AuthUser user) {
+        RoomAccessService.requireTeaching(user); // v1.14 TEACHING: ADMIN chỉ đọc
         return classes.resetPin(id, studentId, user);
     }
 
@@ -100,6 +108,7 @@ public class RosterController {
 
     @PostMapping("/sessions/{id}/room-code")
     public SessionDto rotateRoomCode(@PathVariable Integer id, @AuthenticationPrincipal AuthUser user) {
+        RoomAccessService.requireTeaching(user); // v1.14 TEACHING: ADMIN chỉ đọc
         requireSessionRoom(id, user);
         return sessions.rotateRoomCode(id, user.id());
     }
@@ -112,12 +121,14 @@ public class RosterController {
 
     @PostMapping("/sessions/{id}/participants/{pid}/admit")
     public List<ParticipantDto> admit(@PathVariable Integer id, @PathVariable Integer pid, @AuthenticationPrincipal AuthUser user) {
+        RoomAccessService.requireTeaching(user); // v1.14 TEACHING: ADMIN chỉ đọc
         requireSessionRoom(id, user);
         return participants.admit(id, pid, user.id());
     }
 
     @PostMapping("/sessions/{id}/participants/{pid}/reject")
     public List<ParticipantDto> reject(@PathVariable Integer id, @PathVariable Integer pid, @AuthenticationPrincipal AuthUser user) {
+        RoomAccessService.requireTeaching(user); // v1.14 TEACHING: ADMIN chỉ đọc
         requireSessionRoom(id, user);
         return participants.reject(id, pid, user.id());
     }

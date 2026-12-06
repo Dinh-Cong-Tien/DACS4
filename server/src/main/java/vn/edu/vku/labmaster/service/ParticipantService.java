@@ -47,6 +47,13 @@ public class ParticipantService {
     private final PasswordEncoder encoder;
     private final PerKeyRateLimiter failures;
     private Clock clock = Clock.systemDefaultZone();
+    private StudentAttendanceOverrideRepository studentOverrides;
+
+    /** v1.13 (setter – giữ constructor): ghi đè chuyên cần theo người áp vào báo cáo 14.5. null (test cũ) → không ghi đè. */
+    @Autowired
+    public void setV113(StudentAttendanceOverrideRepository studentOverrides) {
+        this.studentOverrides = studentOverrides;
+    }
 
     @Autowired
     public ParticipantService(ClassSessionRepository sessions, StudentClassRepository classes, StudentRepository students,
@@ -409,61 +416,64 @@ public class ParticipantService {
 
     /**
      * Báo cáo (docs/03 14.5): 1 dòng / người trong danh sách lớp + 1 dòng / khách. null khi buổi không gắn lớp và không
-     * có ai vào buổi. LATE = đã vào với admitted_at sau started_at + 15 phút.
+     * có ai vào buổi. LATE = đã vào với admitted_at sau started_at + 15 phút. v1.13: ghi đè chuyên cần theo người
+     * (student_attendance_overrides) áp cho người trong danh sách – RosterAttendanceCalculator.
      */
     public Roster roster(ClassSession s) {
         List<SessionParticipant> ps = participants.findBySessionId(s.getId());
         if (s.getClassId() == null && ps.isEmpty()) return null;
         List<Student> roster = s.getClassId() == null ? List.of() : students.findByClassIdOrderByStudentCodeAsc(s.getClassId());
         Map<String, SessionParticipant> byCode = new HashMap<>();
-        ps.forEach(p -> byCode.put(p.getStudentCode(), p));
+        ps.forEach(p -> byCode.put(p.getStudentCode().toUpperCase(Locale.ROOT), p));
+        Map<String, StudentAttendanceOverride> ovs = new HashMap<>();
+        if (studentOverrides != null && s.getClassId() != null) {
+            studentOverrides.findBySessionId(s.getId()).forEach(o -> ovs.put(o.getStudentCode().toUpperCase(Locale.ROOT), o));
+        }
         Map<Integer, String> names = computerNames(ps);
-        LocalDateTime lateAfter = s.getStartedAt().plus(ClassSessionService.LATE_AFTER);
 
         List<RosterRow> rows = new ArrayList<>();
         Set<String> rosterCodes = new HashSet<>();
-        long present = 0, late = 0, absent = 0, guests = 0, pending = 0, rejected = 0;
+        long present = 0, late = 0, absent = 0, guests = 0, pending = 0, rejected = 0, excused = 0;
         for (Student st : roster) {
-            rosterCodes.add(st.getStudentCode());
-            SessionParticipant p = byCode.get(st.getStudentCode());
-            if (p == null) {
-                rows.add(new RosterRow(st.getStudentCode(), st.getFullName(), true, false, "ABSENT", null, null, null, null));
-                absent++;
-                continue;
-            }
-            String status = rowStatus(p, lateAfter);
-            switch (status) {
+            String code = st.getStudentCode().toUpperCase(Locale.ROOT);
+            rosterCodes.add(code);
+            SessionParticipant p = byCode.get(code);
+            RosterAttendanceCalculator.Cell cell = RosterAttendanceCalculator.reportCell(p, s.getStartedAt(), ovs.get(code));
+            switch (cell.status()) {
                 case "PRESENT" -> present++;
                 case "LATE" -> { present++; late++; }
                 case "PENDING" -> pending++;
                 case "REJECTED" -> rejected++;
-                default -> { }
+                case "EXCUSED" -> excused++;
+                default -> absent++;
             }
-            rows.add(row(p, st.getFullName(), true, status, names));
+            if (p == null) {
+                rows.add(new RosterRow(st.getStudentCode(), st.getFullName(), true, false, cell.status(), null, null, null, null,
+                        cell.autoStatus(), cell.overridden(), cell.note()));
+            } else {
+                rows.add(row(p, st.getFullName(), true, cell, names));
+            }
         }
-        List<SessionParticipant> guestList = ps.stream().filter(p -> !rosterCodes.contains(p.getStudentCode()))
+        List<SessionParticipant> guestList = ps.stream().filter(p -> !rosterCodes.contains(p.getStudentCode().toUpperCase(Locale.ROOT)))
                 .sorted(Comparator.comparing(SessionParticipant::getStudentCode)).toList();
         for (SessionParticipant p : guestList) {
-            String status = rowStatus(p, lateAfter);
-            switch (status) {
+            RosterAttendanceCalculator.Cell cell = RosterAttendanceCalculator.reportCell(p, s.getStartedAt(), null);
+            switch (cell.status()) {
                 case "PRESENT", "LATE" -> guests++;
                 case "PENDING" -> pending++;
                 case "REJECTED" -> rejected++;
                 default -> { }
             }
-            rows.add(row(p, p.getFullName(), false, status, names));
+            rows.add(row(p, p.getFullName(), false, cell, names));
         }
-        return new Roster(new RosterSummary(roster.size(), present, late, absent, guests, pending, rejected), rows);
+        return new Roster(new RosterSummary(roster.size(), present, late, absent, guests, pending, rejected, excused), rows);
     }
 
-    static String rowStatus(SessionParticipant p, LocalDateTime lateAfter) {
-        if (!SessionParticipant.ADMITTED.equals(p.getStatus())) return p.getStatus();
-        return p.getAdmittedAt() != null && p.getAdmittedAt().isAfter(lateAfter) ? "LATE" : "PRESENT";
-    }
-
-    private static RosterRow row(SessionParticipant p, String name, boolean inRoster, String status, Map<Integer, String> names) {
-        return new RosterRow(p.getStudentCode(), name, inRoster, p.isVerified(), status,
-                p.getComputerId() == null ? null : names.get(p.getComputerId()), p.getJoinedAt(), p.getAdmittedAt(), p.getLeftAt());
+    private static RosterRow row(SessionParticipant p, String name, boolean inRoster, RosterAttendanceCalculator.Cell cell,
+                                 Map<Integer, String> names) {
+        return new RosterRow(p.getStudentCode(), name, inRoster, p.isVerified(), cell.status(),
+                p.getComputerId() == null ? null : names.get(p.getComputerId()), p.getJoinedAt(), p.getAdmittedAt(), p.getLeftAt(),
+                cell.autoStatus(), cell.overridden(), cell.note());
     }
 
     // ================================================================== helpers

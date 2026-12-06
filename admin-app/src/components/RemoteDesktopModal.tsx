@@ -1,18 +1,31 @@
-import { Camera, Eye, Loader2, Maximize2, Minimize2, MonitorPlay, MousePointer2, Presentation, Type, WifiOff, X } from 'lucide-react';
+import { Camera, ClipboardCopy, ClipboardPaste, Eye, Gauge, Loader2, Maximize2, Minimize2, Monitor, MonitorPlay, MousePointer2, Presentation, Type, WifiOff, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api/endpoints';
 import { apiError } from '../api/http';
-import { realtime } from '../api/realtime';
-import type { Computer, InputEvent, RemoteFrame } from '../api/types';
-import { REMOTE_TEXT_MAX, chunkRemoteText, fmtRes } from '../lib/remoteText';
+import { realtime, useRemoteExtras } from '../api/realtime';
+import type { Computer, InputEvent, RemoteFrame, RemoteInfoEvent, RemoteMonitor, RemoteQualityEvent, RemoteQualityMode } from '../api/types';
+import {
+  MODE_HINT,
+  MODE_LABEL,
+  QUALITY_MODES,
+  latencyTone,
+  latencyTooltip,
+  loadQualityMode,
+  parseQualityEvent,
+  qualityHint,
+  qualitySummary,
+  saveQualityMode,
+} from '../lib/remoteQuality';
+import { REMOTE_TEXT_MAX, chunkRemoteText, clampClipboardText, fmtRes, monitorLabel } from '../lib/remoteText';
 import { enqueueRemote, holdRemote } from '../lib/remoteSession';
 import { onAccessChanged, onRoomForbidden } from '../lib/roomAccess';
 import { onStatusChange } from '../store/computerStore';
+import { isAdmin, useAuth } from '../store/authStore';
 import { useBroadcast } from '../store/broadcastStore';
 import { ShowcaseDialog, canShowcase } from './BroadcastControl';
 import { StatusPill } from './StatusPill';
-import { cx } from './ui';
+import { cx, toast } from './ui';
 
 const ACTUAL_SIZE_KEY = 'labmaster.remote.actualSize';
 
@@ -55,11 +68,31 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
   const [focused, setFocused] = useState(false);
   const [status, setStatus] = useState(computer.status);
   const [showcaseAsk, setShowcaseAsk] = useState(false);
+  // Trình chiếu = thao tác giảng dạy → ADMIN chỉ điều khiển / hỗ trợ kỹ thuật, không có nút trình chiếu.
+  const admin = useAuth((s) => isAdmin(s.user));
   /** Đã từng nhận được ít nhất 1 khung hình (phân biệt "chưa có hình" với "mất hình"). */
   const [gotFrame, setGotFrame] = useState(false);
+  // v1.12: danh sách màn hình của máy (REMOTE_INFO) + clipboard
+  const [monitors, setMonitors] = useState<RemoteMonitor[]>([]);
+  const [currentMonitor, setCurrentMonitor] = useState(0);
+  /** Đang chờ CLIPBOARD từ máy trạm (bấm "Lấy clipboard máy này"); hết 6 s không có → báo lỗi. */
+  const clipWait = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [clipBusy, setClipBusy] = useState(false);
+  /** Server cũ không có /info, /monitor, /clipboard* (ERROR đã phân loại trong realtime) → ẩn / tắt các nút này. */
+  const extrasOk = useRemoteExtras((s) => s.supported);
   const bPhase = useBroadcast((s) => s.phase);
   const showcasing = useBroadcast((s) => s.phase === 'live' && s.sourceComputerId === computer.id);
 
+  // v1.18: chất lượng thích ứng mạng – sự kiện QUALITY ≈ 2 s / lần (chỉ Server mới gửi → mới hiện ô chọn / độ trễ).
+  const [quality, setQuality] = useState<RemoteQualityEvent | null>(null);
+  const [prefMode, setPrefMode] = useState<RemoteQualityMode>(loadQualityMode);
+  const prefModeRef = useRef(prefMode);
+  prefModeRef.current = prefMode;
+  /** Đã gửi lựa chọn đã nhớ cho phiên hiện tại chưa (đặt lại mỗi lần bắt đầu / kết nối lại). */
+  const prefSent = useRef(false);
+  /** Lúc nhận QUALITY đầu tiên mà Agent chưa báo mức (Agent cũ ≥ 4 s → nhắc). */
+  const agentSilentSince = useRef<number | null>(null);
+  const [nowTick, setNowTick] = useState(0);
   const lastFrameAt = useRef(0);
   const framesInSecond = useRef(0);
   const latest = useRef<string | null>(null);
@@ -123,6 +156,7 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
     const start = async () => {
       if (disposed) return;
       try {
+        prefSent.current = false; // phiên mới (hoặc kết nối lại): gửi lại lựa chọn chất lượng đã nhớ khi có QUALITY
         await enqueueRemote(id, () => api.remoteStart(id));
         needsStart = false;
         if (!disposed) setOverlay((o) => (o === 'offline' || o === 'error' ? 'starting' : o));
@@ -138,6 +172,8 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
       }
     };
     const unsub = realtime.subscribe(`/topic/remote/${id}`, (f: RemoteFrame) => {
+      // v1.8.7: báo Server "đã nhận" → Server chỉ cho tối đa 2 khung trên đường, khung cũ không xếp hàng (bớt trễ)
+      realtime.ackFrame(id);
       lastFrameAt.current = performance.now();
       bytesInSecond.current += Math.floor((f.jpegBase64?.length ?? 0) * 0.75);
       latest.current = f.jpegBase64;
@@ -155,6 +191,7 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
 
     const openedAt = performance.now();
     const tick = setInterval(() => {
+      setNowTick((n) => n + 1);
       setFps(framesInSecond.current);
       framesInSecond.current = 0;
       setKbps(Math.round(bytesInSecond.current / 1024));
@@ -178,6 +215,125 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
       if (release()) void enqueueRemote(id, () => api.remoteStop(id)).catch(() => {});
     };
   }, [id, pump, releaseAll]);
+
+  // v1.12 (docs/03 Mục 17.4): danh sách màn hình + kết quả đọc clipboard của máy trạm.
+  // Đăng ký cùng lúc với luồng hình (để không lỡ REMOTE_INFO đầu tiên); Server cũ từ chối → realtime bỏ subscription,
+  // extrasOk = false → không đăng ký lại.
+  useEffect(() => {
+    if (!extrasOk) {
+      setMonitors([]);
+      return;
+    }
+    const unsub = realtime.subscribe(`/topic/remote/${id}/info`, (e: RemoteInfoEvent) => {
+      if (e?.type === 'MONITORS') {
+        setMonitors(Array.isArray(e.monitors) ? e.monitors : []);
+        setCurrentMonitor(typeof e.current === 'number' ? e.current : 0);
+      } else if (e?.type === 'QUALITY') {
+        const q = parseQualityEvent(e);
+        if (!q) return;
+        if (q.agentLevel == null) agentSilentSince.current ??= Date.now();
+        else agentSilentSince.current = null;
+        setQuality(q);
+        // Lựa chọn đã nhớ khác chế độ Server đang dùng → gửi 1 lần cho phiên này (Server nhớ theo máy, nên thường đã khớp).
+        if (!prefSent.current) {
+          prefSent.current = true;
+          if (q.mode !== prefModeRef.current) realtime.remoteQuality(id, prefModeRef.current);
+        }
+      } else if (e?.type === 'CLIPBOARD') {
+        // chỉ ghi vào clipboard máy giảng viên khi chính mình vừa yêu cầu
+        if (!clipWait.current) return;
+        clearTimeout(clipWait.current);
+        clipWait.current = null;
+        setClipBusy(false);
+        const text = typeof e.text === 'string' ? e.text : '';
+        if (!text) {
+          toast('info', 'Clipboard máy trạm trống', 'Máy trạm không có văn bản trong clipboard (hoặc đang ở chế độ thi).');
+          return;
+        }
+        void writeLocalClipboard(text).then((ok) => {
+          if (ok)
+            toast('success', `Đã chép ${text.length.toLocaleString('vi-VN')} ký tự`, `Clipboard máy trạm đã được chép vào máy của bạn${e.truncated ? ' (đã cắt bớt vì quá dài)' : ''}.`);
+          else toast('error', 'Không ghi được clipboard', 'Không ghi được vào clipboard máy của bạn.');
+        });
+      }
+    });
+    return () => {
+      unsub();
+      setQuality(null);
+      agentSilentSince.current = null;
+      if (clipWait.current) clearTimeout(clipWait.current);
+      clipWait.current = null;
+      setClipBusy(false);
+    };
+  }, [id, extrasOk]);
+
+  const pickQuality = (m: RemoteQualityMode) => {
+    setPrefMode(m);
+    saveQualityMode(m);
+    prefSent.current = true;
+    if (!realtime.remoteQuality(id, m)) toast('error', 'Chưa đổi được chất lượng', 'Chưa kết nối máy chủ – thử lại khi kết nối realtime được khôi phục.');
+  };
+  void nowTick; // làm mới gợi ý "Máy trạm bản cũ" theo nhịp 1 s
+  const qHint = quality ? qualityHint(quality, agentSilentSince.current == null ? 0 : Date.now() - agentSilentSince.current, res) : null;
+  // "Máy trạm bản cũ" chỉ khi Agent im lặng ≥ 4 s (qualityHint quyết định) – không phải mọi lúc agentLevel null (vài giây đầu phiên).
+  const qOldAgent = qHint != null && qHint.startsWith('Máy trạm bản cũ');
+
+  const clipDisabledReason = !extrasOk
+    ? 'Máy chủ chưa hỗ trợ – cập nhật Server'
+    : status === 'IN_EXAM'
+      ? 'Máy đang trong bài thi – không dùng clipboard'
+      : status === 'OFFLINE'
+        ? 'Máy đang ngoại tuyến'
+        : null;
+
+  const pasteMine = async () => {
+    let raw = '';
+    try {
+      raw = await readLocalClipboard();
+    } catch {
+      toast('error', 'Không đọc được clipboard', 'Không đọc được clipboard máy của bạn.');
+      return;
+    }
+    if (!raw) {
+      toast('info', 'Clipboard của bạn trống', 'Hãy sao chép (Ctrl+C) một đoạn văn bản trước.');
+      return;
+    }
+    const { text, truncated } = clampClipboardText(raw);
+    if (!realtime.remoteClipboardSet(id, text)) {
+      toast('error', 'Chưa kết nối máy chủ', 'Thử lại khi kết nối realtime được khôi phục.');
+      return;
+    }
+    toast(
+      'info',
+      `Đã gửi ${text.length.toLocaleString('vi-VN')} ký tự sang máy trạm`,
+      `Bấm Ctrl+V trong khung hình để dán${controlRef.current ? '' : ' (chuyển sang chế độ Điều khiển trước)'}.${truncated ? ' Văn bản quá dài nên đã được cắt bớt.' : ''}`,
+    );
+    canvasRef.current?.focus();
+  };
+
+  const fetchTheirs = () => {
+    if (!realtime.remoteClipboardGet(id)) {
+      toast('error', 'Chưa kết nối máy chủ', 'Thử lại khi kết nối realtime được khôi phục.');
+      return;
+    }
+    if (clipWait.current) clearTimeout(clipWait.current);
+    setClipBusy(true);
+    clipWait.current = setTimeout(() => {
+      clipWait.current = null;
+      setClipBusy(false);
+      toast('error', 'Máy trạm không phản hồi', 'Không nhận được clipboard của máy trạm. Thử lại sau giây lát.');
+    }, 6000);
+  };
+
+  const pickMonitor = (index: number) => {
+    if (index === currentMonitor) return;
+    if (!realtime.remoteMonitor(id, index)) {
+      toast('error', 'Chưa kết nối máy chủ', 'Thử lại khi kết nối realtime được khôi phục.');
+      return;
+    }
+    releaseAll();
+    setCurrentMonitor(index); // REMOTE_INFO sẽ xác nhận (index không tồn tại → Agent giữ màn hình cũ)
+  };
 
   // v1.5: quyền với máy/phòng này bị thu hồi → đóng modal (cleanup gọi remote/stop im lặng).
   const onCloseRef = useRef(onClose);
@@ -338,17 +494,38 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
       <ShowcaseDialog computer={showcaseAsk ? computer : null} onClose={() => setShowcaseAsk(false)} />
       <div className="flex h-14 shrink-0 items-center gap-3 border-b border-white/10 bg-[#0f1523] px-4">
         <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#608bff]/15 text-[#7da2ff]"><MonitorPlay className="h-4 w-4" /></span>
-        <span className="text-sm font-medium">{computer.computerName}</span>
-        <span className="font-mono text-xs text-white/50">{computer.ipAddress}</span>
+        <span className="shrink-0 whitespace-nowrap text-sm font-medium">{computer.computerName}</span>
+        <span className="hidden shrink-0 whitespace-nowrap font-mono text-xs text-white/50 2xl:inline">{computer.ipAddress}</span>
         <StatusPill status={status} />
         <span className="h-4 w-px bg-white/15" />
-        <span className={cx('num rounded-md bg-white/5 px-2 py-0.5 text-xs', fps >= 10 ? 'text-[#34d399]' : fps > 0 ? 'text-[#fbbf24]' : 'text-white/40')}>{fps} fps</span>
-        <span className="num text-xs text-white/40" title="Băng thông hình ảnh nhận được">
+        <span className={cx('num shrink-0 whitespace-nowrap rounded-md bg-white/5 px-2 py-0.5 text-xs', fps >= 10 ? 'text-[#34d399]' : fps > 0 ? 'text-[#fbbf24]' : 'text-white/40')}>{fps} fps</span>
+        {quality?.rttMs != null && (
+          <span
+            className={cx(
+              'num shrink-0 whitespace-nowrap rounded-md bg-white/5 px-2 py-0.5 text-xs',
+              { ok: 'text-[#34d399]', warn: 'text-[#fbbf24]', crit: 'text-[#fb7185]' }[latencyTone(quality.rttMs)],
+            )}
+            title={latencyTooltip(quality)}
+            aria-label={`Độ trễ khoảng ${Math.round(quality.rttMs)} mili giây`}
+          >
+            ~{Math.round(quality.rttMs)} ms
+          </span>
+        )}
+        <span className="num hidden shrink-0 whitespace-nowrap text-xs text-white/40 xl:inline" title="Băng thông hình ảnh nhận được">
           {kbps} KB/s
         </span>
-        <span className="num text-xs text-white/40" title="Độ phân giải khung hình (giữ đúng tỉ lệ màn hình máy trạm)">
+        <span className="num shrink-0 whitespace-nowrap text-xs text-white/40" title="Độ phân giải khung hình (giữ đúng tỉ lệ màn hình máy trạm)">
           {fmtRes(res.w, res.h)}
         </span>
+        {qHint && (
+          <span
+            className={cx('min-w-0 max-w-[16rem] truncate rounded-md px-2 py-0.5 text-2xs', qOldAgent ? 'bg-white/5 text-white/50' : 'bg-[#fbbf24]/10 text-[#fcd34d]')}
+            title={qHint}
+            role="status"
+          >
+            {qOldAgent ? 'Máy trạm bản cũ' : `Tự giảm còn ${/\d+×\d+/.exec(qHint)?.[0] ?? ''}`}
+          </span>
+        )}
 
         <div className="ml-auto flex items-center gap-1">
           <div className="mr-2 flex gap-0.5 rounded-xl border border-white/10 bg-white/5 p-1 text-xs font-semibold">
@@ -356,7 +533,7 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
               onClick={() => setControl(true)}
               aria-pressed={control}
               title="Gửi chuột và bàn phím của bạn tới máy trạm"
-              className={cx('flex h-7 items-center gap-1.5 rounded-lg px-2.5 transition', control ? 'bg-[#608bff] text-white' : 'text-white/60 hover:text-white')}
+              className={cx('flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 transition', control ? 'bg-[#608bff] text-white' : 'text-white/60 hover:text-white')}
             >
               <MousePointer2 className="h-3.5 w-3.5" /> Điều khiển
             </button>
@@ -364,13 +541,13 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
               onClick={() => setControl(false)}
               aria-pressed={!control}
               title="Chỉ xem màn hình, không gửi thao tác"
-              className={cx('flex h-7 items-center gap-1.5 rounded-lg px-2.5 transition', !control ? 'bg-[#608bff] text-white' : 'text-white/60 hover:text-white')}
+              className={cx('flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 transition', !control ? 'bg-[#608bff] text-white' : 'text-white/60 hover:text-white')}
             >
               <Eye className="h-3.5 w-3.5" /> Chỉ xem
             </button>
           </div>
-          {showcasing ? (
-            <span className="mr-1 flex h-8 items-center gap-1.5 rounded-lg bg-[#fb7185]/15 px-2.5 text-xs font-semibold text-[#fda4af]">
+          {admin ? null : showcasing ? (
+            <span className="mr-1 flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#fb7185]/15 px-2.5 text-xs font-semibold text-[#fda4af]">
               <Presentation className="h-3.5 w-3.5" /> Đang trình chiếu
             </span>
           ) : (
@@ -386,16 +563,72 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
                     ? 'Chỉ chiếu được máy đang trực tuyến (không thi, không khóa)'
                     : 'Phát màn hình máy này tới các máy khác trong phòng'
               }
-              className="mr-1 flex h-8 items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-xs font-medium text-white/85 transition hover:border-[#608bff]/60 hover:bg-[#608bff]/15 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+              className="mr-1 flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 px-2.5 text-xs font-medium text-white/85 transition hover:border-[#608bff]/60 hover:bg-[#608bff]/15 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
             >
               <Presentation className="h-3.5 w-3.5" /> Trình chiếu màn hình máy này
             </button>
           )}
+          {quality && (
+            <label
+              className="mr-1 flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 px-2 text-xs text-white/85"
+              title={`Chất lượng truyền hình ảnh: ${qualitySummary(quality, res)}. ${MODE_HINT[quality.mode]}. (Khác nút "1:1 nét nhất" – chỉ đổi cách hiển thị.)`}
+            >
+              <Gauge className="h-3.5 w-3.5 shrink-0 text-white/60" />
+              <span className="sr-only">Chất lượng</span>
+              <select
+                aria-label="Chất lượng truyền hình ảnh"
+                value={quality.mode}
+                onChange={(e) => pickQuality(e.target.value as RemoteQualityMode)}
+                className="h-7 max-w-[11rem] cursor-pointer bg-transparent text-xs text-white outline-none [&>option]:bg-[#0f1523]"
+              >
+                {QUALITY_MODES.map((m) => (
+                  <option key={m} value={m} title={MODE_HINT[m]}>
+                    {MODE_LABEL[m]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {extrasOk && monitors.length >= 2 && (
+            <label className="mr-1 flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 px-2 text-xs text-white/85" title="Chọn màn hình của máy trạm để xem / điều khiển">
+              <Monitor className="h-3.5 w-3.5 shrink-0 text-white/60" />
+              <span className="sr-only">Màn hình</span>
+              <select
+                value={currentMonitor}
+                onChange={(e) => pickMonitor(Number(e.target.value))}
+                className="h-7 max-w-[13rem] cursor-pointer bg-transparent text-xs text-white outline-none [&>option]:bg-[#0f1523]"
+              >
+                {monitors.map((m) => (
+                  <option key={m.index} value={m.index}>
+                    {monitorLabel(m)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <button
+            onClick={() => void pasteMine()}
+            aria-label="Dán clipboard của tôi"
+            disabled={!!clipDisabledReason}
+            className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium text-white/75 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+            title={clipDisabledReason ?? 'Đưa văn bản trong clipboard của bạn sang máy trạm, sau đó bấm Ctrl+V trong khung hình để dán'}
+          >
+            <ClipboardPaste className="h-3.5 w-3.5" /> <span className="hidden 2xl:inline">Dán clipboard của tôi</span>
+          </button>
+          <button
+            onClick={fetchTheirs}
+            aria-label="Lấy clipboard máy này"
+            disabled={!!clipDisabledReason || clipBusy}
+            className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium text-white/75 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+            title={clipDisabledReason ?? 'Chép văn bản trong clipboard của máy trạm vào clipboard máy bạn'}
+          >
+            {clipBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ClipboardCopy className="h-3.5 w-3.5" />} <span className="hidden 2xl:inline">Lấy clipboard máy này</span>
+          </button>
           <button
             onClick={toggleActual}
             aria-pressed={actual}
             className={cx(
-              'flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition',
+              'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition',
               actual ? 'bg-[#608bff]/20 text-white' : 'text-white/75 hover:bg-white/10 hover:text-white',
             )}
             title={
@@ -409,25 +642,27 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
           </button>
           <button
             onClick={() => setTextOpen((v) => !v)}
+            aria-label="Gửi văn bản"
             disabled={!control || status === 'OFFLINE'}
             aria-pressed={textOpen}
             className={cx(
-              'flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40',
+              'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40',
               textOpen ? 'bg-[#608bff]/20 text-white' : 'text-white/75 hover:bg-white/10 hover:text-white',
             )}
             title={control ? 'Gõ một đoạn văn bản (tiếng Việt, mã nguồn, đường dẫn…) vào cửa sổ đang mở trên máy trạm' : 'Chuyển sang chế độ Điều khiển để gửi văn bản'}
           >
-            <Type className="h-3.5 w-3.5" /> Gửi văn bản
+            <Type className="h-3.5 w-3.5" /> <span className="hidden 2xl:inline">Gửi văn bản</span>
           </button>
           <button
             onClick={snapshot}
+            aria-label="Chụp màn hình"
             disabled={!gotFrame}
-            className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-white/75 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+            className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium text-white/75 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
             title={gotFrame ? 'Lưu ảnh màn hình hiện tại thành tệp PNG' : 'Chưa nhận được hình để chụp'}
           >
-            <Camera className="h-3.5 w-3.5" /> Chụp màn hình
+            <Camera className="h-3.5 w-3.5" /> <span className="hidden 2xl:inline">Chụp màn hình</span>
           </button>
-          <button onClick={onClose} title="Đóng và kết thúc phiên xem màn hình (Esc)" className="flex h-8 items-center gap-1.5 rounded-lg border border-white/10 px-2.5 text-xs font-medium text-white/85 transition hover:border-[#fb7185]/50 hover:bg-[#fb7185]/15 hover:text-white">
+          <button onClick={onClose} title="Đóng và kết thúc phiên xem màn hình (Esc)" className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 px-2.5 text-xs font-medium text-white/85 transition hover:border-[#fb7185]/50 hover:bg-[#fb7185]/15 hover:text-white">
             <X className="h-4 w-4" /> Đóng
           </button>
         </div>
@@ -513,4 +748,22 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
     </div>,
     document.body,
   );
+}
+
+/** v1.12: clipboard máy giảng viên qua IPC (Electron); chạy trên trình duyệt (dev) → Clipboard API. */
+async function readLocalClipboard(): Promise<string> {
+  const bridge = window.labmaster;
+  if (bridge?.clipboardReadText) return (await bridge.clipboardReadText()).text;
+  return navigator.clipboard.readText();
+}
+
+async function writeLocalClipboard(text: string): Promise<boolean> {
+  try {
+    const bridge = window.labmaster;
+    if (bridge?.clipboardWriteText) return await bridge.clipboardWriteText(text);
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
 }

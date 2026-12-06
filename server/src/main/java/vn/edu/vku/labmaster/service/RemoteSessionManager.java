@@ -30,6 +30,27 @@ public class RemoteSessionManager {
     private final SessionRegistry registry;
     private ShowcaseState showcase = new ShowcaseState();
 
+    private ActivityLog activity;
+
+    /** v1.12 (setter – giữ test cũ): REMOTE_START / REMOTE_STOP vào dòng thời gian (detail = người xem). */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV112(ActivityLog activity) {
+        this.activity = activity;
+    }
+
+    private RemoteQualityController quality;
+
+    /** v1.18 (setter – giữ test cũ): REMOTE_QUALITY ngay sau START_REMOTE, quên mức chất lượng khi hết người xem. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV118(RemoteQualityController quality) {
+        this.quality = quality;
+    }
+
+    /** v1.12: requestId CLIPBOARD_GET đang chờ – khóa "computerId:requestId" → hạn (ms). */
+    private final ConcurrentHashMap<String, Long> clipboardRequests = new ConcurrentHashMap<>();
+    static final long CLIPBOARD_REQUEST_TTL_MS = 30_000;
+    private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
+
     public RemoteSessionManager(SessionRegistry registry) {
         this.registry = registry;
     }
@@ -54,6 +75,11 @@ public class RemoteSessionManager {
             return map;
         });
         showcase.sendStartRemote(session, computerId);
+        if (quality != null && session != null) quality.onStartRemote(session); // v1.18: mức chất lượng của phiên
+        if (added[0] && activity != null) {
+            activity.recordViewer(computerId, session == null ? null : session.roomId(),
+                    vn.edu.vku.labmaster.entity.ActivityType.REMOTE_START, userId);
+        }
         return added[0];
     }
 
@@ -61,17 +87,25 @@ public class RemoteSessionManager {
     public boolean removeViewer(String clientId, Integer computerId) {
         boolean[] nowEmpty = {false};
         boolean[] removed = {false};
+        Integer[] removedUser = {null};
         viewers.computeIfPresent(computerId, (k, map) -> {
-            removed[0] = map.remove(clientId) != null;
+            removedUser[0] = map.remove(clientId);
+            removed[0] = removedUser[0] != null;
             if (map.isEmpty()) {
                 nowEmpty[0] = true;
                 return null;
             }
             return map;
         });
+        ClientSession s = registry.get(computerId);
         if (nowEmpty[0]) {
-            ClientSession s = registry.get(computerId);
             if (s != null) s.send(Opcode.STOP_REMOTE);
+            clipboardRequests.keySet().removeIf(key -> key.startsWith(computerId + ":"));
+            if (quality != null) quality.reset(computerId); // v1.18: phiên sau bắt đầu lại ở mức 0 / mức của chế độ
+        }
+        if (removed[0] && activity != null) {
+            activity.recordViewer(computerId, s == null ? null : s.roomId(),
+                    vn.edu.vku.labmaster.entity.ActivityType.REMOTE_STOP, removedUser[0]);
         }
         return removed[0];
     }
@@ -111,6 +145,22 @@ public class RemoteSessionManager {
         if (clientId == null || computerId == null) return null;
         Map<String, Integer> m = viewers.get(computerId);
         return m == null ? null : m.get(clientId);
+    }
+
+    /** v1.12: sinh requestId cho CLIPBOARD_GET (docs/03 17.4) và nhớ 30 s để chỉ nhận CLIPBOARD_DATA trả lời đúng yêu cầu. */
+    public String newClipboardRequest(Integer computerId) {
+        long now = System.currentTimeMillis();
+        clipboardRequests.values().removeIf(exp -> exp < now); // dọn yêu cầu quá hạn
+        String id = "c-" + Long.toHexString(RANDOM.nextLong() & 0xFFFFFFFFFFFFL);
+        clipboardRequests.put(computerId + ":" + id, now + CLIPBOARD_REQUEST_TTL_MS);
+        return id;
+    }
+
+    /** @return true (và xóa) nếu requestId đang chờ của máy này, chưa quá hạn. */
+    public boolean takeClipboardRequest(Integer computerId, String requestId) {
+        if (computerId == null || requestId == null) return false;
+        Long exp = clipboardRequests.remove(computerId + ":" + requestId);
+        return exp != null && exp >= System.currentTimeMillis();
     }
 
     public boolean hasViewers(Integer computerId) {

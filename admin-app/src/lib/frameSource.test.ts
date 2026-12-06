@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SOURCE_STALL_MS, StallDetector, letterbox } from './frameSource';
+import { SOURCE_STALL_MS, StallDetector, fitWindow, letterbox } from './frameSource';
 
 describe('letterbox – giữ tỉ lệ màn hình sinh viên trong khung 1280×720', () => {
   it('cùng tỉ lệ 16:9 → phủ kín', () => {
@@ -48,5 +48,27 @@ describe('StallDetector – "Đang chờ hình từ PC05…" khi không có fram
     expect(d.hasFrame).toBe(false);
     expect(d.stalled(1400)).toBe(false);
     expect(d.stalled(1501)).toBe(true);
+  });
+});
+
+describe('fitWindow – trình chiếu 1 cửa sổ (v1.11)', () => {
+  it('cửa sổ lớn hơn khung → co giữ tỉ lệ, viền đen trên dưới', () => {
+    expect(fitWindow(2560, 1080, 1920, 1080)).toEqual({ x: 0, y: 135, w: 1920, h: 810 });
+  });
+  it('cửa sổ dọc → viền đen hai bên', () => {
+    expect(fitWindow(1000, 2000, 1920, 1080)).toEqual({ x: 690, y: 0, w: 540, h: 1080 });
+  });
+  it('cửa sổ nhỏ hơn khung → giữ kích thước thật, căn giữa (không phóng to)', () => {
+    expect(fitWindow(800, 600, 1920, 1080)).toEqual({ x: 560, y: 240, w: 800, h: 600 });
+  });
+  it('khung 720p: cửa sổ 1600×900 co về 1280×720', () => {
+    expect(fitWindow(1600, 900, 1280, 720)).toEqual({ x: 0, y: 0, w: 1280, h: 720 });
+  });
+  it('canvas phát hiện thay đổi nhỏ hơn khung thật → hình học thu nhỏ đúng tỉ lệ', () => {
+    // cửa sổ 800×600 trong khung 1920×1080, vẽ lên canvas 192×108 → 80×60 ở giữa
+    expect(fitWindow(800, 600, 192, 108, 1920, 1080)).toEqual({ x: 56, y: 24, w: 80, h: 60 });
+  });
+  it('kích thước chưa biết (video chưa sẵn sàng) → phủ kín, không NaN', () => {
+    expect(fitWindow(0, 0, 1920, 1080)).toEqual({ x: 0, y: 0, w: 1920, h: 1080 });
   });
 });

@@ -1,4 +1,5 @@
 import { http } from './http';
+import { contentDispositionFileName } from '../lib/workspace';
 import type { Terms } from '../store/termsStore';
 import type {
   AlertRule,
@@ -10,8 +11,29 @@ import type {
   CommandResult,
   CommandType,
   Computer,
+  ExamAnalytics,
+  ExamIntegrity,
+  IntegrityDetail,
+  IntegrityStudent,
+  ReviewStatus,
+  VerdictBody,
+  CaptureEvidenceResult,
+  ExamData,
   ExamDetail,
-  ExamQuestion,
+  BankBulkAction,
+  BankImportBody,
+  BankImportResult,
+  BankInput,
+  BankPage,
+  BankQuery,
+  BankQuestion,
+  BankScope,
+  BankTopic,
+  ExamPreview,
+  ExamVariants,
+  FromBankBody,
+  MatrixCheck,
+  MatrixRow,
   ExamResults,
   ExamStatus,
   ExamSummary,
@@ -24,6 +46,8 @@ import type {
   AppPolicy,
   BroadcastStartResponse,
   ClassSession,
+  ComputerTimeline,
+  UsbEventRow,
   RoomLayout,
   Schedule,
   ScheduleInput,
@@ -39,6 +63,31 @@ import type {
   Student,
   StudentImportResult,
   StudentInput,
+  WorkspaceDetail,
+  WorkspaceDispatch,
+  WorkspaceStatus,
+  WorkspaceSummary,
+  GradeDetail,
+  GradeRow,
+  GradingConfig,
+  GradingInfo,
+  RunSolutionBody,
+  RunSolutionResult,
+  SimilarityPair,
+  SimilarityPairDetail,
+  SimilarityReviewStatus,
+  WorkspaceGrades,
+  WorkspaceSimilarity,
+  MessageLevel,
+  RaisedHand,
+  RoomMessage,
+  AppPolicyException,
+  AppUsage,
+  ClassAttendance,
+  ClassStats,
+  RosterAttendanceCellResult,
+  RosterAttendanceEdit,
+  StudentProfile,
 } from './types';
 
 const V1 = '/api/v1';
@@ -84,6 +133,15 @@ export const api = {
   /** Lịch sử chỉ số đã gộp theo bucket (v1.3): 1h→30s, 6h→120s, 24h→300s, 7d→1800s. */
   metricHistory: (id: number, range: MetricRange) =>
     http.get<MetricHistory>(`${V1}/computers/${id}/metrics`, { params: { range } }).then((r) => r.data),
+
+  /** v1.12 (docs/03 Mục 17.2): dòng thời gian 1 máy – mặc định hôm nay; `sessionId` → khoảng của buổi đó. */
+  computerTimeline: (id: number, q: { sessionId?: number; from?: string; to?: string } = {}) =>
+    http
+      .get<ComputerTimeline>(`${V1}/computers/${id}/timeline`, { params: { sessionId: q.sessionId, from: q.from, to: q.to } })
+      .then((r) => r.data),
+  /** v1.12 (17.3): cắm / rút thiết bị USB của phòng, mới nhất trước. */
+  usbEvents: (roomId: number, limit = 100) =>
+    http.get<UsbEventRow[]>(`${V1}/rooms/${roomId}/usb-events`, { params: { limit } }).then((r) => r.data),
 
   // --- Cảnh báo tài nguyên (v1.3) ---
   alerts: (q: { status?: 'OPEN' | 'ALL'; computerId?: number; limit?: number } = {}) =>
@@ -161,12 +219,73 @@ export const api = {
       .get<ExamSummary[]>(`${V1}/exams`, { params: { roomId, status: status?.join(',') || undefined } })
       .then((r) => r.data),
   exam: (id: number) => http.get<ExamDetail>(`${V1}/exams/${id}`).then((r) => r.data),
-  createExam: (body: { roomId: number; title: string; durationMinutes: number; examData: { questions: ExamQuestion[] } }) =>
+  createExam: (body: { roomId: number; title: string; durationMinutes: number; examData: ExamData }) =>
     http.post<{ id: number; status: ExamStatus }>(`${V1}/exams`, body).then((r) => r.data),
   startExam: (id: number) =>
     http.post<{ dispatched: number; skippedOffline: number[] }>(`${V1}/exams/${id}/start`).then((r) => r.data),
   endExam: (id: number) => http.post(`${V1}/exams/${id}/end`),
   examResults: (id: number) => http.get<ExamResults>(`${V1}/exams/${id}/results`).then((r) => r.data),
+  /** v1.9 – phân tích sau thi (docs/03 Mục 4.7). */
+  examAnalytics: (id: number) => http.get<ExamAnalytics>(`${V1}/exams/${id}/analytics`).then((r) => r.data),
+
+  // ---- v1.17: ngân hàng câu hỏi + ma trận đề + mã đề (docs/03 Mục 21) – Server cũ → 404 ----
+  /** 21.1 */
+  bankList: (q: BankQuery) =>
+    http
+      .get<BankPage>(`${V1}/question-bank`, {
+        params: {
+          scope: q.scope,
+          topic: q.topic || undefined,
+          difficulty: q.difficulty,
+          type: q.type,
+          q: q.q?.trim() || undefined,
+          mismatch: q.mismatch ? true : undefined,
+          page: q.page ?? 0,
+          size: q.size ?? 50,
+        },
+      })
+      .then((r) => r.data),
+  /** 21.2 */
+  bankTopics: (scope?: BankScope) => http.get<BankTopic[]>(`${V1}/question-bank/topics`, { params: { scope } }).then((r) => r.data),
+  /** 21.3 */
+  bankCreate: (body: BankInput) => http.post<BankQuestion>(`${V1}/question-bank`, body).then((r) => r.data),
+  /** 21.4 */
+  bankUpdate: (id: number, body: BankInput) => http.put<BankQuestion>(`${V1}/question-bank/${id}`, body).then((r) => r.data),
+  /** 21.5 */
+  bankDelete: (id: number) => http.delete(`${V1}/question-bank/${id}`),
+  /** 21.6 */
+  bankBulk: (ids: number[], action: BankBulkAction, value?: string) =>
+    http.post<{ updated: number; skipped: number }>(`${V1}/question-bank/bulk`, { ids, action, value }).then((r) => r.data),
+  /** 21.7 */
+  bankImport: (body: BankImportBody) => http.post<BankImportResult>(`${V1}/question-bank/import`, body, { timeout: 60_000 }).then((r) => r.data),
+  /** 21.9 */
+  matrixCheck: (matrix: MatrixRow[]) => http.post<MatrixCheck>(`${V1}/question-bank/matrix-check`, { matrix }).then((r) => r.data),
+  /** 21.8 */
+  createExamFromBank: (body: FromBankBody) => http.post<{ id: number; status: ExamStatus }>(`${V1}/exams/from-bank`, body).then((r) => r.data),
+  /** 21.10 */
+  examVariants: (id: number) => http.get<ExamVariants>(`${V1}/exams/${id}/variants`).then((r) => r.data),
+  /** 21.11 – `variant` (chế độ MÃ ĐỀ) hoặc `computerId` (mỗi máy một đề). */
+  examPreview: (id: number, by: { variant: number } | { computerId: number }) =>
+    http.get<ExamPreview>(`${V1}/exams/${id}/preview`, { params: by }).then((r) => r.data),
+
+  // ---- v1.15: chống gian lận (docs/03 Mục 19) ----
+  /** 19.1 – Server cũ → 404 (ẩn tab). */
+  examIntegrity: (id: number) => http.get<ExamIntegrity>(`${V1}/exams/${id}/integrity`).then((r) => r.data),
+  /** 19.2 */
+  examIntegrityDetail: (id: number, computerId: number) =>
+    http.get<IntegrityDetail>(`${V1}/exams/${id}/integrity/${computerId}`).then((r) => r.data),
+  /** 19.3 – ảnh JPEG (có token) → Blob để tạo object URL. */
+  evidenceImage: (id: number, evidenceId: number) =>
+    http.get<Blob>(`${V1}/exams/${id}/evidence/${evidenceId}/image`, { responseType: 'blob', timeout: 30_000 }).then((r) => r.data),
+  /** 19.4 */
+  reviewViolation: (id: number, violationId: number, status: ReviewStatus) =>
+    http.put<IntegrityStudent>(`${V1}/exams/${id}/violations/${violationId}/review`, { status }).then((r) => r.data),
+  /** 19.5 */
+  saveVerdict: (id: number, computerId: number, body: VerdictBody) =>
+    http.put<IntegrityStudent>(`${V1}/exams/${id}/integrity/${computerId}/verdict`, body).then((r) => r.data),
+  /** 19.6 – không truyền computerIds = mọi máy IN_EXAM của phòng. */
+  captureEvidence: (id: number, computerIds?: number[]) =>
+    http.post<CaptureEvidenceResult>(`${V1}/exams/${id}/evidence/capture`, computerIds ? { computerIds } : {}).then((r) => r.data),
 
   // --- Quản trị (ADMIN) ---
   users: () => http.get<AdminUser[]>(`${V1}/users`).then((r) => r.data),
@@ -249,4 +368,97 @@ export const api = {
   getTerminology: () => http.get<Terms>(`${V1}/system/terminology`).then((r) => r.data),
   /** ADMIN: preset có sẵn hoặc CUSTOM kèm 5 tên. */
   putTerminology: (t: Terms) => http.put<Terms>(`${V1}/system/terminology`, t).then((r) => r.data),
+
+  // ---- v1.10: bài tập thực hành – phát & thu bài (docs/03 Mục 15) ----
+  workspaces: (roomId?: number) => http.get<WorkspaceSummary[]>(`${V1}/workspaces`, { params: { roomId } }).then((r) => r.data),
+  workspace: (id: number) => http.get<WorkspaceDetail>(`${V1}/workspaces/${id}`).then((r) => r.data),
+  /** 15.1 multipart: `roomId`, `title`, `durationMinutes` + `archive` (1 .zip) HOẶC nhiều phần `files` (tên file = đường dẫn tương đối). */
+  createWorkspace: (form: FormData, onProgress?: (fraction: number) => void) =>
+    http
+      .post<{ id: number; status: WorkspaceStatus }>(`${V1}/workspaces`, form, {
+        timeout: 0,
+        onUploadProgress: onProgress ? (e) => e.total && onProgress(e.loaded / e.total) : undefined,
+      })
+      .then((r) => r.data),
+  startWorkspace: (id: number) => http.post<WorkspaceDispatch>(`${V1}/workspaces/${id}/start`).then((r) => r.data),
+  extendWorkspace: (id: number, minutes: number) => http.post<WorkspaceDetail>(`${V1}/workspaces/${id}/extend`, { minutes }).then((r) => r.data),
+  /** Không truyền computerIds = thu (lại) mọi máy chưa nộp; có = chỉ thu lại các máy đó (kể cả đã nộp). */
+  collectWorkspace: (id: number, computerIds?: number[]) =>
+    http.post<WorkspaceDispatch>(`${V1}/workspaces/${id}/collect`, computerIds ? { computerIds } : {}).then((r) => r.data),
+  closeWorkspace: (id: number) => http.post(`${V1}/workspaces/${id}/close`).then(() => undefined),
+  deleteWorkspace: (id: number) => http.delete(`${V1}/workspaces/${id}`).then(() => undefined),
+  /** 15.5 – tải file nhị phân (zip). `fileName` lấy từ Content-Disposition nếu Server cho đọc header. */
+  workspaceStarter: (id: number) => downloadBinary(`${V1}/workspaces/${id}/starter`),
+  workspaceSubmission: (id: number, computerId: number) => downloadBinary(`${V1}/workspaces/${id}/submissions/${computerId}`),
+  workspaceSubmissionsZip: (id: number) => downloadBinary(`${V1}/workspaces/${id}/submissions.zip`),
+
+  // ---- v1.16: chấm tự động Java + phân tích độ giống (docs/03 Mục 20) ----
+  /** 20.1 – Server cũ → 404 (ẩn tab Chấm điểm / Độ giống). */
+  workspaceGrading: (id: number) => http.get<GradingInfo>(`${V1}/workspaces/${id}/grading`).then((r) => r.data),
+  /** 20.2 – config null = tắt chấm tự động; regrade = chấm lại mọi bài đã nộp. */
+  saveWorkspaceGrading: (id: number, config: GradingConfig | null, regrade = false) =>
+    http.put<GradingInfo>(`${V1}/workspaces/${id}/grading`, { config, regrade }).then((r) => r.data),
+  /** 20.3 – chạy đồng bộ lời giải mẫu (≤ 60 s), không lưu gì. */
+  runSolution: (id: number, body: RunSolutionBody) =>
+    http.post<RunSolutionResult>(`${V1}/workspaces/${id}/grading/run-solution`, body, { timeout: 90_000 }).then((r) => r.data),
+  /** 20.4 */
+  workspaceGrades: (id: number) => http.get<WorkspaceGrades>(`${V1}/workspaces/${id}/grades`).then((r) => r.data),
+  /** 20.5 – chưa nộp → 404. */
+  workspaceGrade: (id: number, computerId: number) => http.get<GradeDetail>(`${V1}/workspaces/${id}/grades/${computerId}`).then((r) => r.data),
+  /** 20.6 – không truyền computerIds = mọi bài đã nộp. */
+  regradeWorkspace: (id: number, computerIds?: number[]) =>
+    http.post<{ queued: number }>(`${V1}/workspaces/${id}/grades/regrade`, computerIds ? { computerIds } : {}).then((r) => r.data),
+  /** 20.7 – score null = bỏ sửa tay. */
+  overrideGrade: (id: number, computerId: number, score: number | null, note: string | null) =>
+    http.put<GradeRow>(`${V1}/workspaces/${id}/grades/${computerId}/override`, { score, note }).then((r) => r.data),
+  /** 20.8 – 202 {status:"RUNNING"}; < 2 bài nộp → 409. */
+  analyzeSimilarity: (id: number) => http.post<{ status: string }>(`${V1}/workspaces/${id}/similarity/analyze`).then((r) => r.data),
+  /** 20.9 */
+  workspaceSimilarity: (id: number) => http.get<WorkspaceSimilarity>(`${V1}/workspaces/${id}/similarity`).then((r) => r.data),
+  /** 20.10 – thứ tự a/b bất kỳ. */
+  similarityPair: (id: number, a: number, b: number) => http.get<SimilarityPairDetail>(`${V1}/workspaces/${id}/similarity/${a}/${b}`).then((r) => r.data),
+  /** 20.11 */
+  reviewSimilarity: (id: number, a: number, b: number, status: SimilarityReviewStatus, note: string | null) =>
+    http.put<SimilarityPair>(`${V1}/workspaces/${id}/similarity/${a}/${b}/review`, { status, note }).then((r) => r.data),
+
+  // ---- v1.11: tin nhắn 2 chiều & giơ tay (docs/03 Mục 16) ----
+  /** 16.1 – cũ → mới; `limit` tin mới nhất trước mốc `before` (id). */
+  roomMessages: (roomId: number, q: { computerId?: number; sessionId?: number; before?: number; limit?: number } = {}) =>
+    http
+      .get<RoomMessage[]>(`${V1}/rooms/${roomId}/messages`, { params: { computerId: q.computerId, sessionId: q.sessionId, before: q.before, limit: q.limit ?? 100 } })
+      .then((r) => r.data),
+  /** 16.2 – đánh dấu đã đọc tin STUDENT của 1 máy (hoặc cả phòng khi không truyền computerId). */
+  markMessagesRead: (roomId: number, computerId?: number) =>
+    http.post<{ updated: number }>(`${V1}/rooms/${roomId}/messages/read`, computerId != null ? { computerId } : {}).then((r) => r.data),
+  /** 16.3 – trả lời 1 máy (1–500 ký tự; máy offline → 409 COMPUTER_OFFLINE). */
+  replyMessage: (computerId: number, body: string, level: MessageLevel = 'INFO', replyTo?: string | null) =>
+    http.post<{ messageId: string }>(`${V1}/computers/${computerId}/messages`, { body, level, replyTo: replyTo || undefined }).then((r) => r.data),
+  /** 16.4 – hàng chờ giơ tay đang mở (cũ → mới). */
+  roomHands: (roomId: number) => http.get<RaisedHand[]>(`${V1}/rooms/${roomId}/hands`).then((r) => r.data),
+  lowerHand: (computerId: number) => http.post(`${V1}/computers/${computerId}/hand/lower`).then(() => undefined),
+  lowerAllHands: (roomId: number) => http.post(`${V1}/rooms/${roomId}/hands/lower-all`).then(() => undefined),
+
+  // ---- v1.13: chuyên cần, thống kê lớp, thời gian dùng ứng dụng, ngoại lệ (docs/03 Mục 18) ----
+  /** 18.1 – ma trận người × buổi (buổi cũ → mới). Server cũ → 404. */
+  classAttendance: (classId: number, limit = 50) =>
+    http.get<ClassAttendance>(`${V1}/classes/${classId}/attendance`, { params: { limit } }).then((r) => r.data),
+  /** 18.2 – sửa tay 1 ô (status null = trở lại tự động). */
+  editRosterAttendance: (sessionId: number, body: RosterAttendanceEdit) =>
+    http.put<RosterAttendanceCellResult>(`${V1}/sessions/${sessionId}/roster-attendance`, body).then((r) => r.data),
+  /** 18.3 */
+  studentProfile: (classId: number, studentCode: string) =>
+    http.get<StudentProfile>(`${V1}/classes/${classId}/students/${encodeURIComponent(studentCode)}/profile`).then((r) => r.data),
+  /** 18.4 – số liệu biểu đồ theo buổi (cũ → mới). */
+  classStats: (classId: number, limit = 50) => http.get<ClassStats>(`${V1}/classes/${classId}/stats`, { params: { limit } }).then((r) => r.data),
+  /** 18.5 */
+  sessionAppUsage: (sessionId: number) => http.get<AppUsage>(`${V1}/sessions/${sessionId}/app-usage`).then((r) => r.data),
+  /** 18.6 – thay thế toàn bộ ngoại lệ của phòng → AppPolicy (10.1) mới. */
+  saveAppPolicyExceptions: (roomId: number, exceptions: Pick<AppPolicyException, 'computerId' | 'extraProcesses' | 'note'>[]) =>
+    http.put<AppPolicy>(`${V1}/rooms/${roomId}/app-policy/exceptions`, { exceptions }).then((r) => r.data),
 };
+
+async function downloadBinary(url: string): Promise<{ data: ArrayBuffer; fileName: string | null }> {
+  const r = await http.get<ArrayBuffer>(url, { responseType: 'arraybuffer', timeout: 0 });
+  const cd = r.headers['content-disposition'];
+  return { data: r.data, fileName: typeof cd === 'string' ? contentDispositionFileName(cd) : null };
+}

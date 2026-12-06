@@ -1,5 +1,6 @@
 package vn.edu.vku.labmaster.repository;
 
+import java.util.Collection;
 import org.springframework.data.jpa.repository.JpaRepository;
 import vn.edu.vku.labmaster.entity.SessionParticipant;
 
@@ -16,4 +17,7 @@ public interface SessionParticipantRepository extends JpaRepository<SessionParti
     List<SessionParticipant> findBySessionIdAndComputerIdAndLeftAtIsNull(Integer sessionId, Integer computerId);
 
     List<SessionParticipant> findBySessionIdAndLeftAtIsNull(Integer sessionId);
+
+    /** v1.13: người vào buổi của nhiều buổi (1 câu – không N+1). */
+    List<SessionParticipant> findBySessionIdIn(java.util.Collection<Integer> sessionIds);
 }

@@ -44,12 +44,20 @@
 | `0x0013` | `INPUT_EVENT` | S→A | JSON | Sự kiện chuột/phím từ Admin |
 | `0x0014` | `START_THUMBNAILS` | S→A | JSON | Bắt đầu gửi ảnh màn hình thu nhỏ cho lưới giám sát (v1.2) |
 | `0x0015` | `STOP_THUMBNAILS` | S→A | 0 byte | Dừng gửi ảnh thu nhỏ (v1.2) |
+| `0x0017` | `REMOTE_INFO` | A→S | JSON | (v1.12) Danh sách màn hình của máy + màn hình đang stream (gửi khi bắt đầu Remote và khi đổi) |
+| `0x0018` | `REMOTE_MONITOR` | S→A | JSON | (v1.12) Chọn màn hình để stream khi Remote |
+| `0x0019` | `CLIPBOARD_SET` | S→A | JSON | (v1.12) Đặt văn bản vào clipboard máy trạm (đang Remote) |
+| `0x001A` | `CLIPBOARD_GET` | S→A | JSON | (v1.12) Xin văn bản đang có trong clipboard máy trạm |
+| `0x001B` | `CLIPBOARD_DATA` | A→S | JSON | (v1.12) Trả lời `CLIPBOARD_GET` |
+| `0x001C` | `REMOTE_QUALITY` | S→A | JSON | (v1.18) Chế độ + mức chất lượng Điều khiển từ xa thích ứng mạng (Mục 3) |
 | `0x0016` | `THUMBNAIL_FRAME` | A→S | Binary JPEG | 1 ảnh màn hình thu nhỏ, ≤ 64 KB (v1.2) |
 | `0x0020` | `START_EXAM` | S→A | JSON | Đề thi (KHÔNG có đáp án) + bật Kiosk |
 | `0x0021` | `EXAM_VIOLATION` | A→S | JSON | Báo vi phạm |
 | `0x0022` | `SUBMIT_EXAM` | A→S | JSON | Bài làm của thí sinh |
 | `0x0023` | `END_EXAM` | S→A | JSON | Kết thúc ca thi: Agent tự nộp bài nếu chưa nộp |
 | `0x0024` | `EXAM_RESULT` | S→A | JSON | Server xác nhận đã nhận bài → Agent đóng Kiosk |
+| `0x0025` | `VIOLATION_EVIDENCE` | A→S | Binary `[4B len][JSON][JPEG]` | (v1.15) Ảnh chụp màn hình làm bằng chứng vi phạm / chụp theo yêu cầu (≤ 2 MB) |
+| `0x0026` | `CAPTURE_EVIDENCE` | S→A | JSON | (v1.15) Giảng viên bấm "Chụp màn hình ngay" trong giờ thi |
 | `0x0030` | `LOCK_MACHINE` | S→A | JSON (tùy chọn) | Khóa màn hình nhắc nhở; v1.7 thêm `from`, `autoUnlockSeconds` |
 | `0x0031` | `UNLOCK_MACHINE` | S→A | 0 byte | Mở khóa màn hình |
 | `0x0032` | `REBOOT` | S→A | 0 byte / JSON tùy chọn (v1.7) | Khởi động lại máy trạm; v1.7 `{delaySeconds, from, message}` = đếm ngược |
@@ -57,6 +65,9 @@
 | `0x0034` | `SHOW_MESSAGE` | S→A | JSON | Hiện thông báo của giáo viên trên máy trạm (v1.2); v1.7 thêm `messageId`, `level` |
 | `0x0035` | `CANCEL_POWER` | S→A | 0 byte | (v1.7) Hủy lệnh khởi động lại / tắt máy đang đếm ngược |
 | `0x0036` | `MESSAGE_ACK` | A→S | JSON | (v1.7) Sinh viên bấm "Đã hiểu" trên tin nhắn: `{"messageId":"m-1a2b"}` |
+| `0x0037` | `STUDENT_MESSAGE` | A→S | JSON | (v1.11) Người dùng trên máy trạm nhắn giảng viên (trả lời tin nhắn hoặc nhắn mới) |
+| `0x0038` | `HAND_RAISE` | A→S | JSON | (v1.11) Người dùng bấm **Giơ tay** / **Hạ tay** (cần hỗ trợ) |
+| `0x0039` | `HAND_STATE` | S→A | JSON | (v1.11) Server báo trạng thái giơ tay của máy (giảng viên đã hạ tay / đồng bộ khi kết nối lại) |
 | `0x0040` | `GET_PROCESSES` | S→A | JSON | Yêu cầu danh sách tiến trình |
 | `0x0041` | `PROCESS_LIST` | A→S | JSON | Trả danh sách tiến trình |
 | `0x0042` | `KILL_PROCESS` | S→A | JSON | Yêu cầu tắt tiến trình |
@@ -66,9 +77,14 @@
 | `0x0060` | `APP_POLICY` | S→A | JSON | Kiểm soát ứng dụng: áp/bỏ chính sách chặn ứng dụng của phòng (v1.6) |
 | `0x0061` | `APP_BLOCKED` | A→S | JSON | Agent báo vừa tắt (hoặc tắt thất bại) một ứng dụng bị cấm (v1.6) |
 | `0x0070` | `SET_TERMS` | S→A | JSON | (v1.7) Bộ từ hiển thị "Môi trường sử dụng" vừa được quản trị viên đổi |
+| `0x00A0` | `USB_EVENT` | A→S | JSON | (v1.12) Cắm / rút thiết bị USB (đã phân loại) |
 | `0x0080` | `STUDENT_JOIN` | A→S | JSON | (v1.8) Người dùng trên máy trạm xin vào buổi: MSSV + PIN / kích hoạt lần đầu / mã phòng |
 | `0x0081` | `STUDENT_STATUS` | S→A | JSON | (v1.8) Trạng thái người dùng của máy trong buổi đang mở (chưa vào / chờ duyệt / đã vào / bị từ chối) |
 | `0x0082` | `STUDENT_LEAVE` | A→S | 0 byte | (v1.8) Người dùng bấm "Rời buổi / Đăng xuất" trên máy trạm |
+| `0x0090` | `WORKSPACE_START` | S→A | JSON | (v1.10) Phát bài tập thực hành: Agent tải file đề (HTTP), giải nén vào `Desktop\BaiTap\<Tên bài>`, hiện đồng hồ đếm ngược. Gửi lại = cập nhật (gia hạn) |
+| `0x0091` | `WORKSPACE_COLLECT` | S→A | JSON | (v1.10) Giảng viên bấm **Thu bài**: Agent nén thư mục bài làm và tải lên Server (HTTP) |
+| `0x0092` | `WORKSPACE_STATUS` | A→S | JSON | (v1.10) Agent báo tiến trình: đã nhận đề / lỗi nhận đề / đã nộp / nộp lỗi |
+| `0x0093` | `WORKSPACE_END` | S→A | JSON | (v1.10) Giảng viên **Kết thúc** bài tập: Agent đóng đồng hồ (thư mục bài làm giữ nguyên) |
 
 **Quy tắc chung:**
 - Opcode không xác định → ghi log WARN và **bỏ qua** (không ngắt kết nối) để tương thích phiên bản.
@@ -116,6 +132,7 @@
 ```
 Đơn vị: **% đã sử dụng** (0–100), làm tròn 1 chữ số thập phân. `disk` = % dung lượng đã dùng của ổ hệ điều hành.
 - **v1.7 – `broadcast` (chỉ có khi máy đang được yêu cầu xem trình chiếu):** `{"fps":9.5,"lossPercent":1.2,"lastFrameAgeMs":80,"state":"OK"}` – số khung hình hiển thị/giây và % khung bị mất (bộ ráp bỏ) trong 2 s gần nhất, tuổi khung cuối; `state` ∈ `OK`, `DEGRADED` (mất ≥ 20 %), `NO_SIGNAL` (chưa từng có / ≥ 5 s không có khung). Không trình chiếu → **không có** trường này. Server kiểm giá trị rồi chuyển vào sự kiện `/topic/computers/metrics` (`docs/03` Mục 6) để giảng viên biết máy nào không nhận được hình (sai card mạng, tường lửa UDP 5005, Wi-Fi chặn Multicast).
+- **v1.12 – hoạt động người dùng:** `"activeApp": {"process": "Code.exe", "title": "main.cpp - Visual Studio Code"}` (cửa sổ đang ở phía trước: tên tiến trình ≤ 80, tiêu đề ≤ 200 ký tự; `null` khi không có cửa sổ / màn hình khóa Windows) và `"idleSeconds": 12` (số giây kể từ lần cuối người dùng chạm chuột / bàn phím thật, `GetLastInputInfo`; phím / chuột do Remote gửi tới cũng tính là hoạt động). Agent cũ không gửi → Server coi như không biết.
 
 ### `0x0013 INPUT_EVENT`
 ```json
@@ -156,6 +173,7 @@
   ]
 }
 ```
+- **v1.9 (bài kiểm tra chuyên sâu – `docs/02` Mục 4):** mỗi câu có thêm `type` (`SINGLE` | `MULTIPLE` | `TRUE_FALSE` | `SHORT`; thiếu = `SINGLE`), `points` (trọng số), `image` (data URL, tùy chọn). `SHORT` không có `options` (mảng rỗng). `TRUE_FALSE` có `options` cố định `["A. Đúng","B. Sai"]` (không xáo). Ngân hàng câu hỏi: danh sách `questions` chỉ gồm các câu máy này nhận. Vẫn **không bao giờ** có `correctAnswer`. Agent cũ bỏ qua các trường lạ.
 - `remainingSeconds`: Server tính từ `started_at`, **kẹp về ≥ 0** → Agent kết nối lại giữa giờ vẫn còn đúng thời gian. Agent nhận `remainingSeconds = 0` → không hiện đề, **tự nộp ngay** (`autoSubmitted = true`) nếu đã có `ExamSession`.
 - Nếu Agent đã có `ExamSession` cùng `examId` (gửi lại do reconnect) → **giữ nguyên** đáp án đang chọn, chỉ cập nhật đồng hồ.
 - Nếu `ExamSession` cùng `examId` **đã nộp nhưng chưa nhận `EXAM_RESULT`** → không mở lại màn hình câu hỏi; hiện "Đang nộp bài..." và gửi lại `SUBMIT_EXAM` **nếu chưa gửi trên kết nối hiện tại** (tối đa 1 lần / kết nối – `docs/04` Mục 3; Server trả `DUPLICATE` nếu bài đã được lưu).
@@ -167,8 +185,35 @@
 ```json
 { "examId": 7, "violationType": "MULTI_MONITOR", "details": "Screens=2" }
 ```
-`violationType` ∈ `VM_DETECTED`, `MULTI_MONITOR`, `FOCUS_LOST`. (`AGENT_DISCONNECTED` do Server tự ghi – Agent gửi giá trị này hoặc giá trị lạ → Server bỏ qua.) `VM_DETECTED` gửi **tối đa 1 lần / `examId`** (không gửi lại mỗi lần reconnect).
+`violationType` ∈ `VM_DETECTED`, `MULTI_MONITOR`, `FOCUS_LOST`, `TOOL_BLOCKED`, `USB_DEVICE` (v1.12 – cắm ổ nhớ / điện thoại / USB mạng trong giờ thi) (v1.8.9 – Agent đã tắt / không tắt được công cụ, tiến trình trong giờ thi; `details` ghi tên). (v1.8.9: `VM_DETECTED` cũng dùng cho phiên Remote Desktop – `details` ghi rõ; Server ghi thêm `AGENT_DISCONNECTED` "Kết nối lại sau N giây…" khi máy đang thi kết nối lại.) (`AGENT_DISCONNECTED` do Server tự ghi – Agent gửi giá trị này hoặc giá trị lạ → Server bỏ qua.) `VM_DETECTED` gửi **tối đa 1 lần / `examId`** (không gửi lại mỗi lần reconnect).
 Server chỉ ghi khi `examId` là ca `ACTIVE`/`ENDING` **của đúng phòng máy gửi**; ngược lại log WARN và bỏ qua.
+
+**v1.15 – thêm 2 trường TÙY CHỌN** (chống gian lận: điểm rủi ro + bằng chứng – `docs/03` Mục 19):
+```json
+{ "examId": 7, "violationType": "FOCUS_LOST", "details": "…", "eventId": "e-3f9a1c2b", "severity": "WARN" }
+```
+- `eventId` (≤ 40 ký tự, chỉ `[A-Za-z0-9_-]`): Agent sinh (`"e-"` + 8 hex) để nối với ảnh bằng chứng `0x0025` cùng `eventId`. Thiếu / sai định dạng → Server lưu `null`.
+- `severity` ∈ `WARN` (mặc định) | `INFO`. `INFO` = ghi nhận nhưng **không tính điểm rủi ro** (Agent dùng cho lần quét lúc phát đề "Khi phát đề đã tắt N chương trình…"). Giá trị lạ → `WARN`.
+- Agent cũ không gửi `severity` → Server suy ra `INFO` khi `violationType = TOOL_BLOCKED` và `details` bắt đầu bằng `"Khi phát đề"`; còn lại `WARN`.
+
+### `0x0025 VIOLATION_EVIDENCE` (v1.15 – A→S, nhị phân)
+Payload = `[4 byte Big-Endian: độ dài JSON = J][J byte JSON UTF-8][phần còn lại: ảnh JPEG]`.
+```json
+{ "examId": 7, "eventId": "e-3f9a1c2b", "kind": "VIOLATION", "violationType": "FOCUS_LOST",
+  "capturedAt": "2026-12-05T09:31:02", "foregroundProcess": "chrome.exe", "foregroundTitle": "Google – Chrome", "screens": 1 }
+```
+- `kind` ∈ `VIOLATION` (đi sau `EXAM_VIOLATION` cùng `eventId`) | `MANUAL` (trả lời `CAPTURE_EVIDENCE`, `eventId` = `requestId`, `violationType: null`).
+- `foregroundProcess` ≤ 120 ký tự, `foregroundTitle` ≤ 200 (có thể `null`), `screens` = số màn hình. Ảnh là toàn bộ màn hình ảo; vùng cửa sổ bài thi **đen** (`WDA_MONITOR`) là bình thường – bằng chứng chỉ cho thấy cửa sổ khác chen lên, không lộ đề.
+- **Server kiểm (sai → log WARN và bỏ qua gói, KHÔNG đóng kết nối):** `J` trong `2..16384` và `4 + J ≤ N`; JSON hợp lệ; JPEG bắt đầu `FF D8` và ≤ 2 MB; `kind` hợp lệ; `eventId` đúng định dạng.
+- Ca thi phải là ca `ACTIVE`/`ENDING` **của đúng phòng máy gửi**, **hoặc** `FINISHED` trong vòng **120 giây** (ảnh của vi phạm cuối giờ về muộn) → không thì bỏ qua.
+- `VIOLATION`: Server nối với dòng `exam_violations` cùng (`examId`, `computerId`, `eventId`); chưa có dòng (lạ) → vẫn lưu, `violation_id = null`. `MANUAL`: Server ghi `requested_by` theo `requestId` đã gửi (nhớ 2 phút).
+- Mỗi máy tối đa **60 ảnh / ca thi** (vượt → bỏ qua, WARN 1 lần).
+
+### `0x0026 CAPTURE_EVIDENCE` (v1.15 – S→A, JSON)
+```json
+{ "examId": 7, "requestId": "r-5b2e0d11" }
+```
+Giảng viên bấm "Chụp màn hình ngay" (`docs/03` 19.6). Agent chỉ xử lý khi đang có phiên thi `examId` đó (Kiosk) → chụp và gửi `VIOLATION_EVIDENCE` `kind: "MANUAL"`, `eventId = requestId`, `violationType: null`. Không thi → bỏ qua. Server giới hạn 1 yêu cầu / 10 giây / máy.
 
 ### `0x0022 SUBMIT_EXAM`
 ```json
@@ -181,6 +226,7 @@ Server chỉ ghi khi `examId` là ca `ACTIVE`/`ENDING` **của đúng phòng má
 }
 ```
 - `selected`: 1 chữ cái in hoa (`A`–`F`) hoặc `null` nếu bỏ trống.
+- v1.9: câu `MULTIPLE` → `selected` = các chữ cái đã chọn theo thứ tự HIỂN THỊ, sắp xếp, không trùng (vd. `"AC"`); bỏ trống = `null`. Câu `SHORT` → `{ "questionId": 4, "selected": null, "text": "443" }` (`text` ≤ 200 ký tự, rỗng = bỏ trống). Server đổi chữ cái hiển thị về chữ cái gốc trước khi chấm / lưu.
 - `autoSubmitted = true` khi hết giờ hoặc nhận `END_EXAM`. Tự nộp khi sinh viên chưa nhập thông tin → `studentCode = "UNKNOWN"`, `studentName` = tên máy (Server lưu bình thường; giáo viên đối chiếu theo tên máy).
 
 ### `0x0023 END_EXAM`
@@ -220,6 +266,83 @@ Payload có thể rỗng (N = 0) → Agent dùng thông báo mặc định.
 - `message`: 1–500 ký tự (bắt buộc). `from`: họ tên giáo viên gửi. `durationSeconds`: 5–120 (mặc định 15). Server đã kiểm tra các giới hạn này; Agent vẫn phòng thủ: `message` rỗng → bỏ qua gói, dài hơn 500 → cắt còn 500, `from` rỗng → "Giáo viên", `durationSeconds` ngoài khoảng → kẹp về 5–120.
 - Agent hiện một hộp thông báo **không chặn** (không cướp focus bàn phím, không có hook), luôn nằm trên cùng – kể cả trên Kiosk thi và màn hình khóa – ở góc dưới phải màn hình chính, có nút Đóng, tự đóng sau `durationSeconds`. Tin mới đến khi tin cũ còn hiện → thay nội dung và đặt lại thời gian (không chồng nhiều hộp).
 - Không đổi trạng thái máy; không ảnh hưởng Fail-safe.
+
+### `0x0037 STUDENT_MESSAGE` (v1.11 – Tin nhắn 2 chiều, `docs/03` Mục 16)
+```json
+{ "text": "Thầy ơi em không chạy được file main.cpp", "replyTo": "m-0a1b2c3d4e5f", "studentCode": "2251220001", "studentName": "Nguyễn Văn An" }
+```
+- `text` 1–500 ký tự (trim; rỗng → Server bỏ qua). `replyTo` (tùy chọn) = `messageId` của tin giảng viên đang trả lời. `studentCode` / `studentName` tùy chọn (Agent điền từ `STUDENT_STATUS` nếu đã vào buổi); Server ưu tiên người đang ở máy trong buổi (`session_participants` ADMITTED, `left_at` NULL), không có thì dùng giá trị gửi lên, vẫn trống → tài khoản Windows của máy.
+- Chống spam: Server nhận tối đa **1 tin / 2 giây / máy** và 30 tin / 10 phút / máy; vượt → bỏ qua (log DEBUG).
+- Máy đang thi (`IN_EXAM`) → Server bỏ qua (Kiosk không có ô nhắn).
+
+### `0x0038 HAND_RAISE` (v1.11)
+```json
+{ "raised": true, "note": "Lỗi biên dịch" }
+```
+`raised = true` → giơ tay (nếu đang giơ thì chỉ cập nhật `note`, không đổi thứ tự hàng chờ); `false` → tự hạ tay. `note` tùy chọn ≤ 100 ký tự. Server trả lại `HAND_STATE`. Bỏ qua khi máy `IN_EXAM`.
+
+### `0x0039 HAND_STATE` (v1.11)
+```json
+{ "raised": false, "position": 0, "loweredBy": "Nguyễn Thị Giảng Viên", "reason": "TEACHER" }
+```
+- `raised`: trạng thái hiện tại. `position`: thứ tự trong hàng chờ của phòng (1 = được hỗ trợ đầu tiên; 0 khi không giơ tay).
+- `reason` ∈ `SELF` (người dùng tự hạ), `TEACHER` (giảng viên bấm Hạ tay / đã hỗ trợ – Agent hiện "Giảng viên đã thấy yêu cầu của bạn"), `SESSION_END` (buổi học kết thúc), `SYNC` (gửi khi máy kết nối lại – `StateRestorer`).
+- Server gửi lại `HAND_STATE` cho **mọi máy đang giơ tay** của phòng khi hàng chờ đổi (để `position` luôn đúng).
+
+### `0x0017 REMOTE_INFO` / `0x0018 REMOTE_MONITOR` (v1.12 – chọn màn hình khi Điều khiển)
+```json
+{ "monitors": [ { "index": 0, "name": "\\\\.\\DISPLAY1", "width": 1920, "height": 1080, "primary": true },
+                { "index": 1, "name": "\\\\.\\DISPLAY2", "width": 1600, "height": 900, "primary": false } ],
+  "current": 0 }
+```
+- Agent gửi `REMOTE_INFO` ngay sau khi bắt đầu stream (`START_REMOTE`) và mỗi khi danh sách màn hình / màn hình đang stream đổi. Mặc định stream màn hình chính.
+- `REMOTE_MONITOR {"index": 1}` → Agent chuyển sang stream màn hình đó (tọa độ chuột / phím chuẩn hóa theo **màn hình đang stream**), gửi lại `REMOTE_INFO`. `index` không tồn tại → giữ nguyên, vẫn gửi `REMOTE_INFO`. Chỉ có tác dụng khi đang stream.
+
+### `0x001C REMOTE_QUALITY` + `REMOTE_INFO.quality` (v1.18 – Điều khiển từ xa thích ứng mạng, ADR-021)
+```json
+{ "mode": "AUTO", "level": 2 }                                     // REMOTE_QUALITY (S→A)
+```
+- `mode` ∈ `AUTO` (mặc định – Server tự chọn mức theo độ trễ đo được) | `HIGH` (cố định mức 0) | `BALANCED` (cố định mức 2) | `LOW` (cố định mức 4); lạ / thiếu → `AUTO`. `level` 0–4 (ngoài khoảng → kẹp vào 0–4; thiếu / sai kiểu → Agent bỏ cả gói).
+- **Bảng mức** (dùng chung Server / Agent / Admin – Agent là nơi áp dụng):
+
+| level | Nhãn (Admin) | Khung tối đa | JPEG min–max (bắt đầu) | fps tối đa (chu kỳ) | Ngân sách byte/s |
+| :---: | :--- | :---: | :---: | :---: | :---: |
+| 0 | Nét nhất | 1920×1080 | 70–85 (80) | 20 (50 ms) | 2560 KB |
+| 1 | Cao | 1600×900 | 65–80 (75) | 15 (66 ms) | 1600 KB |
+| 2 | Cân bằng | 1280×720 | 60–75 (70) | 15 (66 ms) | 900 KB |
+| 3 | Tiết kiệm | 1024×576 | 50–65 (60) | 12 (83 ms) | 450 KB |
+| 4 | Mạng rất yếu | 800×450 | 40–55 (50) | 10 (100 ms) | 220 KB |
+
+  "Khung tối đa" là hộp chứa: giữ tỉ lệ màn hình, không phóng to, kích thước chẵn; màn hình nhỏ hơn hộp → giữ nguyên. Mức 0 = đúng hành vi v1.17.
+- Server gửi: (a) ngay sau mỗi `START_REMOTE` của phiên xem mới (`addViewer`, kể cả `StateRestorer` gửi lại `START_REMOTE` khi máy kết nối lại); (b) mỗi khi mức / chế độ của máy đổi. Chỉ khi máy đang có người xem.
+- Agent: chỉ có tác dụng khi đang stream; khi không stream thì **ghi nhớ** để áp dụng cho `START_REMOTE` kế tiếp (gói thường đến ngay sau `START_REMOTE`). Phiên stream mới dùng giá trị đã nhớ nếu nhận trong 5 s trước đó, ngược lại mức 0 / `AUTO`. Mức hiệu lực: `AUTO` → max(mức Server, mức Agent tự hạ khi chiều lên chậm); chế độ cố định → đúng mức Server gửi (chi tiết `docs/04`).
+- Agent cũ: opcode lạ → bỏ qua → không giảm độ nét, Server vẫn bỏ khung như v1.8.7 (`docs/03` Mục 7.1).
+
+`REMOTE_INFO` (A→S) thêm trường **tùy chọn** `quality`:
+```json
+{ "monitors": [...], "current": 0,
+  "quality": { "mode": "AUTO", "level": 3, "serverLevel": 2, "localLevel": 3, "width": 1024, "height": 576, "maxFps": 12 } }
+```
+- `level` = mức Agent **đang áp dụng**; `serverLevel` = mức Server yêu cầu; `localLevel` = mức Agent tự hạ; `width/height` = khung đang gửi; `maxFps` = fps tối đa của mức.
+- Agent gửi lại `REMOTE_INFO` mỗi khi mức hiệu lực hoặc kích thước khung đổi, tối đa 1 lần / 1 s (đổi liên tục → gửi trạng thái cuối). Server cũ bỏ qua trường lạ; Agent cũ không có trường này.
+- Server kiểm theo danh sách trắng trước khi chuyển tiếp cho Admin: không phải object / `level` không phải số nguyên → bỏ cả trường; `level`, `serverLevel`, `localLevel` kẹp 0–4; `width/height` 0–20 000; `maxFps` 1–30; `mode` lạ → `AUTO`; trường tùy chọn thiếu → `null`.
+
+### `0x0019 CLIPBOARD_SET` / `0x001A CLIPBOARD_GET` / `0x001B CLIPBOARD_DATA` (v1.12)
+```json
+{ "text": "#include <stdio.h>" }                                   // CLIPBOARD_SET
+{ "requestId": "c-7f3a" }                                         // CLIPBOARD_GET
+{ "requestId": "c-7f3a", "text": "Lỗi: undefined reference…", "truncated": false }   // CLIPBOARD_DATA
+```
+- Chỉ văn bản (Unicode), ≤ 65 536 ký tự (dài hơn → cắt, `truncated: true`); clipboard không có văn bản → `text: ""`.
+- Agent chỉ làm khi **đang stream Remote** và **không** ở Kiosk thi; ngược lại bỏ qua `SET`, trả `CLIPBOARD_DATA` với `text: ""` cho `GET`. Thao tác clipboard chạy trên luồng UI (STA).
+
+### `0x00A0 USB_EVENT` (v1.12 – phát hiện thiết bị USB)
+```json
+{ "action": "INSERT", "deviceClass": "STORAGE", "name": "SanDisk Cruzer Blade USB Device", "vid": "0781", "pid": "5567", "instanceId": "USBSTOR\\DISK&VEN_SANDISK…" }
+```
+- `action` ∈ `INSERT`, `REMOVE`. `deviceClass` ∈ `HID` (bàn phím, chuột, tay cầm), `STORAGE` (ổ USB, ổ cứng di động, thẻ nhớ), `PHONE` (điện thoại / máy nghe nhạc – MTP/WPD), `NETWORK` (card mạng USB, USB Wi-Fi, chia sẻ mạng điện thoại), `AUDIO`, `CAMERA`, `BLUETOOTH`, `OTHER`. Một thiết bị gồm nhiều thành phần (vd. bàn phím + ổ nhớ) → **1 sự kiện** với lớp "nguy hiểm" nhất (thứ tự: NETWORK > STORAGE > PHONE > BLUETOOTH > CAMERA > AUDIO > OTHER > HID).
+- Agent lấy ảnh chụp danh sách thiết bị lúc khởi động (không báo), sau đó chỉ báo **thay đổi**; bỏ qua hub / bộ điều khiển USB. `name` ≤ 120, `vid`/`pid` 4 hex (có thể `null`), `instanceId` ≤ 200.
+- Agent chạy quyền người dùng thường nên **không chặn** được thiết bị – chỉ phát hiện và báo. Đang thi (Kiosk) mà cắm `STORAGE` / `PHONE` / `NETWORK` → Agent gửi thêm `EXAM_VIOLATION` loại `USB_DEVICE` (`details` = lớp + tên).
 
 ### `0x0040 GET_PROCESSES` / `0x0041 PROCESS_LIST`
 ```json
@@ -264,7 +387,8 @@ Mặc định 0 byte như cũ. Từ v1.6 Server có thể gửi kèm JSON:
 - `processes`: tên file thực thi, chữ thường, đuôi `.exe`, khớp `^[a-z0-9._+ -]{1,60}\.exe$`, tối đa 200 mục. Server chuẩn hóa trước khi gửi; Agent vẫn tự lọc mục sai.
 - `message`: tùy chọn, ≤ 200 ký tự, hiện cho sinh viên khi một ứng dụng bị tắt.
 - Agent **không bao giờ** tắt danh sách tiến trình được bảo vệ (tiến trình hệ thống, `explorer.exe`, chính `LabAgent.exe`… – `docs/04` Mục 13), kể cả khi có trong `processes`.
-- Mỗi gói thay thế toàn bộ chính sách trước. Server gửi lại khi máy kết nối lại (`StateRestorer`). Fail-safe (Server im lặng ≥ 15 s) → Agent **tạm ngưng** chặn cho tới khi nhận `APP_POLICY` mới.
+- Mỗi gói thay thế toàn bộ chính sách trước. Server gửi lại khi máy kết nối lại (`StateRestorer`).
+- v1.13: gói gửi tới **từng máy** là chính sách **đã áp ngoại lệ của máy đó** (`docs/03` Mục 18.6) – máy được miễn nhận `{"mode":"OFF"}`; Agent không cần biết có ngoại lệ. Fail-safe (Server im lặng ≥ 15 s) → Agent **tạm ngưng** chặn cho tới khi nhận `APP_POLICY` mới.
 
 ### `0x0061 APP_BLOCKED` (v1.6)
 ```json
@@ -305,6 +429,42 @@ Ba cách vào buổi (trường `mode`):
 
 ### `0x0082 STUDENT_LEAVE` (v1.8)
 0 byte. Server đặt `left_at` cho người đang ở máy (nếu có) rồi trả `STUDENT_STATUS` `NONE`.
+
+---
+
+### `0x0090 WORKSPACE_START` (v1.10 – Bài tập thực hành, `docs/03` Mục 15)
+```json
+{ "workspaceId": 5, "title": "Lab 3 – Danh sách liên kết", "folderName": "Lab 3 - Danh sach lien ket",
+  "durationMinutes": 90, "startedAt": "2026-11-28T08:00:00", "deadlineAt": "2026-11-28T09:30:00", "serverNow": "2026-11-28T08:00:01",
+  "download": { "httpPort": 8080, "path": "/api/v1/agent/workspaces/5/starter", "token": "9f2c…(32 hex)", "sizeBytes": 18234, "sha256": "ab12…(64 hex)" },
+  "upload": { "path": "/api/v1/agent/workspaces/5/submission" },
+  "collecting": false }
+```
+- File đề tải qua **HTTP** (không qua TCP – file có thể tới 50 MB, vượt giới hạn 8 MB của khung TCP): `GET http://<ServerHost>:<httpPort><path>?computerId=<id>&token=<token>` (`ServerHost` = địa chỉ Agent đang dùng cho TCP, nên chạy được cả qua Tailscale). Agent kiểm `sha256`; sai → tải lại tối đa 3 lần rồi báo `WORKSPACE_STATUS` `DOWNLOAD_FAILED`.
+- `token` = 32 ký tự hex đầu của HMAC-SHA256(khóa bí mật bắt tay, `"ws:<workspaceId>:<computerId>"`) – chỉ đúng máy đó tải / nộp được bài của chính nó, không cần JWT.
+- `folderName` = tên thư mục đã làm sạch (bỏ dấu, chỉ `[A-Za-z0-9 ._()-]`, ≤ 60 ký tự). Agent tạo `%USERPROFILE%\Desktop\BaiTap\<folderName>` và giải nén vào đó (chống "zip slip": bỏ mục có đường dẫn ra ngoài thư mục). Ghi file đánh dấu ẩn `.labmaster-workspace` chứa `workspaceId`.
+- **Gửi lại cùng `workspaceId`** (gia hạn, máy kết nối lại, `StateRestorer`): Agent **không giải nén lại** nếu thư mục đã có file đánh dấu đúng `workspaceId` (giữ nguyên bài đang làm) – chỉ cập nhật `deadlineAt` / đồng hồ. Thư mục cùng tên nhưng của bài khác → dùng `<folderName> (2)`, `(3)`…
+- Đồng hồ: Agent tính `deadline` theo đồng hồ của mình = `now + (deadlineAt − serverNow)` (không phụ thuộc lệch giờ giữa 2 máy). Hết giờ: chỉ **báo** "Đã hết giờ – chờ giảng viên thu bài", **không tự nộp**, sinh viên vẫn sửa được.
+- `collecting = true` (máy kết nối lại khi giảng viên đã bấm Thu bài mà máy này chưa nộp) → sau khi chuẩn bị xong thư mục, Agent nộp ngay như khi nhận `WORKSPACE_COLLECT`.
+- Mỗi máy chỉ có **1 bài tập đang chạy** (mỗi phòng tối đa 1 – `docs/03` Mục 15). Nhận `WORKSPACE_START` của bài khác → đóng đồng hồ bài cũ (thư mục cũ giữ nguyên).
+
+### `0x0091 WORKSPACE_COLLECT` (v1.10)
+```json
+{ "workspaceId": 5 }
+```
+Agent nén thư mục bài làm (bỏ `bin`, `obj`, `.vs`, `.idea`, `.vscode`, `node_modules`, `.git`, `__pycache__`, `x64`, `Debug`, `Release` và file đánh dấu; tối đa 50 MB / 5 000 file sau khi bỏ) rồi `POST http://<ServerHost>:<httpPort><upload.path>?computerId=<id>&token=<token>` với `Content-Type: application/zip`, header `X-Student-Code` / `X-Student-Name` (UTF-8, mã hóa URL; trống nếu sinh viên không nhập). Lỗi mạng → thử lại 3 lần (2 s, 5 s, 10 s). Xong → `WORKSPACE_STATUS` `SUBMITTED`; thất bại / quá cỡ → `SUBMIT_FAILED` kèm `detail`. Nhận lại `WORKSPACE_COLLECT` (giảng viên bấm **Thu lại**) → nộp lại, bản mới thay bản cũ. `workspaceId` không khớp bài đang chạy → bỏ qua.
+
+### `0x0092 WORKSPACE_STATUS` (v1.10)
+```json
+{ "workspaceId": 5, "state": "READY", "detail": null, "folder": "C:\\Users\\sv\\Desktop\\BaiTap\\Lab 3 - Danh sach lien ket" }
+```
+`state` ∈ `READY` (đã giải nén xong), `DOWNLOAD_FAILED`, `SUBMITTED`, `SUBMIT_FAILED`. `detail` ≤ 200 ký tự. Server chỉ nhận khi `workspaceId` là bài đang chạy **của đúng phòng máy gửi**; ngược lại log WARN và bỏ qua.
+
+### `0x0093 WORKSPACE_END` (v1.10)
+```json
+{ "workspaceId": 5 }
+```
+Agent đóng đồng hồ của bài đó. **Không xóa** thư mục bài làm.
 
 ---
 
@@ -367,6 +527,13 @@ Ba cách vào buổi (trường `mode`):
 ### Vector 7 (chống dính/phân mảnh gói)
 - Ghép Vector 1 + Vector 3 + Vector 2 thành 1 mảng 47 bytes, đưa vào decoder → phải ra đúng 3 gói theo thứ tự.
 - Đưa Vector 3 vào decoder **từng byte một** (stream giả lập phân mảnh) → vẫn ra đúng 1 gói METRICS.
+
+### Vector 8 (v1.15): payload `VIOLATION_EVIDENCE` `[4B len][JSON][JPEG]`
+JSON `{"examId":1}` (12 byte = `0x0C`) + JPEG 4 byte `FF D8 FF D9` → payload 20 byte:
+```text
+00 00 00 0C 7B 22 65 78 61 6D 49 64 22 3A 31 7D FF D8 FF D9
+```
+Khung đầy đủ (opcode `0x0025`, length `0x14`): `4C 4D 00 25 00 00 00 14` + 20 byte trên. Bộ mã hóa phải sinh đúng 20 byte; bộ giải mã tách ra đúng JSON 12 byte + JPEG 4 byte. Âm: `J` = 1 hoặc `J` > `N − 4` hoặc ảnh không bắt đầu `FF D8` → từ chối (bỏ qua gói).
 
 ---
 

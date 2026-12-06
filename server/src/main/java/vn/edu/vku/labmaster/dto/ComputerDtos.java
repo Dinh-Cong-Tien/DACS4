@@ -25,13 +25,23 @@ public final class ComputerDtos {
     public record ComputerDto(Integer id, Integer roomId, String computerName, String ipAddress, String macAddress,
                               ComputerStatus status, JsonNode specs, String agentVersion, LocalDateTime lastHeartbeat,
                               MetricsDto latestMetrics, Integer seatRow, Integer seatCol, String windowsUser,
-                              LocalDateTime autoUnlockAt, PendingPowerDto pendingPower, Boolean lockRequested) {
+                              LocalDateTime autoUnlockAt, PendingPowerDto pendingPower, Boolean lockRequested,
+                              ActivityDtos.ActiveAppDto activeApp, Integer idleSeconds) {
+        /** v1.8.4 (chưa có activeApp / idleSeconds – v1.12, docs/03 Mục 17.1). */
+        public ComputerDto(Integer id, Integer roomId, String computerName, String ipAddress, String macAddress,
+                           ComputerStatus status, JsonNode specs, String agentVersion, LocalDateTime lastHeartbeat,
+                           MetricsDto latestMetrics, Integer seatRow, Integer seatCol, String windowsUser,
+                           LocalDateTime autoUnlockAt, PendingPowerDto pendingPower, Boolean lockRequested) {
+            this(id, roomId, computerName, ipAddress, macAddress, status, specs, agentVersion, lastHeartbeat, latestMetrics,
+                    seatRow, seatCol, windowsUser, autoUnlockAt, pendingPower, lockRequested, null, null);
+        }
+
         /** Trước v1.7 (không có hẹn mở khóa / lệnh nguồn chờ). */
         public ComputerDto(Integer id, Integer roomId, String computerName, String ipAddress, String macAddress,
                            ComputerStatus status, JsonNode specs, String agentVersion, LocalDateTime lastHeartbeat,
                            MetricsDto latestMetrics, Integer seatRow, Integer seatCol, String windowsUser) {
             this(id, roomId, computerName, ipAddress, macAddress, status, specs, agentVersion, lastHeartbeat, latestMetrics,
-                    seatRow, seatCol, windowsUser, null, null, null);
+                    seatRow, seatCol, windowsUser, null, null, null, null, null);
         }
 
         /** v1.7 (chưa có {@code lockRequested} – v1.8.4: ý định khóa, để thẻ máy ngoại tuyến hiện "Sẽ khóa khi bật"). */
@@ -40,7 +50,7 @@ public final class ComputerDtos {
                            MetricsDto latestMetrics, Integer seatRow, Integer seatCol, String windowsUser,
                            LocalDateTime autoUnlockAt, PendingPowerDto pendingPower) {
             this(id, roomId, computerName, ipAddress, macAddress, status, specs, agentVersion, lastHeartbeat, latestMetrics,
-                    seatRow, seatCol, windowsUser, autoUnlockAt, pendingPower, null);
+                    seatRow, seatCol, windowsUser, autoUnlockAt, pendingPower, null, null, null);
         }
     }
 

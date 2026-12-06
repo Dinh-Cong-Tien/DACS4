@@ -1,15 +1,19 @@
 // Trang "Lớp học" (v1.8, docs/03 Mục 14.1–14.2): danh sách lớp (`/classes`) và chi tiết lớp (`/classes/:id`) – danh sách
 // người dùng, thêm / nhập hàng loạt (dán từ Excel, file .csv / .xlsx), đặt lại PIN, mã kích hoạt + hướng dẫn kích hoạt (sao chép / in).
 // TEACHER chỉ thấy lớp mình tạo; lớp của người khác → Server trả 404.
-import { ArrowLeft, ChevronRight, FileUp, GraduationCap, KeyRound, Pencil, Plus, Printer, RefreshCw, RotateCcw, Search, Trash2, Upload, UserPlus, Users, X } from 'lucide-react';
+import { ArrowLeft, BarChart3, CalendarCheck, ChevronRight, FileUp, GraduationCap, KeyRound, Pencil, Plus, Printer, RefreshCw, RotateCcw, Search, Trash2, Upload, UserPlus, Users, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/endpoints';
 import { apiError, errorMessage } from '../api/http';
-import type { ClassGroup, Student, StudentImportResult } from '../api/types';
+import type { ClassAttendance, ClassGroup, ClassStats, Student, StudentImportResult } from '../api/types';
+import { ClassAttendanceTab } from '../components/ClassAttendanceTab';
+import { ClassStatsTab } from '../components/ClassStatsTab';
 import { CopyButton, copyText } from '../components/CopyButton';
-import { Badge, Button, Callout, Card, ConfirmDialog, Empty, ErrorState, Loading, Modal, Page, PageHeader, ProgressBar, Segmented, cx, toast } from '../components/ui';
+import { OversightCallout, useOversight } from '../components/Oversight';
+import { listPathFor } from '../lib/training';
+import { Badge, Button, Callout, Card, ConfirmDialog, Empty, ErrorState, Loading, Modal, Page, PageHeader, ProgressBar, Segmented, Tabs, cx, toast } from '../components/ui';
 import { fmtDateTime } from '../lib/format';
 import {
   CLASS_NAME_MAX,
@@ -344,17 +348,22 @@ export default function Classes() {
 // ------------------------------------------------------------------ chi tiết lớp
 
 function Back() {
+  const admin = useOversight();
   return (
-    <Link to="/classes" className="inline-flex items-center gap-1.5 text-xs font-medium text-muted transition hover:text-accent">
+    <Link to={listPathFor('classes', admin)} className="inline-flex items-center gap-1.5 text-xs font-medium text-muted transition hover:text-accent">
       <ArrowLeft className="h-3.5 w-3.5" /> Danh sách lớp
     </Link>
   );
 }
 
 type RosterView = 'ALL' | 'ACTIVATED' | 'NOT_ACTIVATED';
+type DetailTab = 'roster' | 'attendance' | 'stats';
+const unsupported = (status: number) => status === 404 || status === 405;
 
 export function ClassDetail() {
   const tm = useTerms();
+  // ADMIN: chỉ xem (đổi tên / xóa lớp, mã kích hoạt, danh sách, PIN, điểm danh do giảng viên phụ trách thực hiện).
+  const readOnly = useOversight();
   const { id: idParam } = useParams();
   const id = Number(idParam);
   const navigate = useNavigate();
@@ -374,6 +383,69 @@ export function ClassDetail() {
   const [remove, setRemove] = useState<Student | null>(null);
   const [busy, setBusy] = useState(false);
   const seq = useRef(0);
+  // v1.13 (docs/03 Mục 18): tab Chuyên cần / Thống kê – Server cũ (404/405) → ẩn 2 tab.
+  const [tab, setTab] = useState<DetailTab>('roster');
+  const [att, setAtt] = useState<ClassAttendance | null>(null);
+  const [attErr, setAttErr] = useState<string | null>(null);
+  const [attSupported, setAttSupported] = useState<boolean | null>(null);
+  const [stats, setStats] = useState<ClassStats | null>(null);
+  const [statsErr, setStatsErr] = useState<string | null>(null);
+  const [statsSupported, setStatsSupported] = useState<boolean | null>(null);
+  const attSeq = useRef(0);
+  const loadAttendance = useCallback(async () => {
+    const my = ++attSeq.current;
+    try {
+      const d = await api.classAttendance(id);
+      if (my !== attSeq.current) return;
+      setAtt(d);
+      setAttErr(null);
+      setAttSupported(true);
+    } catch (e) {
+      if (my !== attSeq.current) return;
+      const a = apiError(e);
+      if (unsupported(a.status)) {
+        setAttSupported(false);
+        setTab((t) => (t === 'attendance' ? 'roster' : t));
+      } else {
+        // Lỗi khác (mất kết nối, 500…) → vẫn hiện tab, báo lỗi + nút thử lại trong tab.
+        setAttErr(a.message);
+        setAttSupported((x) => x ?? true);
+      }
+    }
+  }, [id]);
+  const loadStats = useCallback(async () => {
+    try {
+      const d = await api.classStats(id);
+      setStats(d);
+      setStatsErr(null);
+      setStatsSupported(true);
+    } catch (e) {
+      const a = apiError(e);
+      if (unsupported(a.status)) {
+        setStatsSupported(false);
+        setTab((t) => (t === 'stats' ? 'roster' : t));
+      } else setStatsErr(a.message);
+    }
+  }, [id]);
+  useEffect(() => {
+    setTab('roster');
+    setAtt(null);
+    setAttErr(null);
+    setAttSupported(null);
+    setStats(null);
+    setStatsErr(null);
+    setStatsSupported(null);
+    if (/^\d+$/.test(idParam ?? '')) void loadAttendance();
+  }, [idParam, loadAttendance]);
+  const openTab = (t: DetailTab) => {
+    setTab(t);
+    if (t === 'attendance') void loadAttendance();
+    if (t === 'stats') {
+      void loadStats();
+      if (!att) void loadAttendance();
+    }
+  };
+  const updateAtt = useCallback((fn: (d: ClassAttendance) => ClassAttendance) => setAtt((d) => (d ? fn(d) : d)), []);
 
   const load = useCallback(async () => {
     const my = ++seq.current;
@@ -494,168 +566,222 @@ export function ClassDetail() {
         }
         actions={
           <>
-            <Button icon={<RefreshCw className={cx('h-4 w-4', loading && 'animate-spin')} />} onClick={() => void load()} disabled={loading}>
+            <Button
+              icon={<RefreshCw className={cx('h-4 w-4', loading && 'animate-spin')} />}
+              onClick={() => {
+                void load();
+                if (tab === 'attendance') void loadAttendance();
+                if (tab === 'stats') void Promise.all([loadStats(), loadAttendance()]);
+              }}
+              disabled={loading}
+            >
               Làm mới
             </Button>
-            <Button icon={<Pencil className="h-4 w-4" />} onClick={() => setRenaming(true)}>
-              Đổi tên
-            </Button>
-            <Button variant="danger-outline" icon={<Trash2 className="h-4 w-4" />} onClick={() => setDeleting(true)}>
-              Xóa lớp
-            </Button>
+            {!readOnly && (
+              <>
+                <Button icon={<Pencil className="h-4 w-4" />} onClick={() => setRenaming(true)}>
+                  Đổi tên
+                </Button>
+                <Button variant="danger-outline" icon={<Trash2 className="h-4 w-4" />} onClick={() => setDeleting(true)}>
+                  Xóa lớp
+                </Button>
+              </>
+            )}
           </>
         }
       />
+      {readOnly && <OversightCallout />}
       {error && (
         <Callout tone="warn" className="mb-4">
           Không làm mới được: {error.message}. Đang hiển thị dữ liệu lần tải trước.
         </Callout>
       )}
 
-      <Card className="mb-5" title="Mã kích hoạt" subtitle={`Đưa mã này cho ${tm.user} trong lớp để kích hoạt lần đầu trên máy trạm`} icon={<KeyRound className="h-4 w-4" />}>
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <div className="flex items-center gap-1.5">
-            <span className="selectable font-mono text-2xl font-semibold tracking-[0.14em] text-ink">{code}</span>
-            <CopyButton text={code} label="Sao chép mã kích hoạt" />
-          </div>
-          <p className="min-w-[240px] flex-1 text-xs leading-relaxed text-muted">
-            Mỗi {tm.user} kích hoạt một lần: nhập {tm.userCode} + mã kích hoạt rồi tự đặt PIN 4–6 số. Các {tm.session} sau chỉ cần {tm.userCode} + PIN. Đổi mã không ảnh
-            hưởng người đã kích hoạt.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={() => setRotating(true)}>
-              Đổi mã
-            </Button>
-            <Button size="sm" variant="soft" icon={<Printer className="h-3.5 w-3.5" />} onClick={() => setGuide(true)}>
-              Hướng dẫn kích hoạt
-            </Button>
-          </div>
-        </div>
-      </Card>
+      {attSupported && (
+        <Tabs
+          className="mb-5"
+          value={tab}
+          onChange={openTab}
+          items={[
+            { key: 'roster', label: `Danh sách ${tm.user}`, icon: <Users />, count: total },
+            { key: 'attendance', label: 'Chuyên cần', icon: <CalendarCheck />, count: att?.summary.atRisk || undefined, tone: 'crit' },
+            ...(statsSupported === false ? [] : [{ key: 'stats' as const, label: 'Thống kê', icon: <BarChart3 /> }]),
+          ]}
+        />
+      )}
 
-      <Card
-        title={`Danh sách ${tm.user}`}
-        subtitle={`Sắp theo ${tm.userCode}`}
-        icon={<Users className="h-4 w-4" />}
-        bodyClassName="p-0"
-        actions={
-          <>
-            <Button size="sm" icon={<Upload className="h-3.5 w-3.5" />} onClick={() => setImporting(true)}>
-              Nhập danh sách
-            </Button>
-            <Button size="sm" variant="primary" icon={<UserPlus className="h-3.5 w-3.5" />} onClick={() => setAdding(true)}>
-              Thêm người
-            </Button>
-          </>
-        }
-      >
-        {students && students.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2.5 border-b border-line px-5 py-3">
-            <Segmented
-              label="Lọc theo kích hoạt"
-              value={view}
-              onChange={setView}
-              items={[
-                { key: 'ALL', label: 'Tất cả', count: total },
-                { key: 'ACTIVATED', label: 'Đã kích hoạt', count: activated, tone: 'ok' },
-                { key: 'NOT_ACTIVATED', label: 'Chưa kích hoạt', count: total - activated, tone: 'muted' },
-              ]}
-            />
-            <div className="relative ml-auto w-full sm:w-64">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-              <input className="field pl-9" placeholder={`Tìm ${tm.userCode}, họ tên...`} value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Tìm trong danh sách lớp" />
-            </div>
-          </div>
-        )}
-        {!students ? (
-          <Loading />
-        ) : !students.length ? (
-          <Empty
-            icon={<Users />}
-            title="Lớp chưa có ai"
-            action={
-              <div className="flex gap-2">
-                <Button size="sm" icon={<Upload className="h-3.5 w-3.5" />} onClick={() => setImporting(true)}>
-                  Nhập danh sách
-                </Button>
-                <Button size="sm" variant="primary" icon={<UserPlus className="h-3.5 w-3.5" />} onClick={() => setAdding(true)}>
-                  Thêm người
+      {tab === 'attendance' && (
+        <Card
+          title="Chuyên cần"
+          subtitle={readOnly ? `${tm.User} × ${tm.session} · bấm tên để xem hồ sơ` : `${tm.User} × ${tm.session} · bấm ô để sửa (vd. vắng có phép) · bấm tên để xem hồ sơ`}
+          icon={<CalendarCheck className="h-4 w-4" />}
+          bodyClassName="p-0"
+        >
+          <ClassAttendanceTab classId={id} className={cls.name} data={att} error={attErr} onData={updateAtt} onRetry={() => void loadAttendance()} readOnly={readOnly} />
+        </Card>
+      )}
+      {tab === 'stats' && (
+        <Card title="Thống kê lớp" subtitle={`Số liệu theo ${tm.session}, cũ → mới`} icon={<BarChart3 className="h-4 w-4" />} bodyClassName="p-0">
+          <ClassStatsTab stats={stats} error={statsErr} attendance={att} onRetry={() => void loadStats()} />
+        </Card>
+      )}
+
+      {tab === 'roster' && (
+        <>
+          <Card className="mb-5" title="Mã kích hoạt" subtitle={`Đưa mã này cho ${tm.user} trong lớp để kích hoạt lần đầu trên máy trạm`} icon={<KeyRound className="h-4 w-4" />}>
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+              <div className="flex items-center gap-1.5">
+                <span className="selectable font-mono text-2xl font-semibold tracking-[0.14em] text-ink">{code}</span>
+                <CopyButton text={code} label="Sao chép mã kích hoạt" />
+              </div>
+              <p className="min-w-[240px] flex-1 text-xs leading-relaxed text-muted">
+                Mỗi {tm.user} kích hoạt một lần: nhập {tm.userCode} + mã kích hoạt rồi tự đặt PIN 4–6 số. Các {tm.session} sau chỉ cần {tm.userCode} + PIN. Đổi mã không ảnh
+                hưởng người đã kích hoạt.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {!readOnly && (
+                  <Button size="sm" icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={() => setRotating(true)}>
+                    Đổi mã
+                  </Button>
+                )}
+                <Button size="sm" variant="soft" icon={<Printer className="h-3.5 w-3.5" />} onClick={() => setGuide(true)}>
+                  Hướng dẫn kích hoạt
                 </Button>
               </div>
+            </div>
+          </Card>
+
+          <Card
+            title={`Danh sách ${tm.user}`}
+            subtitle={`Sắp theo ${tm.userCode}`}
+            icon={<Users className="h-4 w-4" />}
+            bodyClassName="p-0"
+            actions={
+              readOnly ? undefined : (
+                <>
+                  <Button size="sm" icon={<Upload className="h-3.5 w-3.5" />} onClick={() => setImporting(true)}>
+                    Nhập danh sách
+                  </Button>
+                  <Button size="sm" variant="primary" icon={<UserPlus className="h-3.5 w-3.5" />} onClick={() => setAdding(true)}>
+                    Thêm người
+                  </Button>
+                </>
+              )
             }
           >
-            Dán danh sách từ Excel ({tm.userCode} và họ tên) hoặc chọn file .csv / .xlsx.
-          </Empty>
-        ) : !visible.length ? (
-          <Empty
-            compact
-            icon={<Search />}
-            title="Không có dòng phù hợp"
-            action={
-              <Button
-                size="sm"
-                onClick={() => {
-                  setQuery('');
-                  setView('ALL');
-                }}
+            {students && students.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2.5 border-b border-line px-5 py-3">
+                <Segmented
+                  label="Lọc theo kích hoạt"
+                  value={view}
+                  onChange={setView}
+                  items={[
+                    { key: 'ALL', label: 'Tất cả', count: total },
+                    { key: 'ACTIVATED', label: 'Đã kích hoạt', count: activated, tone: 'ok' },
+                    { key: 'NOT_ACTIVATED', label: 'Chưa kích hoạt', count: total - activated, tone: 'muted' },
+                  ]}
+                />
+                <div className="relative ml-auto w-full sm:w-64">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+                  <input className="field pl-9" placeholder={`Tìm ${tm.userCode}, họ tên...`} value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Tìm trong danh sách lớp" />
+                </div>
+              </div>
+            )}
+            {!students ? (
+              <Loading />
+            ) : !students.length ? (
+              <Empty
+                icon={<Users />}
+                title="Lớp chưa có ai"
+                action={
+                  readOnly ? undefined : (
+                  <div className="flex gap-2">
+                    <Button size="sm" icon={<Upload className="h-3.5 w-3.5" />} onClick={() => setImporting(true)}>
+                      Nhập danh sách
+                    </Button>
+                    <Button size="sm" variant="primary" icon={<UserPlus className="h-3.5 w-3.5" />} onClick={() => setAdding(true)}>
+                      Thêm người
+                    </Button>
+                  </div>
+                  )
+                }
               >
-                Xóa bộ lọc
-              </Button>
-            }
-          />
-        ) : (
-          <div className="max-h-[620px] overflow-auto">
-            <table className="table-base min-w-[760px]">
-              <thead>
-                <tr>
-                  <th className="w-44">{tm.UserCode}</th>
-                  <th>Họ tên</th>
-                  <th>Kích hoạt</th>
-                  <th>Ngày kích hoạt</th>
-                  <th className="w-56 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((s) => (
-                  <tr key={s.id}>
-                    <td className="selectable font-mono text-sm">{s.studentCode}</td>
-                    <td className="selectable font-medium">{s.fullName}</td>
-                    <td>
-                      {s.activated ? (
-                        <Badge tone="ok" size="sm" dot>
-                          Đã kích hoạt
-                        </Badge>
-                      ) : (
-                        <Badge tone="muted" size="sm">
-                          Chưa kích hoạt
-                        </Badge>
-                      )}
-                    </td>
-                    <td className={cx('num whitespace-nowrap text-sm', !s.activatedAt && 'text-muted')}>{s.activated ? fmtDateTime(s.activatedAt) : '—'}</td>
-                    <td className="text-right">
-                      <div className="inline-flex gap-1">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          icon={<RotateCcw className="h-3.5 w-3.5" />}
-                          disabled={!s.activated}
-                          title={s.activated ? 'Xóa PIN hiện tại – người này kích hoạt lại bằng mã kích hoạt lớp' : 'Chưa kích hoạt nên chưa có PIN'}
-                          onClick={() => setResetPin(s)}
-                        >
-                          Đặt lại PIN
-                        </Button>
-                        <Button size="sm" variant="ghost" className="text-crit hover:bg-crit/10 hover:text-crit" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setRemove(s)}>
-                          Xóa
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
+                {readOnly ? `${tm.Manager} phụ trách chưa nhập danh sách ${tm.user}.` : `Dán danh sách từ Excel (${tm.userCode} và họ tên) hoặc chọn file .csv / .xlsx.`}
+              </Empty>
+            ) : !visible.length ? (
+              <Empty
+                compact
+                icon={<Search />}
+                title="Không có dòng phù hợp"
+                action={
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setQuery('');
+                      setView('ALL');
+                    }}
+                  >
+                    Xóa bộ lọc
+                  </Button>
+                }
+              />
+            ) : (
+              <div className="max-h-[620px] overflow-auto">
+                <table className="table-base min-w-[760px]">
+                  <thead>
+                    <tr>
+                      <th className="w-44">{tm.UserCode}</th>
+                      <th>Họ tên</th>
+                      <th>Kích hoạt</th>
+                      <th>Ngày kích hoạt</th>
+                      {!readOnly && <th className="w-56 text-right">Thao tác</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visible.map((s) => (
+                      <tr key={s.id}>
+                        <td className="selectable font-mono text-sm">{s.studentCode}</td>
+                        <td className="selectable font-medium">{s.fullName}</td>
+                        <td>
+                          {s.activated ? (
+                            <Badge tone="ok" size="sm" dot>
+                              Đã kích hoạt
+                            </Badge>
+                          ) : (
+                            <Badge tone="muted" size="sm">
+                              Chưa kích hoạt
+                            </Badge>
+                          )}
+                        </td>
+                        <td className={cx('num whitespace-nowrap text-sm', !s.activatedAt && 'text-muted')}>{s.activated ? fmtDateTime(s.activatedAt) : '—'}</td>
+                        {!readOnly && (
+                        <td className="text-right">
+                          <div className="inline-flex gap-1">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              icon={<RotateCcw className="h-3.5 w-3.5" />}
+                              disabled={!s.activated}
+                              title={s.activated ? 'Xóa PIN hiện tại – người này kích hoạt lại bằng mã kích hoạt lớp' : 'Chưa kích hoạt nên chưa có PIN'}
+                              onClick={() => setResetPin(s)}
+                            >
+                              Đặt lại PIN
+                            </Button>
+                            <Button size="sm" variant="ghost" className="text-crit hover:bg-crit/10 hover:text-crit" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setRemove(s)}>
+                              Xóa
+                            </Button>
+                          </div>
+                        </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        </>
+      )}
 
       {renaming && (
         <ClassNameDialog

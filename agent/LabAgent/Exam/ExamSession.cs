@@ -38,8 +38,14 @@ public sealed class ExamSession
     public const int MaxStudentCodeLength = 20;
     public const int MaxStudentNameLength = 100;
 
+    /// <summary>v1.9: SUBMIT_EXAM <c>text</c> của câu SHORT tối đa 200 ký tự (docs/01 0x0022).</summary>
+    public const int MaxTextAnswerLength = 200;
+
     private readonly object _gate = new();
+
+    // questionId → đáp án KHÔNG rỗng: SINGLE/TRUE_FALSE "B", MULTIPLE "AC" (sắp xếp, không trùng), SHORT văn bản đã trim.
     private readonly Dictionary<int, string> _answers = new();
+    private readonly Dictionary<int, QuestionKind> _kinds = new();
     private readonly HashSet<int> _questionIds;
 
     // Deadline as a Stopwatch timestamp: monotonic, so changing the Windows clock cannot extend the exam.
@@ -60,6 +66,13 @@ public sealed class ExamSession
         DurationMinutes = durationMinutes;
         Questions = questions;
         _questionIds = questions.Select(q => q.Id).ToHashSet();
+        foreach (ExamQuestion q in questions)
+        {
+            _kinds.TryAdd(q.Id, q.Kind); // trùng id → giữ câu đầu tiên (như BuildSubmitPayload)
+        }
+
+        HasTextQuestions = questions.Any(q => q.Kind == QuestionKind.Short);
+        HasUniformPoints = questions.Select(q => q.EffectivePoints).Distinct().Count() <= 1;
         UpdateRemaining(remainingSeconds);
     }
 
@@ -70,12 +83,31 @@ public sealed class ExamSession
         IReadOnlyList<ExamQuestion> source = payload.Questions ?? Array.Empty<ExamQuestion>();
         ExamQuestion[] questions = source
             .Where(q => q is not null)
-            .Select(q => new ExamQuestion(
-                q.Id,
-                q.Question ?? string.Empty,
-                (q.Options ?? Array.Empty<string>()).Select(o => o ?? string.Empty).ToArray()))
+            .Select(Sanitize)
             .ToArray();
         return new ExamSession(payload.ExamId, payload.Title ?? string.Empty, payload.DurationMinutes, questions, payload.RemainingSeconds);
+    }
+
+    /// <summary>
+    /// Null members → empty; v1.9: SHORT → no options, TRUE_FALSE without options → "A. Đúng"/"B. Sai",
+    /// blank image → null. Câu cũ (không có type/points/image) giữ nguyên.
+    /// </summary>
+    private static ExamQuestion Sanitize(ExamQuestion q)
+    {
+        QuestionKind kind = q.Kind;
+        IReadOnlyList<string> options = kind switch
+        {
+            QuestionKind.Short => Array.Empty<string>(),
+            QuestionKind.TrueFalse when q.Options is not { Count: > 0 } => ExamQuestion.TrueFalseOptions.ToArray(),
+            _ => (q.Options ?? Array.Empty<string>()).Select(o => o ?? string.Empty).ToArray(),
+        };
+        return new ExamQuestion(
+            q.Id,
+            q.Question ?? string.Empty,
+            options,
+            q.Type,
+            q.Points,
+            string.IsNullOrWhiteSpace(q.Image) ? null : q.Image);
     }
 
     public int ExamId { get; }
@@ -164,7 +196,28 @@ public sealed class ExamSession
 
     // ---------------- Answers ----------------
 
-    /// <summary>Records an answer (A–F). Ignored once the exam has been submitted.</summary>
+    /// <summary>v1.9: đề có ít nhất 1 câu SHORT (cần gõ phím ở màn hình câu hỏi).</summary>
+    public bool HasTextQuestions { get; }
+
+    /// <summary>
+    /// v1.9: mọi câu cùng trọng số → số câu đúng suy ra chính xác từ điểm (<see cref="CorrectCountFromScore"/>).
+    /// Trọng số khác nhau → không suy ra được.
+    /// </summary>
+    public bool HasUniformPoints { get; }
+
+    /// <summary>
+    /// Strict exam (v1.8.9 → v1.9): khóa TOÀN BỘ bàn phím vật lý khi đã qua màn hình nhập thông tin, trừ khi đề có câu
+    /// SHORT (khi đó vẫn gõ được; phím tắt và input giả lập vẫn bị chặn như cũ).
+    /// </summary>
+    public bool ShouldLockKeyboard(bool pastStudentInfo) => pastStudentInfo && !HasTextQuestions;
+
+    public QuestionKind KindOf(int questionId)
+        => _kinds.TryGetValue(questionId, out QuestionKind kind) ? kind : QuestionKind.Single;
+
+    /// <summary>
+    /// Records a SINGLE / TRUE_FALSE answer (A–F); on a MULTIPLE question it sets exactly that letter.
+    /// Ignored once the exam has been submitted, for unknown ids and for SHORT questions.
+    /// </summary>
     public bool SelectAnswer(int questionId, string letter)
     {
         if (letter is not { Length: 1 } || letter[0] < 'A' || letter[0] > 'F')
@@ -172,18 +225,33 @@ public sealed class ExamSession
             return false;
         }
 
-        lock (_gate)
-        {
-            if (_state != SubmitState.Answering || !_questionIds.Contains(questionId))
-            {
-                return false;
-            }
-
-            _answers[questionId] = letter;
-            return true;
-        }
+        return Store(questionId, letter, QuestionKind.Single, QuestionKind.TrueFalse, QuestionKind.Multiple);
     }
 
+    /// <summary>
+    /// v1.9 MULTIPLE: sets the chosen letters (any order, duplicates allowed in the input) → stored sorted + distinct.
+    /// Empty / null → blank. Rejects letters outside A–F and non-MULTIPLE questions.
+    /// </summary>
+    public bool SetMultipleAnswer(int questionId, IEnumerable<string>? letters)
+        => SetMultipleAnswer(questionId, letters == null ? null : string.Concat(letters));
+
+    /// <inheritdoc cref="SetMultipleAnswer(int, IEnumerable{string}?)"/>
+    public bool SetMultipleAnswer(int questionId, string? letters)
+    {
+        string? normalized = NormalizeLetters(letters);
+        if (letters != null && normalized == null && letters.Length > 0)
+        {
+            return false; // chứa ký tự lạ
+        }
+
+        return Store(questionId, normalized, QuestionKind.Multiple);
+    }
+
+    /// <summary>v1.9 SHORT: trimmed, cut to 200 chars; blank → no answer.</summary>
+    public bool SetTextAnswer(int questionId, string? text)
+        => Store(questionId, NormalizeText(text), QuestionKind.Short);
+
+    /// <summary>Stored answer: a letter, sorted letters ("AC") or the SHORT text; null = blank.</summary>
     public string? GetAnswer(int questionId)
     {
         lock (_gate) return _answers.TryGetValue(questionId, out string? letter) ? letter : null;
@@ -191,12 +259,74 @@ public sealed class ExamSession
 
     public bool IsAnswered(int questionId) => GetAnswer(questionId) != null;
 
+    /// <summary>Questions with a non-empty answer (blank answers are never stored).</summary>
     public int AnsweredCount
     {
         get { lock (_gate) return _answers.Count; }
     }
 
-    /// <summary>Snapshot of the selected answers (questionId → letter).</summary>
+    /// <summary>"C, A, A" → "AC"; null when empty or when any char is not A–F (commas / spaces ignored).</summary>
+    public static string? NormalizeLetters(string? letters)
+    {
+        if (string.IsNullOrEmpty(letters))
+        {
+            return null;
+        }
+
+        var set = new SortedSet<char>();
+        foreach (char c in letters)
+        {
+            char u = char.ToUpperInvariant(c);
+            if (u is >= 'A' and <= 'F')
+            {
+                set.Add(u);
+            }
+            else if (c is not (',' or ' '))
+            {
+                return null;
+            }
+        }
+
+        return set.Count == 0 ? null : string.Concat(set);
+    }
+
+    /// <summary>Trim, keep at most 200 chars (never splitting a surrogate pair), blank → null.</summary>
+    public static string? NormalizeText(string? text)
+    {
+        string t = (text ?? string.Empty).Trim();
+        if (t.Length > MaxTextAnswerLength)
+        {
+            int cut = char.IsHighSurrogate(t[MaxTextAnswerLength - 1]) ? MaxTextAnswerLength - 1 : MaxTextAnswerLength;
+            t = t[..cut].TrimEnd();
+        }
+
+        return t.Length == 0 ? null : t;
+    }
+
+    private bool Store(int questionId, string? value, params QuestionKind[] allowedKinds)
+    {
+        lock (_gate)
+        {
+            if (_state != SubmitState.Answering || !_questionIds.Contains(questionId)
+                || Array.IndexOf(allowedKinds, KindOf(questionId)) < 0)
+            {
+                return false;
+            }
+
+            if (value == null)
+            {
+                _answers.Remove(questionId);
+            }
+            else
+            {
+                _answers[questionId] = value;
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>Snapshot of the stored answers (questionId → letter / letters / text).</summary>
     public IReadOnlyDictionary<int, string> SelectedAnswers
     {
         get { lock (_gate) return new Dictionary<int, string>(_answers); }
@@ -305,7 +435,12 @@ public sealed class ExamSession
                 ?? (string.IsNullOrWhiteSpace(machineName) ? Environment.MachineName : machineName);
             SubmitAnswer[] answers = Questions
                 .DistinctBy(q => q.Id)
-                .Select(q => new SubmitAnswer(q.Id, _answers.TryGetValue(q.Id, out string? a) ? a : null))
+                .Select(q =>
+                {
+                    string? a = _answers.TryGetValue(q.Id, out string? v) ? v : null;
+                    // v1.9: SHORT → selected null + text (bỏ khỏi JSON khi trống); các loại khác như cũ.
+                    return q.Kind == QuestionKind.Short ? new SubmitAnswer(q.Id, null, a) : new SubmitAnswer(q.Id, a);
+                })
                 .ToArray();
             return new SubmitExamPayload(ExamId, code, name, _autoSubmitted, answers);
         }

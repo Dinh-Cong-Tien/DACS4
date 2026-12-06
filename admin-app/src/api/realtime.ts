@@ -1,8 +1,9 @@
 import { Client, type IFrame, type StompSubscription } from '@stomp/stompjs';
 import { create } from 'zustand';
-import { classifyStompError, createBurstCounter, emitRoomForbidden, shouldAttach } from '../lib/roomAccess';
+import { classifyStompError, createBurstCounter, emitRoomForbidden, isRemoteExtrasDest, shouldAttach } from '../lib/roomAccess';
 import { clientId, loadSettings, toWsUrl } from '../lib/settings';
 import { useAuth } from '../store/authStore';
+import type { RemoteQualityMode } from './types';
 
 export type ConnState = 'idle' | 'connecting' | 'connected' | 'reconnecting';
 
@@ -10,6 +11,12 @@ export const useConnection = create<{ state: ConnState; since: number }>(() => (
 const setConn = (state: ConnState) => {
   if (useConnection.getState().state !== state) useConnection.setState({ state, since: Date.now() });
 };
+
+/**
+ * v1.12: Server có hỗ trợ chọn màn hình + clipboard trong Điều khiển không (docs/03 Mục 17.4). Server cũ từ chối
+ * `/topic/remote/{id}/info` / `/app/remote/{id}/monitor|clipboard|clipboard-get` → `false` tới khi đăng nhập lại.
+ */
+export const useRemoteExtras = create<{ supported: boolean }>(() => ({ supported: true }));
 
 type Handler = (body: any) => void;
 interface Sub {
@@ -40,6 +47,7 @@ class Realtime {
     this.everConnected = false;
     this.allowedRooms = null;
     this.forbiddenBurst.reset();
+    useRemoteExtras.setState({ supported: true });
     setConn('connecting');
 
     // Callback của client cũ (đã stop() rồi start() lại) có thể chạy muộn → bỏ qua, không đụng trạng thái mới.
@@ -64,7 +72,26 @@ class Realtime {
       onStompError: (frame: IFrame) => {
         if (client !== this.client) return;
         const message = frame.headers.message;
-        if (classifyStompError(this.connected, message) === 'forbidden') {
+        const kind = classifyStompError(this.connected, message);
+        if (kind === 'ack-unsupported') {
+          // Server cũ: thôi gửi ack (luồng hình chạy như trước), để stompjs tự kết nối lại – KHÔNG đăng xuất.
+          if (!this.ackUnsupported) console.warn('[stomp] Server chưa hỗ trợ ack khung hình – tắt ack', message);
+          this.ackUnsupported = true;
+          return;
+        }
+        if (kind === 'quality-unsupported') {
+          if (!this.qualityUnsupported) console.warn('[stomp] Server chưa hỗ trợ chọn chất lượng Điều khiển – tắt', message);
+          this.qualityUnsupported = true;
+          return;
+        }
+        if (kind === 'remote-extras-unsupported') {
+          // Server cũ: bỏ subscription /info (không đăng ký lại khi stompjs tự kết nối lại → không lặp ERROR),
+          // thôi gửi /monitor, /clipboard*. KHÔNG coi là mất quyền phòng, KHÔNG đăng xuất; Điều khiển vẫn chạy.
+          if (useRemoteExtras.getState().supported) console.warn('[stomp] Server chưa hỗ trợ chọn màn hình / clipboard – tắt', message);
+          this.disableRemoteExtras();
+          return;
+        }
+        if (kind === 'forbidden') {
           if (!this.forbiddenBurst.hit()) {
             console.warn('[stomp] SUBSCRIBE bị từ chối', message);
             emitRoomForbidden({ source: 'stomp', message });
@@ -96,6 +123,8 @@ class Realtime {
   }
 
   subscribe(dest: string, handler: Handler): () => void {
+    // v1.12: Server cũ không có topic /info → không đăng ký (tránh ERROR → đóng kết nối)
+    if (!useRemoteExtras.getState().supported && isRemoteExtrasDest(dest)) return () => {};
     const id = this.nextId++;
     const sub: Sub = { dest, handler, live: null };
     this.subs.set(id, sub);
@@ -126,6 +155,65 @@ class Realtime {
   publish(dest: string, body: unknown) {
     if (!this.connected) return;
     this.client?.publish({ destination: dest, body: JSON.stringify(body) });
+  }
+
+  /** v1.8.7: Server chưa có /ack (bản cũ) → true, không gửi nữa (nhớ tới khi tải lại app). */
+  private ackUnsupported = false;
+
+  /** v1.8.7: báo Server đã nhận 1 khung hình của máy (luồng Điều khiển độ trễ thấp). Server cũ → bỏ qua. */
+  ackFrame(computerId: number) {
+    if (this.ackUnsupported) return;
+    this.publish(`/app/remote/${computerId}/ack`, {});
+  }
+
+  /** v1.12: Server cũ từ chối chọn màn hình / clipboard → bỏ mọi subscription /info, ghi nhớ tới khi đăng nhập lại. */
+  private disableRemoteExtras() {
+    for (const [id, sub] of this.subs) {
+      if (!isRemoteExtrasDest(sub.dest)) continue;
+      try {
+        sub.live?.unsubscribe();
+      } catch {
+        /* kết nối đã đóng */
+      }
+      sub.live = null;
+      this.subs.delete(id);
+    }
+    useRemoteExtras.setState({ supported: false });
+  }
+
+  private sendExtra(dest: string, body: unknown): boolean {
+    if (!this.connected || !useRemoteExtras.getState().supported) return false;
+    this.publish(dest, body);
+    return true;
+  }
+
+  // ---- v1.12 (docs/03 Mục 17.4): chọn màn hình & clipboard trong phiên Điều khiển.
+  // Trả false khi chưa kết nối hoặc Server chưa hỗ trợ. ----
+  /** Chuyển màn hình đang stream (Server gửi REMOTE_MONITOR). */
+  remoteMonitor(computerId: number, index: number): boolean {
+    return this.sendExtra(`/app/remote/${computerId}/monitor`, { index });
+  }
+
+  /** Đặt clipboard của máy trạm (Server gửi CLIPBOARD_SET; máy đang thi → Server bỏ qua). */
+  remoteClipboardSet(computerId: number, text: string): boolean {
+    return this.sendExtra(`/app/remote/${computerId}/clipboard`, { text });
+  }
+
+  /** v1.18: Server cũ từ chối /quality → không gửi nữa (nhớ tới khi tải lại app). */
+  private qualityUnsupported = false;
+
+  /**
+   * v1.18 (docs/03 Mục 17.4): chọn chế độ chất lượng Điều khiển (Tự động / Nét nhất / Cân bằng / Tiết kiệm). Chỉ gọi sau khi
+   * đã nhận sự kiện QUALITY (= Server hỗ trợ). Trả false khi chưa kết nối / Server không hỗ trợ.
+   */
+  remoteQuality(computerId: number, mode: RemoteQualityMode): boolean {
+    if (this.qualityUnsupported) return false;
+    return this.sendExtra(`/app/remote/${computerId}/quality`, { mode });
+  }
+
+  /** Đọc clipboard máy trạm – kết quả về `/topic/remote/{id}/info` `{type: "CLIPBOARD"}`. */
+  remoteClipboardGet(computerId: number): boolean {
+    return this.sendExtra(`/app/remote/${computerId}/clipboard-get`, {});
   }
 
   /** Gọi mỗi lần (kết nối lại) thành công. Nếu đang kết nối, gọi ngay 1 lần. */

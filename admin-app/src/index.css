@@ -333,3 +333,15 @@ img {
     font-style: italic;
   }
 }
+
+/* Chữ đơn cách (code bài nộp, test, MAC, mã máy…) phải hiện đúng từng ký tự người dùng gõ:
+   tắt ligature của JetBrains Mono (`<=` → "≤", `!=` → "≠", `==` → "═") để code không bị đọc nhầm. */
+.font-mono,
+.mono,
+code,
+pre,
+kbd,
+samp {
+  font-variant-ligatures: none;
+  font-feature-settings: 'liga' 0, 'calt' 0;
+}

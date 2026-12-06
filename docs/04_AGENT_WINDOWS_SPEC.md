@@ -51,7 +51,8 @@ Thứ tự ưu tiên: **dòng lệnh > `appsettings.json` > mặc định**. Gi�
 
 ### 0b. Chế độ ứng dụng (v1.8.2 – máy ở mạng khác, người dùng tự mở / tự thoát)
 Phòng lab dùng mặc định: Agent tự chạy khi đăng nhập (`install_agent.bat`, khóa `HKLM\…\Run`), **không có nút thoát**. Máy ở **mạng khác** (qua Tailscale – `docs/09`) dùng chế độ ứng dụng:
-- **Bật bằng tham số** `--app-mode` (v1.8.6 – `scriptsun_agent.bat` luôn truyền, nên chạy bằng script là có nút Thoát; tham số chỉ bật, không tắt cấu hình) **hoặc bằng cấu hình:** `appsettings.json` có `"AppMode": true` (mặc định `false` = chế độ phòng lab, hành vi cũ giữ nguyên). Gói `release\AgentApp` (`build_release.bat`, cấu hình lấy từ `scripts\agentapp.appsettings.json`) bật sẵn `AppMode` và ghi `ServerHost` = IP Tailscale của máy chủ.
+- **Bật bằng tham số** `--app-mode` (v1.8.6 – `scripts
+un_agent.bat` luôn truyền, nên chạy bằng script là có nút Thoát; tham số chỉ bật, không tắt cấu hình) **hoặc bằng cấu hình:** `appsettings.json` có `"AppMode": true` (mặc định `false` = chế độ phòng lab, hành vi cũ giữ nguyên). Gói `release\AgentApp` (`build_release.bat`, cấu hình lấy từ `scripts\agentapp.appsettings.json`) bật sẵn `AppMode` và ghi `ServerHost` = IP Tailscale của máy chủ.
 - **Cài đặt:** `install_agent_app.bat [<IP máy chủ>]`, **không cần quyền Administrator**:
   - chép `LabAgent.exe` (self-contained 1 file, không cần .NET) + `appsettings.json` vào `%LOCALAPPDATA%\Programs\HybridLabMaster`;
   - bật `AppMode` (đặt `ServerHost` nếu có tham số);
@@ -161,6 +162,13 @@ Các phím còn lại đi tới form đang có focus: LockScreen/viewer bài gi�
 ---
 
 ## 3. KIOSK EXAM FORM & LOCK SCREEN FORM
+> **v1.8.9 – Thi nghiêm ngặt (§3a):** trong lúc Kiosk mở:
+> - **(1) Khóa tiến trình:** `AppPolicyEnforcer.SetExamLockdown` + `DecideLockdown` – tắt MỌI tiến trình trong phiên của người dùng, **có cửa sổ hay chạy ngầm, đổi tên cũng vậy** (công cụ gian lận, AI, điều khiển từ xa…), trừ tiến trình hệ thống, Agent, bộ gõ (Unikey / EVKey) và cửa sổ dòng lệnh (cha của Agent khi chạy `run_agent.bat`); quét 2 s tới khi nộp bài → tiến trình mở mới trong giờ thi bị tắt ngay; độc lập với chính sách phòng (trả lại sau thi); Fail-safe vẫn dừng. Mỗi lần tắt → vi phạm `TOOL_BLOCKED` (`ExamController.ReportToolBlocked`): các tiến trình tắt trong 5 s đầu gộp 1 vi phạm "Khi phát đề đã tắt N chương trình…" (v1.15: `severity INFO`, không chụp – Mục 18), mở mới trong giờ thi "Mở X trong giờ thi – đã tắt ngay", không tắt được (quyền quản trị) "KHÔNG tắt được X…".
+> - **(2) Chặn chụp / chia sẻ đề:** `ExamCaptureShield` – `SetWindowDisplayAffinity(WDA_MONITOR)` cho cửa sổ bài thi → mọi phần mềm chụp / chia sẻ / điều khiển từ xa chỉ thấy màu đen (không dùng EXCLUDEFROMCAPTURE vì sẽ lộ màn hình nền). Ảnh thu nhỏ / Điều khiển của Admin cũng đen → khung thay thế "Đang làm bài kiểm tra – màn hình bài thi được bảo vệ". Hook chặn thêm Print Screen.
+> - **(3) Chỉ dùng chuột thật:** hook chặn MỌI phím / chuột có cờ `INJECTED` (phần mềm điều khiển từ xa, macro – kể cả Điều khiển của Admin); sang màn hình câu hỏi (`ExamKioskForm.KeyboardLockChanged` → `AgentState.ExamKeyboardLocked`) khóa TOÀN BỘ bàn phím – màn hình nhập mã + họ tên vẫn gõ được. v1.9: đề có câu `SHORT` (trả lời ngắn) → KHÔNG khóa bàn phím thật ở màn hình câu hỏi (vẫn chặn phím "tiêm" và phím tắt).
+> - **(4) Remote Desktop:** `SystemInformation.TerminalServerSession` → không hiện đề, báo `VM_DETECTED` (details "Remote Desktop session…") như máy ảo.
+> - **(5) Rút mạng thoát Kiosk:** giữ luật Fail-safe 15 s; Server ghi `AGENT_DISCONNECTED` khi rớt và khi kết nối lại ghi thêm "Kết nối lại sau N giây – máy đã RỜI bài thi…" (≥ 15 s) → còi + bảng vi phạm (`ExamService.recordReconnect`).
+> - Không chặn được bằng phần mềm: điện thoại / máy thứ hai, Ctrl+Alt+Del (vẫn ghi FOCUS_LOST).
 
 > **v1.8.4 – Khóa máy kiểu "đóng băng" (thay cho màn hình khóa che toàn màn hình):** `LOCK_MACHINE` **không mở `LockScreenForm` nữa**.
 > - **Màn hình giữ nguyên** như người dùng đang dùng.
@@ -225,10 +233,10 @@ Mã không có trong bảng → bỏ qua. Mũi tên/Home/End/Delete/PageUp/PageD
 
 ## 5. CHỤP MÀN HÌNH REMOTE (`ScreenCapturer`)
 - Chụp `Screen.PrimaryScreen.Bounds` bằng `Graphics.CopyFromScreen` (yêu cầu DPI aware – Mục 0).
-- Scale về khung **tối đa 1920×1080 giữ đúng tỉ lệ màn hình** (v1.8.3, trước là 1280×720; `ScreenCapturer.FitSize`: 1920×1080 giữ nguyên, 2560×1440 → 1920×1080, 1920×1200 → 1728×1080, 3840×1080 → 1920×540; màn hình nhỏ hơn khung không phóng to; kích thước chẵn), `InterpolationMode.Bilinear`, nén JPEG chất lượng **80, thích ứng 70–85** (v1.8.5 – trước 55 / 30–65 làm chữ nhòe ở 1080p; khung > 360 KB → −5, < 180 KB → +5). **Màn hình ≤ 1920×1080 được nén thẳng ảnh chụp** (`IsNativeSize`), không vẽ lại qua bộ lọc bilinear (vẽ cùng kích thước vẫn làm chữ nhòe nửa điểm ảnh). Đổi độ phân giải → dựng lại bitmap và gửi khung mới ngay. Tọa độ chuột/phím vẫn chuẩn hóa 0–1 nên không đổi.
+- Scale về khung **tối đa 1920×1080 giữ đúng tỉ lệ màn hình** (v1.18: đây là **mức 0**; khung / JPEG / fps / ngân sách đổi theo mức chất lượng hiệu lực – Mục 5.3) (v1.8.3, trước là 1280×720; `ScreenCapturer.FitSize`: 1920×1080 giữ nguyên, 2560×1440 → 1920×1080, 1920×1200 → 1728×1080, 3840×1080 → 1920×540; màn hình nhỏ hơn khung không phóng to; kích thước chẵn), `InterpolationMode.Bilinear`, nén JPEG chất lượng **80, thích ứng 70–85** (v1.8.5 – trước 55 / 30–65 làm chữ nhòe ở 1080p; khung > 360 KB → −5, < 180 KB → +5). **Màn hình ≤ 1920×1080 được nén thẳng ảnh chụp** (`IsNativeSize`), không vẽ lại qua bộ lọc bilinear (vẽ cùng kích thước vẫn làm chữ nhòe nửa điểm ảnh). Đổi độ phân giải → dựng lại bitmap và gửi khung mới ngay. Tọa độ chuột/phím vẫn chuẩn hóa 0–1 nên không đổi.
 - **Tái sử dụng** `Bitmap`/`Graphics`/`MemoryStream` giữa các frame (không `new` mỗi frame → tránh GC và rò rỉ GDI handle).
 - Nhịp **20 fps** (mỗi 50ms, v1.8.3 – trước 15 fps) và **ngân sách 2,5 MB/s** (`MaxBytesPerSecond`, ≈ 20 Mbps – v1.8.5, trước 1,5 MB/s): gửi hết ngân sách trong 1 giây → chờ sang giây kế (màn hình đổi liên tục trên mạng chậm giảm fps thay vì nghẽn). Nếu frame trước chưa gửi xong (khóa ghi socket đang bận) → **bỏ frame** hiện tại, không xếp hàng.
-- Thích ứng: frame > 80KB → giảm quality 5 (tối thiểu 35); < 40KB → tăng 5 (tối đa 60).
+- Thích ứng (v1.18 – thay quy tắc cũ 80 KB / 40 KB): frame > ngưỡng cao → giảm quality 5, < ngưỡng thấp → tăng 5, trong khoảng [min, max] của mức hiện tại; ngưỡng 360 KB / 180 KB ở mức 0, các mức 1–4 nhân theo tỉ lệ diện tích khung thực tế / (1920×1080), tối thiểu 24 KB / 12 KB (Mục 5.3).
 - **Bỏ frame không đổi (`FrameChangeDetector`):**
   - Sau khi scale, lấy mẫu ảnh 1280×720 theo lưới **160×90** (mỗi 8 điểm ảnh lấy 1) rồi đổi sang luma nguyên `Y = (77R + 150G + 29B) >> 8`.
   - So với frame **đã gửi** gần nhất: có ≥ 2 điểm lệch quá 6 mức sáng thì coi là đã thay đổi. Ngưỡng 6 bỏ qua nhiễu ClearType/JPEG, còn con trỏ chuột di chuyển vẫn làm đổi nhiều điểm.
@@ -270,6 +278,28 @@ Mã không có trong bảng → bỏ qua. Mũi tên/Home/End/Delete/PageUp/PageD
 - Xem trước: `--preview-remote-badge` (tự đóng sau 15 s).
 
 ---
+
+### 5.3. ĐIỀU KHIỂN TỪ XA THÍCH ỨNG MẠNG (v1.18 – `RemoteQualityProfile` + `RemoteQualityGovernor`, `docs/01` `0x001C REMOTE_QUALITY`, `0x0017 REMOTE_INFO.quality`)
+Mạng yếu (Wi-Fi kém, VPN/ZeroTier khác mạng) → vòng chụp tự giảm độ phân giải / chất lượng JPEG / fps để hình vẫn mượt, độ trễ thấp; mạng tốt → tự nâng lại. **Không** đụng ảnh thu nhỏ (Mục 5.1) và trình chiếu UDP.
+- **Bảng mức (`RemoteQualityProfile`, thuần, có unit test):**
+
+  | level | Khung tối đa | JPEG min–max (bắt đầu) | fps tối đa (chu kỳ) | Ngân sách byte/s |
+  |---|---|---|---|---|
+  | 0 | 1920×1080 | 70–85 (80) | 20 (50 ms) | 2560 KB |
+  | 1 | 1600×900 | 65–80 (75) | 15 (66 ms) | 1600 KB |
+  | 2 | 1280×720 | 60–75 (70) | 15 (66 ms) | 900 KB |
+  | 3 | 1024×576 | 50–65 (60) | 12 (83 ms) | 450 KB |
+  | 4 | 800×450 | 40–55 (50) | 10 (100 ms) | 220 KB |
+
+  "Khung tối đa" là hộp chứa: `ScreenCapturer.FitSize(screen, box)` giữ tỉ lệ, không phóng to, kích thước chẵn; màn hình nhỏ hơn hộp → nén thẳng (native). **Mức 0 = đúng hành vi v1.17** (kể cả ngưỡng 360/180 KB không nhân diện tích).
+- **Mode (giảng viên chọn):** `AUTO` (mặc định) | `HIGH` | `BALANCED` | `LOW`. Mức hiệu lực: `AUTO` → `max(serverLevel, localLevel)`; mode cố định → đúng `level` Server gửi (localLevel vẫn tính nhưng không áp dụng).
+- **`REMOTE_QUALITY` (S→A) `{"mode":"AUTO","level":2}`** – xử lý trên luồng mạng, chỉ ghi vào governor dưới 1 lock nhỏ (không chặn, không UI). `level` phải là số nguyên JSON (thiếu / chuỗi / null / số lẻ → bỏ cả gói + WARN), ngoài 0–4 → kẹp; `mode` lạ / thiếu / không phải chuỗi → `AUTO`. Đang stream → áp dụng ở khung kế tiếp; không stream → **ghi nhớ**. Mỗi phiên stream MỚI (capture chưa chạy lúc `START_REMOTE` → `ScreenCapturer.Start` gọi `BeginSession`) bắt đầu ở mode/level đã nhớ **nếu nhận trong 5 s trước đó**, ngược lại `AUTO` / level 0; localLevel = 0, chuỗi cửa sổ tốt = 0.
+- **Bộ tự điều chỉnh phía máy trạm (`RemoteQualityGovernor`, thuần, đồng hồ đơn điệu truyền vào, có unit test)** – chiều lên của máy trạm chậm thì Server không thấy, nhưng `stream.Write` trong `TrySendImmediate` bị chặn lâu:
+  - Mỗi khung **thật**: đo `writeMs` quanh sink (`Stopwatch`), gửi được → ghi `bytes` + `writeMs`; sink trả false → đếm `dropped`. Ảnh thay thế không tính.
+  - Cửa sổ 2 s; < 4 khung (gửi + bỏ) → không kết luận (giữ nguyên chuỗi tốt). **Xấu**: avgWriteMs ≥ 70 **hoặc** tỉ lệ bỏ ≥ 0,3 → localLevel + 1 (tối đa 4), chuỗi tốt = 0. **Tốt**: avgWriteMs ≤ 20 và tỉ lệ bỏ ≤ 0,05 → chuỗi tốt + 1; đủ 3 cửa sổ tốt liên tiếp → localLevel − 1 (tối thiểu 0). Còn lại → chuỗi tốt = 0.
+- **Vòng capture** (không thêm thread): đầu mỗi nhịp đọc `Snapshot()` của governor; mức hiệu lực đổi → đổi hộp khung, chất lượng về "bắt đầu" của mức mới, chu kỳ, ngân sách byte ngay khung đó + `ForceKeyframe`; JPEG luôn kẹp vào [min, max] của mức. Log 1 dòng mỗi lần đổi: `Remote quality: level 0→2 (server 2, local 0, AUTO) 1280x720`. Dòng "Capture stats" 5 s thêm `level N, write avg X ms`.
+- **`REMOTE_INFO.quality`** `{"mode","level","serverLevel","localLevel","width","height","maxFps"}` (`level` = mức đang áp dụng, `width/height` = khung đang gửi): có trong **mọi** `REMOTE_INFO` khi đang stream, không có trường khi không stream (JSON y như v1.17). Mức hiệu lực hoặc kích thước khung đổi → vòng capture gửi thêm `REMOTE_INFO` (lý do `"quality"`) qua `_client.Post` (không chặn, không UI), **tối đa 1 lần / 1 s**, đổi liên tục → gửi trạng thái cuối (`RemoteInfoThrottle`).
+- Tương thích: Server cũ không gửi `REMOTE_QUALITY` → localLevel vẫn tự giảm khi chiều lên chậm; Server cũ bỏ qua trường `quality`. Watchdog / fail-safe không liên quan.
 
 ## 6. THU THẬP HIỆU NĂNG (`MetricCollector`)
 - **CPU:** `PerformanceCounter("Processor", "% Processor Time", "_Total")`. Lần gọi `NextValue()` đầu luôn trả 0 → gọi bỏ 1 lần lúc khởi tạo.
@@ -387,3 +417,50 @@ Chỉ một `APP_POLICY` mới mới gỡ tạm ngưng. Mất kết nối ngắn
 - **Tray**: "Vào `<session>`…" (NONE / REJECTED), "Đang chờ duyệt…" (mờ, PENDING), "Rời `<session>` (`<code>` – `<name>`)" (ADMITTED → `STUDENT_LEAVE`); ẩn khi `session = null`. Mọi chữ vai trò lấy từ `AgentTerms`.
 - **Kiosk thi**: nếu đang `ADMITTED` khi Kiosk được dựng và `ExamSession` chưa có thông tin, mã + họ tên được điền sẵn (chuẩn hóa như Kiosk, chỉ đọc); sinh viên chỉ bấm "Bắt đầu làm bài". Không `ADMITTED` / dữ liệu không hợp lệ theo Kiosk → nhập tay như cũ.
 - Gửi `STUDENT_JOIN` / `STUDENT_LEAVE` qua `AgentClient.SendAsync` (cùng một write lock). Mọi xử lý UI chạy trên UI thread qua `Post`, không liên quan tới watchdog / hook.
+
+---
+
+## 15. BÀI TẬP THỰC HÀNH – NHẬN ĐỀ & NỘP BÀI (v1.10, `docs/01` `0x0090`–`0x0093`, `docs/03` Mục 15)
+
+- **`Workspace/WorkspaceManager`** (logic thuần, test được): giữ bài đang chạy (`workspaceId`, `title`, `folderName`, `deadline` theo đồng hồ máy = `now + (deadlineAt − serverNow)`, `token`, đường dẫn tải / nộp). Mọi việc mạng / đĩa chạy trên **luồng nền** (`Task.Run`), không chặn luồng đọc TCP và không chặn UI; cập nhật UI bằng `BeginInvoke`.
+- **Nhận đề:** tải `http://<ServerHost>:<httpPort><path>?computerId&token` (HttpClient, timeout 60 s, ≤ 50 MB – đọc theo luồng, quá cỡ thì hủy), kiểm `sha256`, sai → tải lại (tối đa 3 lần). Thư mục: `Environment.GetFolderPath(Desktop)\BaiTap\<folderName>`; đã có file ẩn `.labmaster-workspace` cùng `workspaceId` → **không giải nén lại** (giữ bài đang làm); thư mục trùng tên của bài khác → `<folderName> (2)`… Giải nén an toàn: bỏ mục có đường dẫn tuyệt đối / `..` / đi ra ngoài thư mục đích (zip slip), không ghi đè file đã có. Xong → `WORKSPACE_STATUS READY` (kèm `folder`); lỗi → `DOWNLOAD_FAILED` + `detail`.
+- **Nộp bài** (`WORKSPACE_COLLECT`, hoặc `collecting = true`): nén thư mục (bỏ `bin`, `obj`, `.vs`, `.idea`, `.vscode`, `node_modules`, `.git`, `__pycache__`, `x64`, `Debug`, `Release`, file đánh dấu; file đang bị IDE khóa → mở với `FileShare.ReadWrite | Delete`, vẫn không đọc được thì bỏ qua và ghi vào `detail`), tối đa 50 MB / 5 000 file → POST `application/zip` kèm `X-Student-Code` / `X-Student-Name`; thử lại 3 lần (2 s, 5 s, 10 s). Xong → `SUBMITTED`; lỗi → `SUBMIT_FAILED` + `detail`. Thư mục bài làm **không bị xóa**.
+- **Cửa sổ đồng hồ `UI/WorkspaceTimerForm`:** cửa sổ nhỏ luôn nổi (`TopMost`, không chiếm Alt+Tab, kéo di chuyển được, mặc định góc dưới phải, không giành focus khi hiện – `WS_EX_NOACTIVATE`), DPI-aware như các form khác:
+  - Tên bài + "Còn mm:ss" (≥ 1 giờ: "h:mm:ss"); còn ≤ 5 phút đổi màu cam.
+  - Hết giờ: nền đỏ "Đã hết giờ – chờ giảng viên thu bài" + "Trễ N phút" (KHÔNG tự nộp, vẫn sửa được).
+  - Nút **Mở thư mục** (Explorer), ô **Mã** / **Họ tên** (điền sẵn từ `STUDENT_STATUS` nếu đã vào buổi; sinh viên sửa được; dùng làm `X-Student-Code/Name`).
+  - Đang nộp: "Đang nộp bài…"; xong: "Đã nộp lúc hh:mm ✓" (đồng hồ dừng, giữ cửa sổ tới khi nhận `WORKSPACE_END` hoặc bài khác); lỗi: "Nộp bài lỗi – giảng viên sẽ thu lại".
+  - `WORKSPACE_END` → đóng cửa sổ. Fail-safe 15 s không áp dụng (không khóa máy). Đang thi (Kiosk) → cửa sổ đồng hồ ẩn, hiện lại sau khi thi xong.
+- Không dùng tới quyền quản trị; mọi thứ nằm trong hồ sơ người dùng đang đăng nhập.
+
+---
+
+## 16. NHẮN GIẢNG VIÊN & GIƠ TAY (v1.11, `docs/01` `0x0037`–`0x0039`)
+
+- **Menu khay** thêm: **"✋ Giơ tay"** / **"Hạ tay"** (đổi theo `HAND_STATE`), **"Nhắn giảng viên…"**. Ẩn / mờ khi đang thi (Kiosk) hoặc chưa kết nối Server.
+- **`UI/ChatForm`** (cửa sổ nhỏ thường, có thanh tiêu đề, DPI-aware, luôn nổi khi mở, chỉ 1 cửa sổ): danh sách hội thoại của lần chạy Agent này (tin giảng viên nhận qua `SHOW_MESSAGE` + tin mình đã gửi, kèm giờ), ô nhập (≤ 500 ký tự, Enter = gửi, Shift+Enter = xuống dòng), nút **Gửi**, nút **Giơ tay / Hạ tay** + ô "Lý do" ngắn (≤ 100). Gửi → `STUDENT_MESSAGE` (kèm `replyTo` nếu mở từ nút **Trả lời** của một tin); cách tin trước < 2 s → không gửi, hiện "Gửi chậm lại một chút".
+- **Hộp tin nhắn giảng viên** (`SHOW_MESSAGE`): thêm nút **"Trả lời"** → mở `ChatForm` với `replyTo = messageId` (vẫn giữ "Đã hiểu" / Đóng như cũ).
+- **Giơ tay:** gửi `HAND_RAISE {raised:true, note}`; khi `HAND_STATE.raised = true` hiện huy hiệu nhỏ luôn nổi ở góc trên phải "✋ Đang chờ hỗ trợ · thứ N" (không giành focus, bấm để Hạ tay); `raised = false` với `reason = TEACHER` → thông báo ngắn "Giảng viên đã thấy yêu cầu của bạn". Kết nối lại nhận `HAND_STATE` `SYNC` để khôi phục huy hiệu.
+- Danh tính gửi kèm: `studentCode` / `studentName` từ `STUDENT_STATUS` (nếu đã vào buổi).
+
+---
+
+## 17. GIÁM SÁT CHUYÊN SÂU & ĐIỀU KHIỂN NÂNG CAO (v1.12, `docs/01` `0x0003` v1.12, `0x0017`–`0x001B`, `0x00A0`)
+
+- **`Monitoring/ActivityProbe`**: mỗi lần gửi `METRICS_REPORT` (2 s) đọc `GetForegroundWindow` → `GetWindowThreadProcessId` → tên tiến trình (`Process.ProcessName + ".exe"`, lỗi quyền → `null`) và `GetWindowText` (cắt 200); `GetLastInputInfo` → `idleSeconds` (dùng `Environment.TickCount64` để tránh tràn 49 ngày). Cửa sổ của chính Agent (Kiosk, đồng hồ bài tập…) vẫn báo đúng tên. Chi phí ≤ 1 ms / lần, không cấp phát lớn.
+- **`Monitoring/UsbWatcher`**: theo dõi `Win32_DeviceChangeEvent` (WMI, `ManagementEventWatcher`) – có sự kiện thì quét `Win32_PnPEntity` (chỉ thiết bị `PNPDeviceID` bắt đầu `USB\`, `USBSTOR\`, `HID\`, `SWD\WPDBUSENUM\`, `BTH`) và so với ảnh chụp trước; không có WMI → quét định kỳ 5 s. Phân loại theo `PNPClass`/`Service`: Keyboard/Mouse/HIDClass → HID; DiskDrive/USBSTOR/Volume → STORAGE; WPD → PHONE; Net → NETWORK; Bluetooth → BLUETOOTH; Image/Camera → CAMERA; Media/AudioEndpoint → AUDIO; còn lại OTHER; bỏ USB hub / host controller / composite parent. Gom các thành phần cùng `VID&PID` xuất hiện trong 2 s thành 1 sự kiện (lớp nguy hiểm nhất). Logic phân loại / gom / so sánh tách thành hàm thuần có test. Đang thi + lớp STORAGE/PHONE/NETWORK → thêm `EXAM_VIOLATION USB_DEVICE`.
+- **Remote nhiều màn hình**: `ScreenCapturer` nhận chỉ số màn hình (`Screen.AllScreens`, sắp màn hình chính trước), tọa độ `INPUT_EVENT` quy đổi theo vùng của màn hình đang stream; gửi `REMOTE_INFO` khi bắt đầu stream, khi đổi màn hình và khi `SystemEvents.DisplaySettingsChanged`.
+- **Clipboard**: `CLIPBOARD_SET` / `CLIPBOARD_GET` thực hiện trên luồng UI (`BeginInvoke`; `Clipboard.SetText` thử lại 3 lần khi clipboard đang bị khóa); chỉ khi đang stream và không ở Kiosk.
+
+## 18. CHỐNG GIAN LẬN: ẢNH BẰNG CHỨNG (v1.15, `docs/01` `0x0021` v1.15, `0x0025`/`0x0026`)
+
+- **`EXAM_VIOLATION` thêm `eventId` + `severity`** (`ExamController.BuildViolation`): mọi vi phạm `WARN` (FOCUS_LOST, MULTI_MONITOR, USB_DEVICE, TOOL_BLOCKED mở mới / không tắt được, VM_DETECTED) sinh `eventId` = "e-" + 8 hex thường (`EvidencePayload.NewEventId`, RNG mật mã). Lần quét lúc phát đề ("Khi phát đề đã tắt N chương trình…", `BuildSweepViolation`) gửi `severity: "INFO"`, **không** `eventId`, **không** chụp – Server ghi nhận nhưng không tính điểm rủi ro.
+- **`Exam/EvidenceService`** (không phụ thuộc WinForms, có test): sau khi gửi (hoặc xếp hàng) `EXAM_VIOLATION` WARN → `Task.Run` chụp + mã hóa + gửi `VIOLATION_EVIDENCE` `kind: "VIOLATION"` **ngoài luồng UI** (không bao giờ chặn watchdog / hook); ảnh chỉ được gửi sau khi tác vụ gửi vi phạm cùng `eventId` xong (Server thấy vi phạm trước). Các lần chụp chạy tuần tự (`SemaphoreSlim`). `FOCUS_LOST` chờ **300 ms** rồi mới chụp (để cửa sổ chen lên kịp vẽ).
+- **`Exam/EvidenceCapturer`** (`ScreenEvidenceCapture`): chụp THẬT toàn bộ màn hình ảo `SystemInformation.VirtualScreen` (mọi màn hình) bằng `CopyFromScreen` – **không** dùng khung thay thế `PlaceholderRenderer`; vùng cửa sổ bài thi đen (WDA_MONITOR, §3a) là bình thường → bằng chứng chỉ cho thấy cửa sổ khác chen lên, không lộ đề. Đọc cửa sổ foreground lúc chụp (`IActivityPlatform`): tên tiến trình (≤ 120), tiêu đề (≤ 200, rỗng → null), số màn hình. Màn hình bảo mật / lỗi GDI → bỏ ảnh (vi phạm vẫn đã gửi).
+- **Kích thước ảnh** (`EvidenceJpeg`, hàm thuần có test): thu nhỏ để cạnh dài ≤ 1600 px, JPEG chất lượng 60; > 1 MB → 45 → 30; vẫn > 1 MB → thu nhỏ tiếp ×0,75 (chất lượng 30) tới cạnh dài 320 px.
+- **Giới hạn** (`EvidenceRateLimiter`): mỗi loại vi phạm ≤ 1 ảnh / 20 giây; ≤ 40 ảnh / phiên thi (đổi `examId` = phiên mới). `MANUAL` không tính giới hạn 20 giây nhưng tính vào 40. Vượt → `EXAM_VIOLATION` vẫn gửi (có `eventId`), chỉ không có ảnh.
+- **Mất kết nối** (`EvidenceQueue`): vi phạm vào hàng đợi như cũ (§3 mục 6); ảnh đã mã hóa giữ tối đa **5 ảnh mới nhất** trong bộ nhớ. Sau `HANDSHAKE_RESP`: gửi lần lượt các vi phạm trong hàng đợi, **rồi** mới gửi ảnh (chỉ của ca thi Agent còn giữ; ca khác bỏ); gửi lỗi giữa chừng → phần còn lại trả về đầu hàng đợi.
+- **`CAPTURE_EVIDENCE {examId, requestId}`** (`ExamController.OnCaptureEvidence`, luồng UI chỉ chuyển tiếp): chỉ xử lý khi đang có phiên thi đúng `examId` ở Kiosk và `requestId` hợp lệ (≤ 40, `[A-Za-z0-9_-]`) → chụp và gửi `kind: "MANUAL"`, `eventId = requestId`, `violationType: null`. Không thi / ca khác → bỏ qua (ghi log).
+- **Payload** `[4 byte Big-Endian: J][J byte JSON UTF-8][JPEG]` (`EvidencePayload.Encode` / `TryDecode`) – test vector `docs/01` (`{"examId":1}` + `FF D8 FF D9` → 20 byte). Ghi bằng `AgentClient.SendAsync` (cùng khóa ghi duy nhất của socket).
+- **Thông báo minh bạch:** màn hình thông tin trước khi làm bài của `ExamKioskForm` hiện dòng "Bài kiểm tra được giám sát: khi có vi phạm, màn hình sẽ được chụp lại làm bằng chứng gửi giảng viên."
+- Unit test (`EvidenceV115Tests`) dùng `IEvidenceCapture` giả – không bao giờ chụp màn hình thật.

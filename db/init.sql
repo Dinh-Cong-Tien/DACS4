@@ -101,11 +101,19 @@ CREATE TABLE IF NOT EXISTS exam_violations (
     id BIGSERIAL PRIMARY KEY,
     exam_id INT NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
     computer_id INT NOT NULL REFERENCES computers(id),
-    violation_type VARCHAR(50) NOT NULL CHECK (violation_type IN ('VM_DETECTED', 'MULTI_MONITOR', 'FOCUS_LOST', 'AGENT_DISCONNECTED')),
+    violation_type VARCHAR(50) NOT NULL CHECK (violation_type IN ('VM_DETECTED', 'MULTI_MONITOR', 'FOCUS_LOST', 'AGENT_DISCONNECTED', 'TOOL_BLOCKED', 'USB_DEVICE')), -- v1.8.9: TOOL_BLOCKED
     details TEXT,
-    detected_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    detected_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    -- v1.15 (chống gian lận – docs/03 Mục 19): event_id nối với ảnh bằng chứng; severity INFO = không tính điểm rủi ro;
+    -- review_status do giảng viên xem xét (DISMISSED = báo nhầm, không tính điểm).
+    event_id VARCHAR(40),
+    severity VARCHAR(8) NOT NULL DEFAULT 'WARN' CHECK (severity IN ('WARN', 'INFO')),
+    review_status VARCHAR(12) NOT NULL DEFAULT 'PENDING' CHECK (review_status IN ('PENDING', 'CONFIRMED', 'DISMISSED')),
+    reviewed_by INT REFERENCES users(id) ON DELETE SET NULL,
+    reviewed_at TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_violations_exam ON exam_violations(exam_id, detected_at DESC);
+CREATE INDEX IF NOT EXISTS idx_violations_event ON exam_violations(exam_id, computer_id, event_id); -- v1.15
 
 -- 8. AUDIT_LOGS (Nhật ký kiểm toán)
 CREATE TABLE IF NOT EXISTS audit_logs (
@@ -310,6 +318,273 @@ CREATE TABLE IF NOT EXISTS session_participants (
     CONSTRAINT uq_session_participant UNIQUE (session_id, student_code)
 );
 CREATE INDEX IF NOT EXISTS idx_participants_computer ON session_participants(computer_id) WHERE left_at IS NULL;
+
+-- =====================================================================
+-- 22. WORKSPACES (Bài tập thực hành – v1.10, docs/03 Mục 15). File đề / bài nộp lưu trên ĐĨA của Server
+-- (labmaster.workspace.dir, mặc định ./data/workspaces/<id>/), bảng chỉ giữ thông tin.
+-- status: DRAFT (chưa phát) → RUNNING (đã phát, đang làm) → COLLECTING (giảng viên đã bấm Thu bài) → CLOSED.
+-- Hết giờ KHÔNG tự thu – chỉ giảng viên bấm. Mỗi phòng tối đa 1 bài RUNNING/COLLECTING.
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS workspaces (
+    id SERIAL PRIMARY KEY,
+    room_id INT NOT NULL REFERENCES computer_rooms(id) ON DELETE CASCADE,
+    title VARCHAR(100) NOT NULL,
+    folder_name VARCHAR(60) NOT NULL,
+    duration_minutes INT NOT NULL CHECK (duration_minutes BETWEEN 1 AND 600),
+    status VARCHAR(12) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'RUNNING', 'COLLECTING', 'CLOSED')),
+    file_name VARCHAR(255) NOT NULL,
+    file_size BIGINT NOT NULL,
+    file_count INT NOT NULL,
+    file_sha256 CHAR(64) NOT NULL,
+    created_by INT NULL REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    started_at TIMESTAMP NULL,
+    deadline_at TIMESTAMP NULL,
+    collect_requested_at TIMESTAMP NULL,
+    closed_at TIMESTAMP NULL,
+    grading_config JSONB NULL          -- v1.16: cấu hình chấm tự động Java (docs/03 Mục 20); NULL = không chấm
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_workspace_active_room ON workspaces(room_id) WHERE status IN ('RUNNING', 'COLLECTING');
+
+-- 23. WORKSPACE_SUBMISSIONS (v1.10). 1 dòng / (bài tập, máy): tạo khi phát đề tới máy; cập nhật khi máy tải đề,
+-- báo trạng thái, nộp bài. late_seconds = submitted_at − deadline_at (âm = nộp trước hạn).
+CREATE TABLE IF NOT EXISTS workspace_submissions (
+    id SERIAL PRIMARY KEY,
+    workspace_id INT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    computer_id INT NOT NULL REFERENCES computers(id) ON DELETE CASCADE,
+    state VARCHAR(16) NOT NULL DEFAULT 'SENT'
+        CHECK (state IN ('SENT', 'READY', 'DOWNLOAD_FAILED', 'SUBMITTED', 'SUBMIT_FAILED')),
+    detail VARCHAR(200) NULL,
+    student_code VARCHAR(20) NULL,
+    student_name VARCHAR(100) NULL,
+    downloaded_at TIMESTAMP NULL,
+    submitted_at TIMESTAMP NULL,
+    late_seconds INT NULL,
+    file_size BIGINT NULL,
+    file_count INT NULL,
+    file_sha256 CHAR(64) NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_workspace_submission UNIQUE (workspace_id, computer_id)
+);
+
+-- =====================================================================
+-- 24. MESSAGES (Tin nhắn 2 chiều – v1.11, docs/03 Mục 16). 1 dòng / (tin, máy nhận hoặc máy gửi).
+-- direction TEACHER: giảng viên → máy (tin gửi nhiều máy = nhiều dòng cùng message_id); STUDENT: máy → giảng viên.
+-- session_id = buổi học đang mở của phòng lúc gửi (NULL nếu không có buổi).
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS messages (
+    id BIGSERIAL PRIMARY KEY,
+    room_id INT NOT NULL REFERENCES computer_rooms(id) ON DELETE CASCADE,
+    computer_id INT NOT NULL REFERENCES computers(id) ON DELETE CASCADE,
+    session_id INT NULL REFERENCES class_sessions(id) ON DELETE SET NULL,
+    direction VARCHAR(8) NOT NULL CHECK (direction IN ('TEACHER', 'STUDENT')),
+    message_id VARCHAR(40) NULL,
+    reply_to VARCHAR(40) NULL,
+    sender_user_id INT NULL REFERENCES users(id) ON DELETE SET NULL,
+    sender_name VARCHAR(100) NULL,
+    student_code VARCHAR(20) NULL,
+    student_name VARCHAR(100) NULL,
+    level VARCHAR(8) NULL CHECK (level IN ('INFO', 'WARNING', 'URGENT')),
+    body VARCHAR(500) NOT NULL,
+    read_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_messages_room_time ON messages(room_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_messages_computer_time ON messages(computer_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id) WHERE session_id IS NOT NULL;
+
+-- 25. HAND_RAISES (Giơ tay – v1.11). lowered_at NULL = đang giơ tay; mỗi máy tối đa 1 lần giơ tay đang mở.
+CREATE TABLE IF NOT EXISTS hand_raises (
+    id BIGSERIAL PRIMARY KEY,
+    room_id INT NOT NULL REFERENCES computer_rooms(id) ON DELETE CASCADE,
+    computer_id INT NOT NULL REFERENCES computers(id) ON DELETE CASCADE,
+    session_id INT NULL REFERENCES class_sessions(id) ON DELETE SET NULL,
+    student_code VARCHAR(20) NULL,
+    student_name VARCHAR(100) NULL,
+    note VARCHAR(100) NULL,
+    raised_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    lowered_at TIMESTAMP NULL,
+    lowered_reason VARCHAR(12) NULL CHECK (lowered_reason IN ('SELF', 'TEACHER', 'SESSION_END', 'OFFLINE')),
+    lowered_by INT NULL REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_hand_open ON hand_raises(computer_id) WHERE lowered_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_hand_room ON hand_raises(room_id, raised_at);
+
+-- =====================================================================
+-- 26. ACTIVITY_EVENTS (Dòng thời gian từng máy – v1.12, docs/03 Mục 17). Giữ 30 ngày.
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS activity_events (
+    id BIGSERIAL PRIMARY KEY,
+    computer_id INT NOT NULL REFERENCES computers(id) ON DELETE CASCADE,
+    room_id INT NULL REFERENCES computer_rooms(id) ON DELETE SET NULL,
+    session_id INT NULL REFERENCES class_sessions(id) ON DELETE SET NULL,
+    type VARCHAR(16) NOT NULL CHECK (type IN ('ONLINE', 'OFFLINE', 'IDLE_START', 'IDLE_END', 'USB_IN', 'USB_OUT',
+        'LOCK', 'UNLOCK', 'REMOTE_START', 'REMOTE_STOP', 'EXAM_START', 'EXAM_SUBMIT', 'VIOLATION', 'APP_BLOCKED',
+        'HAND_RAISE', 'MESSAGE')),
+    severity VARCHAR(5) NOT NULL DEFAULT 'INFO' CHECK (severity IN ('INFO', 'WARN', 'CRIT')),
+    detail VARCHAR(300) NULL,
+    at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_activity_computer_time ON activity_events(computer_id, at);
+CREATE INDEX IF NOT EXISTS idx_activity_room_type_time ON activity_events(room_id, type, at);
+
+-- 27. APP_USAGE (Thời gian dùng ứng dụng – v1.12). 1 dòng / đoạn liên tục 1 ứng dụng ở phía trước (≥ 5 giây). Giữ 30 ngày.
+CREATE TABLE IF NOT EXISTS app_usage (
+    id BIGSERIAL PRIMARY KEY,
+    computer_id INT NOT NULL REFERENCES computers(id) ON DELETE CASCADE,
+    room_id INT NULL REFERENCES computer_rooms(id) ON DELETE SET NULL,
+    session_id INT NULL REFERENCES class_sessions(id) ON DELETE SET NULL,
+    process_name VARCHAR(80) NOT NULL,
+    window_title VARCHAR(200) NULL,
+    started_at TIMESTAMP NOT NULL,
+    ended_at TIMESTAMP NOT NULL,
+    seconds INT NOT NULL CHECK (seconds >= 0)
+);
+CREATE INDEX IF NOT EXISTS idx_app_usage_computer_time ON app_usage(computer_id, started_at);
+CREATE INDEX IF NOT EXISTS idx_app_usage_session ON app_usage(session_id) WHERE session_id IS NOT NULL;
+
+-- =====================================================================
+-- 28. STUDENT_ATTENDANCE_OVERRIDES (Sửa tay chuyên cần theo NGƯỜI trong danh sách lớp – v1.13, docs/03 Mục 18).
+-- Khác attendance_overrides (theo máy + tài khoản Windows). Không có dòng = trạng thái tự động (docs/03 Mục 14.5).
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS student_attendance_overrides (
+    session_id INT NOT NULL REFERENCES class_sessions(id) ON DELETE CASCADE,
+    student_code VARCHAR(20) NOT NULL,
+    status VARCHAR(10) NOT NULL CHECK (status IN ('PRESENT', 'LATE', 'ABSENT', 'EXCUSED')),
+    note VARCHAR(200) NULL,
+    updated_by INT NULL REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (session_id, student_code)
+);
+
+-- 29. APP_POLICY_EXCEPTIONS (Ngoại lệ kiểm soát ứng dụng theo máy – v1.13). extra_processes rỗng = miễn hoàn toàn;
+-- có mục = được dùng thêm các ứng dụng đó (BLACKLIST: bỏ khỏi danh sách chặn; WHITELIST: thêm vào danh sách cho phép).
+CREATE TABLE IF NOT EXISTS app_policy_exceptions (
+    room_id INT NOT NULL REFERENCES computer_rooms(id) ON DELETE CASCADE,
+    computer_id INT NOT NULL REFERENCES computers(id) ON DELETE CASCADE,
+    extra_processes JSONB NOT NULL DEFAULT '[]',
+    note VARCHAR(100) NULL,
+    updated_by INT NULL REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (room_id, computer_id)
+);
+
+-- =====================================================================
+-- 30. EXAM_EVIDENCE (Ảnh bằng chứng vi phạm / chụp theo yêu cầu – v1.15, docs/03 Mục 19). File JPEG lưu trên ĐĨA
+-- của Server: labmaster.evidence.dir (mặc định ./data/evidence) / <examId>/<id>.jpg; bảng chỉ giữ thông tin.
+-- kind VIOLATION: đi sau EXAM_VIOLATION cùng event_id (violation_id NULL nếu chưa nối được); MANUAL: giảng viên bấm chụp.
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS exam_evidence (
+    id BIGSERIAL PRIMARY KEY,
+    exam_id INT NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    computer_id INT NOT NULL REFERENCES computers(id) ON DELETE CASCADE,
+    violation_id BIGINT REFERENCES exam_violations(id) ON DELETE SET NULL,
+    event_id VARCHAR(40),
+    kind VARCHAR(10) NOT NULL CHECK (kind IN ('VIOLATION', 'MANUAL')),
+    violation_type VARCHAR(50),
+    file_name VARCHAR(120) NOT NULL,          -- <examId>/<id>.jpg trong labmaster.evidence.dir
+    size_bytes INT NOT NULL,
+    foreground_process VARCHAR(120),
+    foreground_title VARCHAR(200),
+    screens INT,
+    requested_by INT REFERENCES users(id) ON DELETE SET NULL,   -- MANUAL
+    captured_at TIMESTAMP,
+    received_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_evidence_exam ON exam_evidence(exam_id, computer_id);
+
+-- 31. EXAM_INTEGRITY_REVIEWS (Kết luận gian lận của giảng viên – v1.15). 1 dòng / (ca thi, máy); không có dòng = chưa kết luận.
+-- void_score chỉ TRUE khi CHEATING → điểm sau xử lý = 0 (KHÔNG sửa exam_submissions.score).
+CREATE TABLE IF NOT EXISTS exam_integrity_reviews (
+    exam_id INT NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    computer_id INT NOT NULL REFERENCES computers(id) ON DELETE CASCADE,
+    verdict VARCHAR(10) NOT NULL CHECK (verdict IN ('CLEAN', 'WARNING', 'CHEATING')),
+    void_score BOOLEAN NOT NULL DEFAULT FALSE,
+    note VARCHAR(500),
+    reviewed_by INT REFERENCES users(id) ON DELETE SET NULL,
+    reviewed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (exam_id, computer_id)
+);
+
+-- =====================================================================
+-- 32. WORKSPACE_GRADES (v1.16 – chấm tự động bài tập Java, docs/03 Mục 20). 1 dòng / (bài tập, máy đã nộp).
+-- score = điểm máy chấm (thang max_score); override_* = giảng viên sửa tay (điểm cuối = override_score nếu có).
+-- results = [{name, status, points, earned, timeMs, actual (≤ 2 KB), stderr (≤ 1 KB)}].
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS workspace_grades (
+    workspace_id INT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    computer_id INT NOT NULL REFERENCES computers(id) ON DELETE CASCADE,
+    status VARCHAR(16) NOT NULL CHECK (status IN ('QUEUED', 'RUNNING', 'DONE', 'COMPILE_ERROR', 'NO_SOURCE', 'ERROR')),
+    score NUMERIC(6,2),
+    max_score NUMERIC(6,2),
+    passed INT,
+    total INT,
+    compile_output TEXT,
+    results JSONB,
+    main_class VARCHAR(200),
+    submission_hash VARCHAR(64),
+    graded_at TIMESTAMP,
+    override_score NUMERIC(6,2),
+    override_note VARCHAR(500),
+    override_by INT REFERENCES users(id) ON DELETE SET NULL,
+    override_at TIMESTAMP,
+    PRIMARY KEY (workspace_id, computer_id)
+);
+
+-- 33. WORKSPACE_SIMILARITY (v1.16 – phân tích độ giống, CHỈ để giảng viên xem xét, không kết luận chép bài).
+-- Luôn computer_a < computer_b. Chỉ lưu cặp level ≠ NONE (hoặc cặp đã được giảng viên xem xét).
+CREATE TABLE IF NOT EXISTS workspace_similarity (
+    workspace_id INT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    computer_a INT NOT NULL REFERENCES computers(id) ON DELETE CASCADE,
+    computer_b INT NOT NULL REFERENCES computers(id) ON DELETE CASCADE,
+    structural NUMERIC(4,3) NOT NULL,
+    verbatim NUMERIC(4,3) NOT NULL,
+    level VARCHAR(8) NOT NULL CHECK (level IN ('NONE', 'LOW', 'REVIEW', 'HIGH')),
+    reasons JSONB NOT NULL,
+    review_status VARCHAR(12) NOT NULL DEFAULT 'PENDING' CHECK (review_status IN ('PENDING', 'NOT_COPIED', 'SUSPECTED')),
+    review_note VARCHAR(500),
+    reviewed_by INT REFERENCES users(id) ON DELETE SET NULL,
+    reviewed_at TIMESTAMP,
+    computed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (workspace_id, computer_a, computer_b)
+);
+
+-- =====================================================================
+-- 34. QUESTION_BANK (v1.17 – ngân hàng câu hỏi, docs/03 Mục 21). Kho riêng từng giảng viên; shared = TRUE → giảng viên
+-- khác xem & dùng khi tạo đề (chỉ người tạo sửa/xóa). content = 1 câu định dạng v1.9 KHÔNG có "id".
+-- content_hash = sha256(type | câu hỏi chuẩn hóa | phương án chuẩn hóa) – chống nhập trùng trong kho 1 người.
+-- times_used / attempts / correct_count: cộng khi ca thi FINISHED (đúng 1 lần) → độ khó thực tế.
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS question_bank (
+    id SERIAL PRIMARY KEY,
+    owner_id INT REFERENCES users(id) ON DELETE SET NULL,
+    topic VARCHAR(100) NOT NULL,
+    difficulty VARCHAR(6) NOT NULL CHECK (difficulty IN ('EASY', 'MEDIUM', 'HARD')),
+    type VARCHAR(10) NOT NULL CHECK (type IN ('SINGLE', 'MULTIPLE', 'TRUE_FALSE', 'SHORT')),
+    content JSONB NOT NULL,
+    content_hash VARCHAR(64) NOT NULL,
+    shared BOOLEAN NOT NULL DEFAULT FALSE,
+    times_used INT NOT NULL DEFAULT 0,
+    attempts INT NOT NULL DEFAULT 0,
+    correct_count INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ix_qbank_owner_topic ON question_bank(owner_id, topic);
+CREATE INDEX IF NOT EXISTS ix_qbank_shared ON question_bank(shared) WHERE shared;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_qbank_owner_hash ON question_bank(owner_id, content_hash);
+
+-- 35. EXAM_VARIANT_ASSIGNMENTS (v1.17 – mã đề theo chỗ ngồi, chỉ ở chế độ MÃ ĐỀ). Gán lúc bắt đầu ca (cùng transaction
+-- DRAFT → ACTIVE) hoặc lần đầu phát đề cho máy vào sau; đã gán thì không bao giờ đổi. seat_* = chỗ ngồi lúc gán.
+CREATE TABLE IF NOT EXISTS exam_variant_assignments (
+    exam_id INT NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    computer_id INT NOT NULL REFERENCES computers(id) ON DELETE CASCADE,
+    variant_code SMALLINT NOT NULL CHECK (variant_code BETWEEN 101 AND 199),
+    seat_row SMALLINT,
+    seat_col SMALLINT,
+    assigned_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (exam_id, computer_id)
+);
 
 -- =====================================================================
 -- DỮ LIỆU MẪU

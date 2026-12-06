@@ -1,13 +1,16 @@
 import { Building2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import { NavLink } from 'react-router-dom';
+import { useEffect } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useExamWatch } from '../../hooks/useRoomFeed';
 import { saveSettings } from '../../lib/settings';
 import { isAdmin, useAuth } from '../../store/authStore';
 import { useComputers } from '../../store/computerStore';
+import { useQbank } from '../../store/qbankStore';
 import { getTerms, useTerms } from '../../store/termsStore';
 import { LogoMark } from '../Logo';
+import { RoomPicker } from '../RoomPicker';
 import { cx } from '../ui';
-import { navFor, type NavItem } from './nav';
+import { currentNav, navFor, type NavItem } from './nav';
 
 export const ROLE_LABEL = {
   ROLE_ADMIN: 'Quản trị viên',
@@ -39,34 +42,33 @@ function RoomSelect({ collapsed, onExpand }: { collapsed: boolean; onExpand: () 
   }
   return (
     <div>
-      <label className="mb-1.5 block px-0.5 text-xs font-medium text-muted" htmlFor={none ? undefined : 'room-select'}>
-        Phòng máy
-      </label>
+      <div className="mb-1.5 flex items-center justify-between px-0.5">
+        <label className="text-xs font-medium text-muted" htmlFor={none ? undefined : 'room-select'}>
+          {admin ? 'Phòng đang giám sát' : 'Phòng máy'}
+        </label>
+        {admin && (
+          <span className="rounded bg-accent/[0.12] px-1.5 py-0.5 text-[10px] font-semibold text-accent" title="Quản trị viên xem và thao tác được tất cả phòng máy">
+            Tất cả ({rooms.length})
+          </span>
+        )}
+      </div>
       {none ? (
         <div className="flex items-center gap-2 rounded-lg border border-dashed border-line-strong bg-surface2/60 px-2.5 py-2 text-xs text-muted" role="status">
           <Building2 className="h-4 w-4 shrink-0" />
           <span>{noneText}</span>
         </div>
       ) : (
-        <div className="relative">
-          <Building2 className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
-          <select
-            id="room-select"
-            className="field pl-8 font-medium"
-            value={roomId ?? ''}
-            onChange={(e) => {
-              const id = Number(e.target.value);
-              useComputers.getState().setRoom(id);
-              saveSettings({ lastRoomId: id });
-            }}
-          >
-            {rooms.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.roomName}
-              </option>
-            ))}
-          </select>
-        </div>
+        <RoomPicker
+          id="room-select"
+          rooms={rooms}
+          value={roomId}
+          ariaLabel={admin ? 'Phòng đang giám sát' : 'Phòng máy'}
+          onChange={(id) => {
+            if (id == null) return;
+            useComputers.getState().setRoom(id);
+            saveSettings({ lastRoomId: id });
+          }}
+        />
       )}
       {room && (
         <div className="mt-1 flex items-center justify-between px-0.5 text-2xs text-muted">
@@ -82,9 +84,18 @@ function RoomSelect({ collapsed, onExpand }: { collapsed: boolean; onExpand: () 
 
 export function Sidebar({ collapsed, onToggleCollapse }: { collapsed: boolean; onToggleCollapse: () => void }) {
   const user = useAuth((s) => s.user)!;
+  const admin = isAdmin(user);
   useTerms(); // nhãn mục điều hướng đổi theo bộ từ
   const activeExam = useExamWatch((s) => s.exam);
-  const items = navFor(isAdmin(user));
+  // v1.17: Server cũ (404 /question-bank) → ẩn mục "Ngân hàng câu hỏi".
+  const qbank = useQbank((s) => s.supported);
+  const token = useAuth((s) => s.token);
+  useEffect(() => {
+    if (token) void useQbank.getState().probe();
+  }, [token]);
+  const items = navFor(admin, qbank);
+  // Trang chi tiết (vd. ADMIN mở /exams/5 → "Giám sát đào tạo") vẫn tô sáng mục cha.
+  const activeTo = currentNav(useLocation().pathname, admin)?.to;
   // Gom theo nhóm, giữ nguyên thứ tự xuất hiện
   const groups: { name: string; items: NavItem[] }[] = [];
   for (const it of items) {
@@ -122,7 +133,9 @@ export function Sidebar({ collapsed, onToggleCollapse }: { collapsed: boolean; o
               <div className="truncate text-sm font-semibold tracking-tight">
                 Hybrid LabMaster
               </div>
-              <div className="truncate text-2xs text-muted">Quản trị phòng máy</div>
+              <div className={cx('truncate text-2xs', admin ? 'font-medium text-accent' : 'text-muted')}>
+                {admin ? 'Quản trị toàn hệ thống' : 'Quản lý phòng máy'}
+              </div>
             </div>
             <button
               onClick={onToggleCollapse}
@@ -155,15 +168,18 @@ export function Sidebar({ collapsed, onToggleCollapse }: { collapsed: boolean; o
                       to={it.to}
                       title={collapsed ? (badge ? `${it.label} · ${badge}` : it.label) : undefined}
                       aria-label={collapsed ? (badge ? `${it.label} (${badge})` : it.label) : undefined}
-                      className={({ isActive }) =>
-                        cx(
+                      className={({ isActive: navActive }) => {
+                        const isActive = navActive || activeTo === it.to;
+                        return cx(
                           'group relative flex h-8 items-center rounded-lg text-sm transition-colors duration-100',
                           collapsed ? 'justify-center' : 'gap-2.5 px-2.5',
                           isActive ? 'bg-surface3 font-medium text-ink' : 'text-muted hover:bg-surface3/60 hover:text-ink',
-                        )
-                      }
+                        );
+                      }}
                     >
-                      {({ isActive }) => (
+                      {({ isActive: navActive }) => {
+                        const isActive = navActive || activeTo === it.to;
+                        return (
                         <>
                           {isActive && (
                             <span className="absolute -left-2 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-accent" />
@@ -185,7 +201,8 @@ export function Sidebar({ collapsed, onToggleCollapse }: { collapsed: boolean; o
                           )}
                           {collapsed && badge && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-ok ring-2 ring-surface" />}
                         </>
-                      )}
+                        );
+                      }}
                     </NavLink>
                   </li>
                 );

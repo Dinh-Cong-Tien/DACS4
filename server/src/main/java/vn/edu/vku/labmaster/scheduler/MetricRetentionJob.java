@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
 
 /**
  * Xóa lịch sử hiệu năng cũ hơn 7 ngày, cảnh báo đã đóng cũ hơn 30 ngày và (v1.6) sự kiện chặn ứng dụng cũ hơn 30 ngày,
- * 3 giờ sáng mỗi ngày (docs/02 Mục 6).
+ * 3 giờ sáng mỗi ngày (docs/02 Mục 6). v1.12: activity_events / app_usage cũ hơn 30 ngày.
  */
 @Component
 public class MetricRetentionJob {
@@ -27,6 +27,17 @@ public class MetricRetentionJob {
     @org.springframework.beans.factory.annotation.Autowired
     public void setAppBlocks(AppBlockEventRepository appBlocks) {
         this.appBlocks = appBlocks;
+    }
+
+    private vn.edu.vku.labmaster.repository.ActivityEventRepository activityEvents;
+    private vn.edu.vku.labmaster.repository.AppUsageRepository appUsage;
+
+    /** v1.12 (setter – giữ test cũ): dọn activity_events / app_usage cũ hơn 30 ngày (docs/02 Mục 6). */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV112(vn.edu.vku.labmaster.repository.ActivityEventRepository activityEvents,
+                        vn.edu.vku.labmaster.repository.AppUsageRepository appUsage) {
+        this.activityEvents = activityEvents;
+        this.appUsage = appUsage;
     }
 
     public MetricRetentionJob(SystemMetricRepository repo, ResourceAlertRepository alerts) {
@@ -55,6 +66,22 @@ public class MetricRetentionJob {
                 log.info("Đã xóa {} sự kiện chặn ứng dụng cũ hơn 30 ngày", b);
             } catch (Exception e) {
                 log.error("Không xóa được app_block_events cũ: {}", e.toString());
+            }
+        }
+        if (activityEvents != null) {
+            try {
+                int n = activityEvents.deleteOlderThan(LocalDateTime.now().minusDays(30));
+                log.info("Đã xóa {} sự kiện dòng thời gian cũ hơn 30 ngày", n);
+            } catch (Exception e) {
+                log.error("Không xóa được activity_events cũ: {}", e.toString());
+            }
+        }
+        if (appUsage != null) {
+            try {
+                int n = appUsage.deleteOlderThan(LocalDateTime.now().minusDays(30));
+                log.info("Đã xóa {} đoạn dùng ứng dụng cũ hơn 30 ngày", n);
+            } catch (Exception e) {
+                log.error("Không xóa được app_usage cũ: {}", e.toString());
             }
         }
     }

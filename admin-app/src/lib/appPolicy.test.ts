@@ -1,7 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import type { AppBlockEvent } from '../api/types';
 import { lastBlockMap, mergeBlocks } from '../store/roomExtrasStore';
-import { APP_PRESETS, isRecentBlock, mergeApps, normalizeAppName, parseAppList, policyError, policyLabel, presetApplied, togglePreset } from './appPolicy';
+import {
+  APP_PRESETS,
+  effectivePolicy,
+  exceptionError,
+  exceptionLabel,
+  exceptionsEqual,
+  exceptionsPayload,
+  isRecentBlock,
+  mergeApps,
+  normalizeAppName,
+  parseAppList,
+  policyError,
+  policyLabel,
+  presetApplied,
+  removeException,
+  togglePreset,
+  upsertException,
+} from './appPolicy';
 
 describe('normalizeAppName – cùng quy tắc Server / docs/01', () => {
   it('trim, chữ thường, thêm .exe, bỏ đường dẫn / ngoặc kép', () => {
@@ -78,5 +95,45 @@ describe('sự kiện chặn ứng dụng (roomExtrasStore)', () => {
     const c = mergeBlocks(a, [ev(3, 5, '2026-11-13T08:10:00')]);
     expect(c[0].id).toBe(3);
     expect(lastBlockMap(c)[5]).toBe(Date.parse('2026-11-13T08:10:00'));
+  });
+});
+
+describe('v1.13: mẫu soạn sẵn & ngoại lệ theo máy (docs/03 Mục 18.6)', () => {
+  it('mẫu đúng danh sách docs/06 Mục 11 (chuẩn hóa chữ thường)', () => {
+    const by = (k: string) => APP_PRESETS.find((p) => p.key === k)?.apps;
+    expect(APP_PRESETS.map((p) => p.key)).toEqual(['dev', 'browsers', 'office', 'social']);
+    expect(by('dev')).toHaveLength(13);
+    expect(by('dev')).toContain('sublime_text.exe');
+    expect(by('browsers')).toEqual(['chrome.exe', 'msedge.exe', 'firefox.exe']);
+    expect(by('office')).toEqual(['winword.exe', 'excel.exe', 'powerpnt.exe', 'acrord32.exe']);
+    expect(by('social')).toContain('riotclientservices.exe');
+  });
+  it('nhãn, thêm / thay / xóa, so sánh, payload', () => {
+    expect(exceptionLabel({ extraProcesses: [] })).toBe('Miễn hoàn toàn');
+    expect(exceptionLabel({ extraProcesses: ['a.exe', 'b.exe'] }, 'WHITELIST')).toBe('Cho phép thêm 2 ứng dụng');
+    expect(exceptionLabel({ extraProcesses: ['a.exe'] }, 'BLACKLIST')).toBe('Không chặn 1 ứng dụng');
+    const a = upsertException([], { computerId: 12, extraProcesses: [], note: 'Máy giảng viên' });
+    const b = upsertException(a, { computerId: 15, extraProcesses: ['photoshop.exe'], note: '  ' });
+    const c = upsertException(b, { computerId: 12, extraProcesses: ['x.exe'], note: null });
+    expect(c.map((e) => e.computerId)).toEqual([12, 15]);
+    expect(c[0].extraProcesses).toEqual(['x.exe']);
+    expect(removeException(c, 12).map((e) => e.computerId)).toEqual([15]);
+    expect(exceptionsPayload(b)[1]).toEqual({ computerId: 15, extraProcesses: ['photoshop.exe'], note: null });
+    expect(exceptionsEqual(b, [...b].reverse())).toBe(true);
+    expect(exceptionsEqual(b, c)).toBe(false);
+  });
+  it('kiểm tra: "Cho phép thêm" rỗng, > 50 ứng dụng', () => {
+    expect(exceptionError({ computerId: 1, extraProcesses: [], note: null }, true)).toBeNull();
+    expect(exceptionError({ computerId: 1, extraProcesses: [], note: null }, false)).toBeTruthy();
+    expect(exceptionError({ computerId: 1, extraProcesses: Array.from({ length: 51 }, (_, i) => `a${i}.exe`), note: null }, false)).toBeTruthy();
+  });
+  it('chính sách hiệu lực của 1 máy giống Server', () => {
+    const black = { mode: 'BLACKLIST' as const, processes: ['zalo.exe', 'steam.exe'] };
+    const white = { mode: 'WHITELIST' as const, processes: ['code.exe'] };
+    expect(effectivePolicy({ mode: 'OFF', processes: ['a.exe'] }, null)).toEqual({ mode: 'OFF', processes: [] });
+    expect(effectivePolicy(black, { extraProcesses: [] })).toEqual({ mode: 'OFF', processes: [] });
+    expect(effectivePolicy(black, { extraProcesses: ['steam.exe'] })).toEqual({ mode: 'BLACKLIST', processes: ['zalo.exe'] });
+    expect(effectivePolicy(white, { extraProcesses: ['photoshop.exe'] })).toEqual({ mode: 'WHITELIST', processes: ['code.exe', 'photoshop.exe'] });
+    expect(effectivePolicy(white, null)).toEqual(white);
   });
 });

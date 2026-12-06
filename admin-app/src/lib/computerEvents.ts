@@ -37,7 +37,18 @@ export interface PowerEvent extends EventBase {
   delaySeconds?: number;
 }
 
-export type ComputerEvent = FailSafeEvent | MessageReadEvent | PowerEvent;
+/** v1.12 (docs/03 Mục 17.3): cắm / rút thiết bị USB. */
+export interface UsbEvent extends Omit<EventBase, 'timestamp'> {
+  type: 'USB';
+  action: 'INSERT' | 'REMOVE';
+  deviceClass: string;
+  name: string | null;
+  severity: 'INFO' | 'WARN' | 'CRIT';
+  at: string;
+  timestamp?: string;
+}
+
+export type ComputerEvent = FailSafeEvent | MessageReadEvent | PowerEvent | UsbEvent;
 
 const STATE_TEXT: Record<FailSafeState, string> = {
   EXAM: 'đang thi',

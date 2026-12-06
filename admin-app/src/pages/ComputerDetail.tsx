@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Bell,
+  Clock3,
   Cpu,
   HardDrive,
   History,
@@ -40,6 +41,7 @@ import type {
 import { AlertTable } from '../components/AlertTable';
 import { CommandDialog, MessageDialog, wakeComputers } from '../components/CommandDialogs';
 import { CommandHistoryTable } from '../components/CommandHistoryTable';
+import { ComputerTimelineTab } from '../components/ComputerTimeline';
 import { MetricChart } from '../components/MetricChart';
 import { ProcessModal } from '../components/ProcessModal';
 import { RemoteDesktopModal } from '../components/RemoteDesktopModal';
@@ -51,10 +53,10 @@ import { fmtAgo, fmtDateTime, fmtGb } from '../lib/format';
 import { createLatest } from '../lib/latest';
 import { useAlerts } from '../store/alertStore';
 import { isAdmin, useAuth } from '../store/authStore';
-import { useComputers } from '../store/computerStore';
+import { mergeMetrics, useComputers } from '../store/computerStore';
 import { useTerms } from '../store/termsStore';
 
-type Tab = 'perf' | 'alerts' | 'history';
+type Tab = 'perf' | 'timeline' | 'alerts' | 'history';
 const RANGES: MetricRange[] = ['1h', '6h', '24h', '7d'];
 
 type Lookup = { kind: 'found'; computer: Computer } | { kind: 'missing' };
@@ -241,9 +243,7 @@ function ComputerDetail({ id }: { id: number }) {
   useEffect(() => {
     const u1 = realtime.subscribe('/topic/computers/metrics', (e: MetricsEvent) => {
       if (e.computerId !== id) return;
-      setComp((c) =>
-        c ? { ...c, latestMetrics: { cpuPercent: e.cpuPercent, ramPercent: e.ramPercent, diskPercent: e.diskPercent }, lastHeartbeat: e.timestamp } : c,
-      );
+      setComp((c) => (c ? mergeMetrics(c, e) : c));
       if (rangeRef.current !== '1h') return;
       const t = parseTime(e.timestamp);
       const ms = Number.isFinite(t) ? t : Date.now();
@@ -404,6 +404,7 @@ function ComputerDetail({ id }: { id: number }) {
               onChange={setTab}
               items={[
                 { key: 'perf', label: 'Hiệu năng', icon: <LineChart /> },
+                { key: 'timeline', label: 'Dòng thời gian', icon: <Clock3 /> },
                 { key: 'alerts', label: 'Cảnh báo', icon: <Bell />, count: alerts?.length, tone: openAlerts ? 'crit' : undefined },
                 { key: 'history', label: 'Lịch sử lệnh', icon: <History />, count: history?.length },
               ]}
@@ -452,6 +453,7 @@ function ComputerDetail({ id }: { id: number }) {
                 )}
               </div>
             )}
+            {tab === 'timeline' && <ComputerTimelineTab computerId={id} roomId={comp.roomId} />}
             {tab === 'alerts' &&
               (alerts == null ? (
                 alertsErr ? (

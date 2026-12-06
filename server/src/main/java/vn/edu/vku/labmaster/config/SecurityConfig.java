@@ -39,6 +39,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
                         .requestMatchers("/ws-lab/**", "/error").permitAll()
+                        // v1.10: Agent tải đề / nộp bài thực hành – không JWT, xác thực bằng token HMAC (WorkspaceService)
+                        .requestMatchers(HttpMethod.GET, "/api/v1/agent/workspaces/*/starter").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/agent/workspaces/*/submission").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((req, res, ex) -> write(res, mapper, 401, "UNAUTHORIZED",
@@ -61,6 +64,8 @@ public class SecurityConfig {
         c.setAllowedOriginPatterns(List.of("*"));
         c.setAllowedHeaders(List.of("*"));
         c.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
+        // v1.10: Admin App đọc tên file tải về (bài tập thực hành) từ Content-Disposition
+        c.setExposedHeaders(List.of("Content-Disposition"));
         c.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource src = new UrlBasedCorsConfigurationSource();
         src.registerCorsConfiguration("/**", c);

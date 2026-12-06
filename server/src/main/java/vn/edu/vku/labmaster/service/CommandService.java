@@ -58,6 +58,21 @@ public class CommandService {
     private final PowerTracker power;
     private final MessageReceipts receipts;
     private final ComputerEventService events;
+    private MessageService messages;
+
+    /** v1.11 (setter – giữ test cũ): lưu tin SEND_MESSAGE vào bảng messages cho từng máy đã gửi được. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV111(MessageService messages) {
+        this.messages = messages;
+    }
+
+    private ActivityLog activity;
+
+    /** v1.12 (setter – giữ test cũ): LOCK / UNLOCK vào dòng thời gian của máy. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV112(ActivityLog activity) {
+        this.activity = activity;
+    }
 
     public CommandService(ComputerRepository computers, ComputerService computerService, SessionRegistry registry,
                           RoomLocks roomLocks, ComputerStatusPublisher publisher, AuditService audit,
@@ -87,6 +102,25 @@ public class CommandService {
 
     /** @param auditTag v1.6: thêm vào details của mỗi dòng audit (vd. {@code schedule=#3} khi chạy từ lịch hẹn giờ). */
     public CommandResult dispatch(CommandRequest req, AuthUser user, String auditTag) {
+        return dispatch(req, user, auditTag, null);
+    }
+
+    /**
+     * v1.11 – 16.3 {@code POST /computers/{id}/messages}: như SEND_MESSAGE cho đúng 1 máy (gửi được cả khi IN_EXAM).
+     * Máy offline / gửi lỗi → 409 COMPUTER_OFFLINE. @return messageId.
+     */
+    public String sendMessage(Computer c, String body, String level, String replyTo, AuthUser user) {
+        computerService.requireOnline(c);
+        CommandResult r = dispatch(new CommandRequest(List.of(c.getId()), "SEND_MESSAGE", body, null, null, null, level),
+                user, null, replyTo);
+        if (r.dispatched().isEmpty()) {
+            throw ApiException.conflict("COMPUTER_OFFLINE", "Máy " + c.getComputerName() + " đang offline");
+        }
+        return r.messageId();
+    }
+
+    /** @param replyTo v1.11: messageId của tin STUDENT đang trả lời (chỉ SEND_MESSAGE, lưu vào messages.reply_to). */
+    private CommandResult dispatch(CommandRequest req, AuthUser user, String auditTag, String replyTo) {
         if (req == null || req.targetComputerIds() == null || req.targetComputerIds().isEmpty()) {
             throw ApiException.badRequest("targetComputerIds không được rỗng");
         }
@@ -232,6 +266,9 @@ public class CommandService {
                 if (isLockCmd) {
                     ComputerStatus st = opcode == Opcode.LOCK_MACHINE ? ComputerStatus.LOCKED : ComputerStatus.ONLINE;
                     computers.setStatus(c.getId(), st);
+                    if (activity != null) activity.record(c, opcode == Opcode.LOCK_MACHINE // v1.12: dòng thời gian
+                            ? vn.edu.vku.labmaster.entity.ActivityType.LOCK : vn.edu.vku.labmaster.entity.ActivityType.UNLOCK,
+                            vn.edu.vku.labmaster.entity.ActivitySeverity.INFO, user.username());
                     publisher.publishStatus(c, st, c.getRoomId(),
                             st == ComputerStatus.LOCKED && unlockAtLocal != null ? Map.of("autoUnlockAt", unlockAtLocal) : null);
                 }
@@ -242,6 +279,16 @@ public class CommandService {
                 audit.log(user.id(), c.getId(), command, tag(detail, auditTag));
             }
         }));
+        // v1.11: lưu tin cho từng máy ĐÃ gửi được (cùng messageId) + đẩy /topic/rooms/{roomId}/messages NEW
+        if (isMessage && messages != null && !dispatched.isEmpty()) {
+            Set<Integer> sentIds = new HashSet<>(dispatched);
+            List<Computer> recipients = targets.stream().filter(t -> sentIds.contains(t.getId())).toList();
+            try {
+                messages.recordTeacher(messageId, recipients, user.id(), from, level, message, replyTo);
+            } catch (Exception e) {
+                log.warn("Không lưu được tin nhắn {}: {}", messageId, e.toString());
+            }
+        }
         LocalDateTime executeAt = null;
         for (Computer c : powerScheduled) {
             PowerTracker.Pending p = power.get(c.getId()).orElse(null);

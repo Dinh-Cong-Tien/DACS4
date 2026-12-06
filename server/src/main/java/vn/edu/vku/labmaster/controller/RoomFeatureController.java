@@ -5,6 +5,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import vn.edu.vku.labmaster.dto.AppPolicyDtos.AppBlockDto;
+import vn.edu.vku.labmaster.dto.AppPolicyDtos.ExceptionsRequest;
 import vn.edu.vku.labmaster.dto.AppPolicyDtos.PolicyDto;
 import vn.edu.vku.labmaster.dto.AppPolicyDtos.PolicyRequest;
 import vn.edu.vku.labmaster.dto.LayoutDtos.Layout;
@@ -67,6 +68,7 @@ public class RoomFeatureController {
     public ResponseEntity<SessionDto> startSession(@PathVariable Integer roomId,
                                                    @RequestBody(required = false) StartSessionRequest req,
                                                    @AuthenticationPrincipal AuthUser user) {
+        RoomAccessService.requireTeaching(user); // v1.14 TEACHING: ADMIN chỉ đọc
         access.requireRoom(user, roomId);
         Integer classId = req == null ? null : req.classId();
         if (classId != null) classes.require(user, classId); // v1.8: lớp không tồn tại / của người khác → 404
@@ -90,6 +92,7 @@ public class RoomFeatureController {
 
     @PostMapping("/sessions/{id}/end")
     public SessionDto endSession(@PathVariable Integer id, @AuthenticationPrincipal AuthUser user) {
+        RoomAccessService.requireTeaching(user); // v1.14 TEACHING: ADMIN chỉ đọc
         requireSessionRoom(id, user);
         return sessions.end(id, user.id(), null);
     }
@@ -104,6 +107,7 @@ public class RoomFeatureController {
     @PutMapping("/sessions/{id}/attendance")
     public Report editAttendance(@PathVariable Integer id, @RequestBody(required = false) AttendanceEditRequest req,
                                  @AuthenticationPrincipal AuthUser user) {
+        RoomAccessService.requireTeaching(user); // v1.14 TEACHING: ADMIN chỉ đọc
         requireSessionRoom(id, user);
         return sessions.editAttendance(id, req, user.id());
     }
@@ -125,8 +129,18 @@ public class RoomFeatureController {
     @PutMapping("/rooms/{roomId}/app-policy")
     public PolicyDto putPolicy(@PathVariable Integer roomId, @RequestBody(required = false) PolicyRequest req,
                                @AuthenticationPrincipal AuthUser user) {
+        RoomAccessService.requireTeaching(user); // v1.14 TEACHING: ADMIN chỉ đọc
         access.requireRoom(user, roomId);
         return policies.update(roomId, req, user.id(), null);
+    }
+
+    /** v1.13 (docs/03 18.6): thay thế toàn bộ ngoại lệ theo máy của phòng → DTO 10.1. */
+    @PutMapping("/rooms/{roomId}/app-policy/exceptions")
+    public PolicyDto putExceptions(@PathVariable Integer roomId, @RequestBody(required = false) ExceptionsRequest req,
+                                   @AuthenticationPrincipal AuthUser user) {
+        RoomAccessService.requireTeaching(user); // v1.14 TEACHING: ADMIN chỉ đọc
+        access.requireRoom(user, roomId);
+        return policies.updateExceptions(roomId, req, user.id());
     }
 
     @GetMapping("/rooms/{roomId}/app-blocks")

@@ -1,5 +1,8 @@
 using System.Drawing.Drawing2D;
+using System.Globalization;
+using System.Runtime.InteropServices;
 using LabAgent.Exam;
+using LabAgent.Logging;
 
 namespace LabAgent.UI.Controls;
 
@@ -9,10 +12,6 @@ namespace LabAgent.UI.Controls;
 /// </summary>
 internal sealed class OptionButton : RadioButton
 {
-    private const TextFormatFlags TextFlags =
-        TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl
-        | TextFormatFlags.Left | TextFormatFlags.Top;
-
     private bool _hover;
 
     public OptionButton(string letter, string text)
@@ -35,12 +34,7 @@ internal sealed class OptionButton : RadioButton
 
     private int TextTop => LogicalToDeviceUnits(10);
 
-    public int MeasureHeight(int width)
-    {
-        int textWidth = Math.Max(1, width - TextLeft - LogicalToDeviceUnits(14));
-        Size text = TextRenderer.MeasureText(Text, Font, new Size(textWidth, int.MaxValue), TextFlags);
-        return Math.Max(LogicalToDeviceUnits(42), text.Height + TextTop * 2);
-    }
+    public int MeasureHeight(int width) => OptionPainter.MeasureHeight(this, width, TextLeft, TextTop);
 
     protected override void OnEnter(EventArgs e)
     {
@@ -83,61 +77,176 @@ internal sealed class OptionButton : RadioButton
     }
 
     protected override void OnPaint(PaintEventArgs pevent)
+        => OptionPainter.Paint(this, pevent.Graphics, Checked, _hover, square: false, TextLeft, TextTop, Focused && ShowFocusCues);
+}
+
+/// <summary>
+/// v1.9: one option of a MULTIPLE question – a real <see cref="CheckBox"/> (Space key, accessibility) painted like
+/// <see cref="OptionButton"/> but with a square box and a check mark.
+/// </summary>
+internal sealed class CheckOptionButton : CheckBox
+{
+    private bool _hover;
+
+    public CheckOptionButton(string letter, string text)
     {
-        Graphics g = pevent.Graphics;
-        bool hot = _hover && Enabled;
-        Color back = Checked ? Theme.PrimarySubtle : hot ? Theme.SurfaceAlt : Theme.Surface;
-        Color border = Checked ? Theme.Primary : hot ? Theme.BorderStrong : Theme.Border;
+        Letter = letter;
+        Text = text;
+        AutoSize = false;
+        AutoCheck = true;
+        UseMnemonic = false;
+        Margin = Padding.Empty;
+        Cursor = Cursors.Hand;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint
+               | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+    }
+
+    /// <summary>Letter added to <c>selected</c> when checked.</summary>
+    public string Letter { get; }
+
+    private int TextLeft => LogicalToDeviceUnits(44);
+
+    private int TextTop => LogicalToDeviceUnits(10);
+
+    public int MeasureHeight(int width) => OptionPainter.MeasureHeight(this, width, TextLeft, TextTop);
+
+    protected override void OnCheckedChanged(EventArgs e)
+    {
+        base.OnCheckedChanged(e);
+        Invalidate();
+    }
+
+    protected override void OnGotFocus(EventArgs e)
+    {
+        base.OnGotFocus(e);
+        Invalidate();
+    }
+
+    protected override void OnLostFocus(EventArgs e)
+    {
+        base.OnLostFocus(e);
+        Invalidate();
+    }
+
+    protected override void OnMouseEnter(EventArgs eventargs)
+    {
+        base.OnMouseEnter(eventargs);
+        _hover = true;
+        Invalidate();
+    }
+
+    protected override void OnMouseLeave(EventArgs eventargs)
+    {
+        base.OnMouseLeave(eventargs);
+        _hover = false;
+        Invalidate();
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs pevent)
+    {
+        // Everything is painted in OnPaint.
+    }
+
+    protected override void OnPaint(PaintEventArgs pevent)
+        => OptionPainter.Paint(this, pevent.Graphics, Checked, _hover, square: true, TextLeft, TextTop, Focused && ShowFocusCues);
+}
+
+/// <summary>Shared painting of <see cref="OptionButton"/> (round mark) and <see cref="CheckOptionButton"/> (square mark).</summary>
+internal static class OptionPainter
+{
+    public const TextFormatFlags TextFlags =
+        TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl
+        | TextFormatFlags.Left | TextFormatFlags.Top;
+
+    public static int MeasureHeight(ButtonBase c, int width, int textLeft, int textTop)
+    {
+        int textWidth = Math.Max(1, width - textLeft - c.LogicalToDeviceUnits(14));
+        Size text = TextRenderer.MeasureText(c.Text, c.Font, new Size(textWidth, int.MaxValue), TextFlags);
+        return Math.Max(c.LogicalToDeviceUnits(42), text.Height + textTop * 2);
+    }
+
+    public static void Paint(ButtonBase c, Graphics g, bool isChecked, bool hover, bool square, int textLeft, int textTop, bool showFocus)
+    {
+        Rectangle client = c.ClientRectangle;
+        bool hot = hover && c.Enabled;
+        Color back = isChecked ? Theme.PrimarySubtle : hot ? Theme.SurfaceAlt : Theme.Surface;
+        Color border = isChecked ? Theme.Primary : hot ? Theme.BorderStrong : Theme.Border;
 
         using (var backBrush = new SolidBrush(back))
         {
-            g.FillRectangle(backBrush, ClientRectangle);
+            g.FillRectangle(backBrush, client);
         }
 
-        BorderPainter.Draw(g, ClientRectangle, BorderSides.All, border);
-        if (Checked)
+        BorderPainter.Draw(g, client, BorderSides.All, border);
+        if (isChecked)
         {
-            BorderPainter.Draw(g, Rectangle.Inflate(ClientRectangle, -1, -1), BorderSides.All, border);
+            BorderPainter.Draw(g, Rectangle.Inflate(client, -1, -1), BorderSides.All, border);
         }
 
-        // Radio circle, aligned with the first text line.
-        int d = LogicalToDeviceUnits(16);
-        int cy = TextTop + Font.Height / 2;
-        var circle = new Rectangle(LogicalToDeviceUnits(16), cy - d / 2, d, d);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var fill = new SolidBrush(Theme.Surface))
+        // Mark (circle / square), aligned with the first text line.
+        int d = c.LogicalToDeviceUnits(16);
+        int cy = textTop + c.Font.Height / 2;
+        var mark = new Rectangle(c.LogicalToDeviceUnits(16), cy - d / 2, d, d);
+        float penWidth = Math.Max(1f, c.LogicalToDeviceUnits(1));
+        if (square)
         {
-            g.FillEllipse(fill, circle);
-        }
+            using (var fill = new SolidBrush(isChecked ? Theme.Primary : Theme.Surface))
+            {
+                g.FillRectangle(fill, mark);
+            }
 
-        using (var ring = new Pen(Checked ? Theme.Primary : Theme.TextSecondary, Math.Max(1f, LogicalToDeviceUnits(1))))
-        {
-            g.DrawEllipse(ring, circle);
+            BorderPainter.Draw(g, mark, BorderSides.All, isChecked ? Theme.Primary : Theme.TextSecondary);
+            if (isChecked)
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using var tick = new Pen(Color.White, Math.Max(2f, c.LogicalToDeviceUnits(2)));
+                g.DrawLines(tick, new[]
+                {
+                    new PointF(mark.X + d * 0.22f, mark.Y + d * 0.52f),
+                    new PointF(mark.X + d * 0.42f, mark.Y + d * 0.72f),
+                    new PointF(mark.X + d * 0.78f, mark.Y + d * 0.30f),
+                });
+            }
         }
-
-        if (Checked)
+        else
         {
-            int dot = LogicalToDeviceUnits(8);
-            using var dotBrush = new SolidBrush(Theme.Primary);
-            g.FillEllipse(dotBrush, circle.X + (d - dot) / 2, circle.Y + (d - dot) / 2, dot, dot);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var fill = new SolidBrush(Theme.Surface))
+            {
+                g.FillEllipse(fill, mark);
+            }
+
+            using (var ring = new Pen(isChecked ? Theme.Primary : Theme.TextSecondary, penWidth))
+            {
+                g.DrawEllipse(ring, mark);
+            }
+
+            if (isChecked)
+            {
+                int dot = c.LogicalToDeviceUnits(8);
+                using var dotBrush = new SolidBrush(Theme.Primary);
+                g.FillEllipse(dotBrush, mark.X + (d - dot) / 2, mark.Y + (d - dot) / 2, dot, dot);
+            }
         }
 
         g.SmoothingMode = SmoothingMode.None;
 
-        var textRect = new Rectangle(TextLeft, TextTop, Math.Max(1, Width - TextLeft - LogicalToDeviceUnits(14)), Math.Max(1, Height - TextTop));
-        TextRenderer.DrawText(g, Text, Font, textRect, Enabled ? Theme.Text : Theme.TextSecondary, TextFlags);
+        var textRect = new Rectangle(textLeft, textTop, Math.Max(1, c.Width - textLeft - c.LogicalToDeviceUnits(14)), Math.Max(1, c.Height - textTop));
+        TextRenderer.DrawText(g, c.Text, c.Font, textRect, c.Enabled ? Theme.Text : Theme.TextSecondary, TextFlags);
 
-        if (Focused && ShowFocusCues)
+        if (showFocus)
         {
-            ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -3, -3));
+            ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(client, -3, -3));
         }
     }
 }
 
 /// <summary>
-/// A question card: header ("Câu n" + answered state) and wrapped question text are painted;
-/// options are <see cref="OptionButton"/> children. Layout is manual (<see cref="LayoutFor"/>) so
-/// text wrapping follows the list width exactly.
+/// A question card: header ("Câu n" [+ "(x điểm)"] + answered state), wrapped question text, optional image and
+/// hint are painted; answers are child controls chosen by <see cref="ExamQuestion.Kind"/> (v1.9):
+/// SINGLE / TRUE_FALSE → <see cref="OptionButton"/>, MULTIPLE → <see cref="CheckOptionButton"/>,
+/// SHORT → a single-line <see cref="TextBox"/>. Layout is manual (<see cref="LayoutFor"/>) so text wrapping
+/// follows the list width exactly.
 /// </summary>
 internal sealed class QuestionBlock : Panel
 {
@@ -148,9 +257,23 @@ internal sealed class QuestionBlock : Panel
     private const TextFormatFlags HeaderFlags =
         TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
 
-    private readonly OptionButton[] _options;
+    /// <summary>Max image height in logical (96 DPI) pixels.</summary>
+    private const int ImageMaxHeight = 320;
+
+    // Cached bitmap is capped so an exam with many images stays within the RAM budget (drawn scaled).
+    private const int ImageCacheMaxWidth = 1280;
+    private const int ImageCacheMaxHeight = 640;
+
+    private readonly OptionButton[] _options = Array.Empty<OptionButton>();
+    private readonly CheckOptionButton[] _checks = Array.Empty<CheckOptionButton>();
+    private readonly TextBox? _textBox;
+    private readonly string? _hint;
+    private readonly string? _pointsText;
+    private Bitmap? _image;
     private Rectangle _headerRect;
     private Rectangle _questionRect;
+    private Rectangle _imageRect;
+    private Rectangle _hintRect;
     private bool _isCurrent;
     private bool _suppressEvents;
 
@@ -165,19 +288,62 @@ internal sealed class QuestionBlock : Panel
         Font = Theme.BodyLarge;
         Margin = Padding.Empty;
 
-        _options = new OptionButton[question.Options.Count];
-        for (int i = 0; i < _options.Length; i++)
+        _pointsText = PointsLabel(question.EffectivePoints);
+
+        switch (question.Kind)
         {
-            var option = new OptionButton(ExamQuestion.LetterFor(question.Options[i], i), question.Options[i]);
-            option.CheckedChanged += OnOptionCheckedChanged;
-            option.MouseDown += (_, _) => BlockActivated?.Invoke(this);
-            _options[i] = option;
-            Controls.Add(option);
+            case QuestionKind.Multiple:
+                _hint = "Chọn tất cả đáp án đúng";
+                _checks = new CheckOptionButton[question.Options.Count];
+                for (int i = 0; i < _checks.Length; i++)
+                {
+                    var check = new CheckOptionButton(ExamQuestion.LetterFor(question.Options[i], i), question.Options[i]);
+                    check.CheckedChanged += OnCheckCheckedChanged;
+                    check.MouseDown += (_, _) => BlockActivated?.Invoke(this);
+                    _checks[i] = check;
+                    Controls.Add(check);
+                }
+
+                break;
+
+            case QuestionKind.Short:
+                _hint = "Nhập câu trả lời";
+                _textBox = new TextBox
+                {
+                    MaxLength = ExamSession.MaxTextAnswerLength,
+                    Font = Theme.BodyLarge,
+                    BorderStyle = BorderStyle.FixedSingle,
+                    PlaceholderText = $"Tối đa {ExamSession.MaxTextAnswerLength} ký tự",
+                    Margin = Padding.Empty,
+                };
+                _textBox.TextChanged += OnTextChanged;
+                _textBox.Enter += (_, _) => BlockActivated?.Invoke(this);
+                Controls.Add(_textBox);
+                break;
+
+            default: // SINGLE, TRUE_FALSE
+                _options = new OptionButton[question.Options.Count];
+                for (int i = 0; i < _options.Length; i++)
+                {
+                    var option = new OptionButton(ExamQuestion.LetterFor(question.Options[i], i), question.Options[i]);
+                    option.CheckedChanged += OnOptionCheckedChanged;
+                    option.MouseDown += (_, _) => BlockActivated?.Invoke(this);
+                    _options[i] = option;
+                    Controls.Add(option);
+                }
+
+                break;
         }
+
+        _image = LoadImage(question);
     }
 
     public event Action<QuestionBlock>? BlockActivated;
 
+    /// <summary>
+    /// The student changed the answer: a letter (SINGLE / TRUE_FALSE), the checked letters in display order
+    /// (MULTIPLE, "" = none) or the typed text (SHORT, raw – <see cref="ExamSession"/> normalises it).
+    /// </summary>
     public event Action<QuestionBlock, string>? AnswerSelected;
 
     public int Index { get; }
@@ -185,6 +351,14 @@ internal sealed class QuestionBlock : Panel
     public ExamQuestion Question { get; }
 
     public string? SelectedLetter => _options.FirstOrDefault(o => o.Checked)?.Letter;
+
+    /// <summary>What the controls currently show as answered (header "Đã trả lời").</summary>
+    public bool HasAnswer => Question.Kind switch
+    {
+        QuestionKind.Multiple => _checks.Any(c => c.Checked),
+        QuestionKind.Short => !string.IsNullOrWhiteSpace(_textBox?.Text),
+        _ => SelectedLetter != null,
+    };
 
     public bool IsCurrent
     {
@@ -199,16 +373,47 @@ internal sealed class QuestionBlock : Panel
         }
     }
 
-    /// <summary>Shows <paramref name="letter"/> as selected without raising <see cref="AnswerSelected"/>.</summary>
-    public void SetSelected(string? letter)
+    /// <summary>"(2 điểm)" / "(0,5 điểm)" when the weight is not 1; null otherwise.</summary>
+    internal static string? PointsLabel(double points)
+        => Math.Abs(points - 1d) < 1e-9
+            ? null
+            : $"({points.ToString("0.##", CultureInfo.GetCultureInfo("vi-VN"))} điểm)";
+
+    /// <summary>
+    /// Shows the stored answer (letter / letters / text, null = blank) without raising <see cref="AnswerSelected"/>.
+    /// </summary>
+    public void SetSelected(string? answer)
     {
         _suppressEvents = true;
         try
         {
-            OptionButton? match = letter == null ? null : _options.FirstOrDefault(o => o.Letter == letter);
-            foreach (OptionButton option in _options)
+            switch (Question.Kind)
             {
-                option.Checked = ReferenceEquals(option, match);
+                case QuestionKind.Multiple:
+                    foreach (CheckOptionButton check in _checks)
+                    {
+                        check.Checked = answer != null && answer.Contains(check.Letter, StringComparison.Ordinal);
+                    }
+
+                    break;
+
+                case QuestionKind.Short:
+                    // Không ghi đè khi chỉ khác khoảng trắng đầu/cuối (đang gõ) để con trỏ không nhảy.
+                    if (_textBox != null && !string.Equals(_textBox.Text.Trim(), answer ?? string.Empty, StringComparison.Ordinal))
+                    {
+                        _textBox.Text = answer ?? string.Empty;
+                    }
+
+                    break;
+
+                default:
+                    OptionButton? match = answer == null ? null : _options.FirstOrDefault(o => o.Letter == answer);
+                    foreach (OptionButton option in _options)
+                    {
+                        option.Checked = ReferenceEquals(option, match);
+                    }
+
+                    break;
             }
         }
         finally
@@ -233,15 +438,47 @@ internal sealed class QuestionBlock : Panel
         _questionRect = new Rectangle(pad, y, textWidth, question.Height);
         y = _questionRect.Bottom + LogicalToDeviceUnits(16);
 
+        _imageRect = Rectangle.Empty;
+        if (_image != null)
+        {
+            (int iw, int ih) = ExamImage.FitSize(_image.Width, _image.Height, textWidth, LogicalToDeviceUnits(ImageMaxHeight), DeviceDpi / 96d);
+            _imageRect = new Rectangle(pad, y, iw, ih);
+            y = _imageRect.Bottom + LogicalToDeviceUnits(16);
+        }
+
+        _hintRect = Rectangle.Empty;
+        if (_hint != null)
+        {
+            _hintRect = new Rectangle(pad, y, textWidth, Theme.Small.Height);
+            y = _hintRect.Bottom + LogicalToDeviceUnits(8);
+        }
+
         int gap = LogicalToDeviceUnits(8);
+        int count = 0;
         foreach (OptionButton option in _options)
         {
             int h = option.MeasureHeight(textWidth);
             option.SetBounds(pad, y, textWidth, h);
             y += h + gap;
+            count++;
         }
 
-        if (_options.Length > 0)
+        foreach (CheckOptionButton check in _checks)
+        {
+            int h = check.MeasureHeight(textWidth);
+            check.SetBounds(pad, y, textWidth, h);
+            y += h + gap;
+            count++;
+        }
+
+        if (_textBox != null)
+        {
+            _textBox.SetBounds(pad, y, textWidth, _textBox.PreferredHeight);
+            y += _textBox.Height + gap;
+            count++;
+        }
+
+        if (count > 0)
         {
             y -= gap;
         }
@@ -268,13 +505,99 @@ internal sealed class QuestionBlock : Panel
             g.FillRectangle(accent, 0, 0, LogicalToDeviceUnits(3), Height);
         }
 
-        TextRenderer.DrawText(g, $"Câu {Index + 1}", Theme.Heading3, _headerRect, Theme.Primary, HeaderFlags | TextFormatFlags.Left);
+        string title = $"Câu {Index + 1}";
+        TextRenderer.DrawText(g, title, Theme.Heading3, _headerRect, Theme.Primary, HeaderFlags | TextFormatFlags.Left);
+        if (_pointsText != null)
+        {
+            int titleWidth = TextRenderer.MeasureText(g, title, Theme.Heading3, _headerRect.Size, HeaderFlags).Width;
+            int x = _headerRect.X + titleWidth + LogicalToDeviceUnits(4);
+            var pointsRect = new Rectangle(x, _headerRect.Y, Math.Max(1, _headerRect.Right - x), _headerRect.Height);
+            TextRenderer.DrawText(g, _pointsText, Theme.Small, pointsRect, Theme.TextSecondary, HeaderFlags | TextFormatFlags.Left);
+        }
 
-        bool answered = SelectedLetter != null;
+        bool answered = HasAnswer;
         TextRenderer.DrawText(g, answered ? "Đã trả lời" : "Chưa trả lời", Theme.Small, _headerRect,
             answered ? Theme.Success : Theme.TextSecondary, HeaderFlags | TextFormatFlags.Right);
 
         TextRenderer.DrawText(g, Question.Question, Theme.BodyLarge, _questionRect, Theme.Text, QuestionFlags);
+
+        if (_image != null && !_imageRect.IsEmpty)
+        {
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.DrawImage(_image, _imageRect);
+            g.InterpolationMode = InterpolationMode.Default;
+            g.PixelOffsetMode = PixelOffsetMode.Default;
+            BorderPainter.Draw(g, _imageRect, BorderSides.All, Theme.Border);
+        }
+
+        if (_hint != null && !_hintRect.IsEmpty)
+        {
+            TextRenderer.DrawText(g, _hint, Theme.Small, _hintRect, Theme.TextSecondary,
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _image?.Dispose();
+            _image = null;
+        }
+
+        base.Dispose(disposing);
+    }
+
+    /// <summary>
+    /// v1.9: decodes the question's data URL (png/jpeg, ≤ 512 KB, ≤ 4096 px per side) into a capped bitmap.
+    /// Invalid / oversize → no image (logged at Debug); the question itself is still shown.
+    /// </summary>
+    private static Bitmap? LoadImage(ExamQuestion question)
+    {
+        if (question.Image == null)
+        {
+            return null;
+        }
+
+        if (!ExamImage.TryDecodeDataUrl(question.Image, out byte[] bytes, out string? error))
+        {
+            Log.Debug($"Exam question {question.Id}: image skipped ({error})");
+            return null;
+        }
+
+        try
+        {
+            using var stream = new MemoryStream(bytes, writable: false);
+            using Image source = Image.FromStream(stream, useEmbeddedColorManagement: false, validateImageData: false);
+            if (source.Width > ExamImage.MaxPixelDimension || source.Height > ExamImage.MaxPixelDimension)
+            {
+                Log.Debug($"Exam question {question.Id}: image skipped ({source.Width}x{source.Height} px too large)");
+                return null;
+            }
+
+            (int w, int h) = ExamImage.FitSize(source.Width, source.Height, ImageCacheMaxWidth, ImageCacheMaxHeight);
+            var bitmap = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            try
+            {
+                using Graphics g = Graphics.FromImage(bitmap);
+                g.Clear(Theme.Surface); // PNG trong suốt → nền thẻ câu hỏi
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.DrawImage(source, new Rectangle(0, 0, w, h));
+                return bitmap;
+            }
+            catch
+            {
+                bitmap.Dispose();
+                throw;
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or ExternalException or OutOfMemoryException or InvalidOperationException)
+        {
+            Log.Debug($"Exam question {question.Id}: image skipped ({ex.GetType().Name}: {ex.Message})");
+            return null;
+        }
     }
 
     private void OnOptionCheckedChanged(object? sender, EventArgs e)
@@ -288,6 +611,24 @@ internal sealed class QuestionBlock : Panel
         if (!_suppressEvents)
         {
             AnswerSelected?.Invoke(this, option.Letter);
+        }
+    }
+
+    private void OnCheckCheckedChanged(object? sender, EventArgs e)
+    {
+        Invalidate();
+        if (!_suppressEvents)
+        {
+            AnswerSelected?.Invoke(this, string.Concat(_checks.Where(c => c.Checked).Select(c => c.Letter)));
+        }
+    }
+
+    private void OnTextChanged(object? sender, EventArgs e)
+    {
+        Invalidate(_headerRect);
+        if (!_suppressEvents && _textBox != null)
+        {
+            AnswerSelected?.Invoke(this, _textBox.Text);
         }
     }
 }

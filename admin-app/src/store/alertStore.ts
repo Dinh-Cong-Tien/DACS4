@@ -1,5 +1,8 @@
 import { create } from 'zustand';
-import type { AlertEvent, ResourceAlert, ResourceAlertEvent } from '../api/types';
+import type { AlertEvent, ResourceAlert, ResourceAlertEvent, RiskLevel } from '../api/types';
+import { isSilentAlert } from '../lib/integrity';
+import type { UsbEvent } from '../lib/computerEvents';
+import { isUsbAlert, usbClassLabel, type UsbMark } from '../lib/usb';
 import { onBeforeLogout } from './authStore';
 
 export interface ActiveAlert extends AlertEvent {
@@ -14,8 +17,15 @@ export interface ResourceFeedItem {
   receivedAt: number;
 }
 
-/** Mục trong chuông: vi phạm ca thi hoặc cảnh báo tài nguyên. */
-export type FeedItem = ({ kind: 'exam' } & ActiveAlert) | ({ kind: 'resource' } & ResourceFeedItem);
+/** v1.12: cắm thiết bị USB (mức WARN / CRIT) trong chuông. */
+export interface UsbFeedItem {
+  key: string;
+  event: UsbEvent;
+  receivedAt: number;
+}
+
+/** Mục trong chuông: vi phạm ca thi, cảnh báo tài nguyên hoặc thiết bị USB (v1.12). */
+export type FeedItem = ({ kind: 'exam' } & ActiveAlert) | ({ kind: 'resource' } & ResourceFeedItem) | ({ kind: 'usb' } & UsbFeedItem);
 
 const FEED_MAX = 50;
 
@@ -79,11 +89,12 @@ export function seedResourceAlerts(
   return { list: next, unread: unread + add.filter((a) => !a.acknowledgedBy).length };
 }
 
-/** Gộp vi phạm ca thi + cảnh báo tài nguyên, mới nhất trước. */
-export function mergeFeed(exam: ActiveAlert[], resource: ResourceFeedItem[], limit = FEED_MAX): FeedItem[] {
+/** Gộp vi phạm ca thi + cảnh báo tài nguyên + thiết bị USB, mới nhất trước. */
+export function mergeFeed(exam: ActiveAlert[], resource: ResourceFeedItem[], limit = FEED_MAX, usb: UsbFeedItem[] = []): FeedItem[] {
   const all: FeedItem[] = [
     ...exam.map((a) => ({ kind: 'exam' as const, ...a })),
     ...resource.map((r) => ({ kind: 'resource' as const, ...r })),
+    ...usb.map((u) => ({ kind: 'usb' as const, ...u })),
   ];
   return all.sort((a, b) => b.receivedAt - a.receivedAt).slice(0, limit);
 }
@@ -102,6 +113,14 @@ interface AlertState {
   unread: number;
   /** computerId → thời điểm vi phạm gần nhất (ms) – thẻ nhấp nháy đỏ 60s. */
   flashing: Record<number, number>;
+  /** v1.12: cắm thiết bị USB mức WARN / CRIT nhận trong phiên – tối đa 50, mới nhất trước. */
+  usb: UsbFeedItem[];
+  /** v1.12: computerId → lần cắm USB gần nhất (huy hiệu thẻ máy 10 phút). */
+  usbMarks: Record<number, UsbMark>;
+  /** v1.15: computerId → điểm / mức rủi ro mới nhất (từ `riskLevel` trong alerts) – huy hiệu "Rủi ro cao/TB" trên thẻ máy. */
+  risk: Record<number, RiskMark>;
+  /** v1.12: sự kiện USB từ /topic/computers/events. Trả true khi là mục mới cần thông báo. */
+  pushUsb: (e: UsbEvent) => boolean;
   push: (a: AlertEvent) => void;
   pushResource: (e: ResourceAlertEvent) => void;
   /** Nạp cảnh báo đang mở từ REST (xem `seedResourceAlerts`). */
@@ -109,6 +128,13 @@ interface AlertState {
   dismiss: (key: string) => void;
   dismissAll: () => void;
   markRead: () => void;
+}
+
+export interface RiskMark {
+  examId: number;
+  level: RiskLevel;
+  score: number | null;
+  at: number;
 }
 
 const FLASH_MS = 60_000;
@@ -138,6 +164,22 @@ export const useAlerts = create<AlertState>((set) => ({
   resource: [],
   unread: 0,
   flashing: {},
+  usb: [],
+  usbMarks: {},
+  risk: {},
+  pushUsb: (e) => {
+    if (!isUsbAlert(e)) return false;
+    const key = `usb:${e.computerId}:${e.at}:${e.name ?? ''}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    const now = Date.now();
+    set((s) => ({
+      usb: [{ key, event: e, receivedAt: now }, ...s.usb].slice(0, FEED_MAX),
+      unread: s.unread + 1,
+      usbMarks: { ...s.usbMarks, [e.computerId]: { severity: e.severity as 'WARN' | 'CRIT', at: now, label: usbClassLabel(e.deviceClass) } },
+    }));
+    return true;
+  },
   pushResource: (e) =>
     set((s) => {
       if (e.event === 'RESOLVED') closedResource.add(e.alert.id);
@@ -153,6 +195,13 @@ export const useAlerts = create<AlertState>((set) => ({
     const key = `${a.examId}:${a.computerId}:${a.violationType}:${a.detectedAt}`;
     if (seen.has(key)) return;
     seen.add(key);
+    // v1.15: điểm rủi ro mới của máy (cả vi phạm INFO cũng có thể gửi kèm).
+    if (a.riskLevel) {
+      const mark: RiskMark = { examId: a.examId, level: a.riskLevel, score: a.riskScore ?? null, at: Date.now() };
+      set((s) => ({ risk: { ...s.risk, [a.computerId]: mark } }));
+    }
+    // v1.15: vi phạm INFO (chỉ ghi nhận, vd. quét lúc phát đề) → không hú còi, không popup, không nhấp nháy thẻ.
+    if (isSilentAlert(a)) return;
     playAlarm();
     const item = { ...a, key, receivedAt: Date.now() };
     set((s) => ({
@@ -178,5 +227,8 @@ export const useAlerts = create<AlertState>((set) => ({
 // Đăng xuất → không để cảnh báo/thẻ nhấp nháy của phiên trước hiện lại cho người đăng nhập sau.
 onBeforeLogout(() => {
   closedResource.clear();
-  useAlerts.setState({ alerts: [], history: [], resource: [], unread: 0, flashing: {} });
+  useAlerts.setState({ alerts: [], history: [], resource: [], unread: 0, flashing: {}, usb: [], usbMarks: {}, risk: {} });
 });
+
+/** v1.15: mức rủi ro mới nhất của 1 máy (undefined = chưa có). */
+export const useRiskOf = (computerId: number) => useAlerts((s) => s.risk[computerId]);

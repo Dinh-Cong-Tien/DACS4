@@ -1,0 +1,65 @@
+{
+  "pickCount": 6,
+  "questions": [
+    {
+      "id": 1,
+      "type": "SINGLE",
+      "question": "Giao thức nào cung cấp kết nối tin cậy ở tầng Transport?",
+      "options": ["A. UDP", "B. TCP", "C. IP", "D. ICMP"],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "id": 2,
+      "type": "SINGLE",
+      "question": "Địa chỉ 192.168.1.0/24 có tối đa bao nhiêu địa chỉ host sử dụng được?",
+      "options": ["A. 254", "B. 255", "C. 256", "D. 128"],
+      "correctAnswer": "A",
+      "points": 1.5
+    },
+    {
+      "id": 3,
+      "type": "MULTIPLE",
+      "question": "Chọn TẤT CẢ các giao thức thuộc tầng Transport (chọn đúng và đủ mới được điểm).",
+      "options": ["A. TCP", "B. IP", "C. UDP", "D. ARP"],
+      "correctAnswer": "AC",
+      "points": 2
+    },
+    {
+      "id": 4,
+      "type": "MULTIPLE",
+      "question": "Những thiết bị nào hoạt động ở tầng 3 (Network) của mô hình OSI?",
+      "options": ["A. Router", "B. Hub", "C. Switch lớp 3", "D. Repeater"],
+      "correctAnswer": "AC",
+      "points": 2
+    },
+    {
+      "id": 5,
+      "type": "TRUE_FALSE",
+      "question": "Địa chỉ IPv4 có độ dài 32 bit.",
+      "correctAnswer": "A",
+      "points": 0.5
+    },
+    {
+      "id": 6,
+      "type": "TRUE_FALSE",
+      "question": "Dải địa chỉ Multicast IPv4 thuộc lớp C.",
+      "correctAnswer": "B",
+      "points": 0.5
+    },
+    {
+      "id": 7,
+      "type": "SHORT",
+      "question": "Cổng mặc định của giao thức HTTPS là bao nhiêu?",
+      "correctAnswer": ["443", "cổng 443"],
+      "points": 1
+    },
+    {
+      "id": 8,
+      "type": "SHORT",
+      "question": "Viết tắt của giao thức cấp phát địa chỉ IP động cho máy trạm?",
+      "correctAnswer": "DHCP",
+      "points": 1
+    }
+  ]
+}

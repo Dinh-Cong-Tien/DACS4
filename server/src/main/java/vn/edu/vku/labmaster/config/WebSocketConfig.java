@@ -45,7 +45,23 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         // Server → Admin: frame remote Base64 ~100KB × 15 fps. Mặc định 512KB sẽ đóng WebSocket của Admin mạng chậm.
         registration.setSendBufferSizeLimit(4 * 1024 * 1024)
                 .setSendTimeLimit(10_000)
-                .setMessageSizeLimit(64 * 1024);
+                // v1.12: Admin → Server có thể mang clipboard ≤ 65 536 ký tự (docs/03 17.4) – JSON UTF-8 tới ~400 KB
+                .setMessageSizeLimit(INBOUND_LIMIT_BYTES);
+    }
+
+    /** v1.12: giới hạn 1 frame STOMP Admin → Server (trước là 64 KB – không đủ cho clipboard 65 536 ký tự). */
+    public static final int INBOUND_LIMIT_BYTES = 512 * 1024;
+
+    /**
+     * v1.12: bộ đệm tin nhắn văn bản của container WebSocket (Tomcat mặc định 8 KB; Spring STOMP không nhận tin nhắn
+     * từng phần → tin lớn hơn bộ đệm làm đóng kết nối 1009). Đặt bằng giới hạn STOMP ở trên.
+     */
+    @org.springframework.context.annotation.Bean
+    public org.springframework.web.socket.server.standard.ServletServerContainerFactoryBean webSocketContainer() {
+        var f = new org.springframework.web.socket.server.standard.ServletServerContainerFactoryBean();
+        f.setMaxTextMessageBufferSize(INBOUND_LIMIT_BYTES);
+        f.setMaxBinaryMessageBufferSize(INBOUND_LIMIT_BYTES);
+        return f;
     }
 
     @Override

@@ -21,6 +21,7 @@ public sealed class InputSimulator
     private const uint MOUSEEVENTF_MIDDLEDOWN = 0x0020;
     private const uint MOUSEEVENTF_MIDDLEUP = 0x0040;
     private const uint MOUSEEVENTF_WHEEL = 0x0800;
+    private const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
     private const uint MOUSEEVENTF_ABSOLUTE = 0x8000;
     private const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
     private const uint KEYEVENTF_KEYUP = 0x0002;
@@ -28,6 +29,12 @@ public sealed class InputSimulator
     private readonly object _gate = new();
     private readonly HashSet<KeyCodeMap.VirtualKey> _keysDown = new();
     private readonly HashSet<int> _buttonsDown = new();
+
+    /// <summary>
+    /// v1.12: the display being streamed (docs/04 §17). Set → normalised coordinates map onto that display of the
+    /// virtual desktop (MOUSEEVENTF_VIRTUALDESK); null / returns null → the primary screen as before.
+    /// </summary>
+    public Func<InputTarget?>? TargetProvider { get; set; }
 
     public void Handle(byte[] payload)
     {
@@ -92,9 +99,30 @@ public sealed class InputSimulator
 
     private void HandleMouse(InputEventPayload e)
     {
-        int dx = ToAbsolute(e.X);
-        int dy = ToAbsolute(e.Y);
-        const uint move = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+        int dx;
+        int dy;
+        uint move = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+        InputTarget? target = null;
+        try
+        {
+            target = TargetProvider?.Invoke();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            Log.Debug("Remote input target unavailable: " + ex.Message);
+        }
+
+        if (target is { } t && t.VirtualDesk.Width > 1 && t.VirtualDesk.Height > 1)
+        {
+            (dx, dy) = RemoteMonitors.MapInput(e.X, e.Y, t.Monitor, t.VirtualDesk);
+            move |= MOUSEEVENTF_VIRTUALDESK;
+        }
+        else
+        {
+            dx = ToAbsolute(e.X);
+            dy = ToAbsolute(e.Y);
+        }
+
         switch (e.Action)
         {
             case "move":

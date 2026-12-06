@@ -82,7 +82,7 @@ class ExamLogicTest {
         assertThat(node.path("examId").asInt()).isEqualTo(7);
         assertThat(node.path("remainingSeconds").asInt()).isEqualTo(900);
         assertThat(node.path("questions")).hasSize(5);
-        assertThat(node.path("questions").get(0).fieldNames()).toIterable().containsExactlyInAnyOrder("id", "question", "options");
+        assertThat(node.path("questions").get(0).fieldNames()).toIterable().containsExactlyInAnyOrder("id", "question", "options", "type", "points");
     }
 
     @Test

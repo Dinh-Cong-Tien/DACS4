@@ -13,8 +13,11 @@ import { enqueueRemote, holdRemote } from '../lib/remoteSession';
 import { loadSettings, saveSettings } from '../lib/settings';
 import { pickBroadcastNic } from '../lib/subnet';
 import { JpegEncoderPool } from '../lib/jpegEncoderPool';
+import { frameSizeFor, initialRate, nextRate, type RateState, type RxSample } from '../lib/broadcastRate';
 import { onBeforeLogout, useAuth } from './authStore';
 import { onStatusChange, useComputers } from './computerStore';
+import type { CaptureChoice, CaptureKind } from '../lib/captureSources';
+import { toast } from '../components/ui';
 
 type Phase = 'idle' | 'starting' | 'live' | 'stopping';
 
@@ -46,7 +49,15 @@ interface BroadcastState {
   group: string;
   port: number;
   error: string | null;
-  conflict: { ownerUsername: string; roomId: number; forRoom: number; forTargets: number[] | null; forSource: ShowcaseSource | null } | null;
+  conflict: {
+    ownerUsername: string;
+    roomId: number;
+    forRoom: number;
+    forTargets: number[] | null;
+    forSource: ShowcaseSource | null;
+    /** v1.11: nguồn TEACHER đã chọn (bắt đầu lại sau khi dừng phiên của người khác). */
+    forCapture?: CaptureChoice | null;
+  } | null;
   /** Xem trước nguồn TEACHER. */
   stream: MediaStream | null;
   /** Xem trước nguồn STUDENT (canvas 1920×1080 đã letterbox). */
@@ -55,9 +66,25 @@ interface BroadcastState {
   serverActive: BroadcastEvent | null;
   /** v1.7: tạm dừng hình – máy sinh viên giữ khung hình cuối (kèm dòng "Tạm dừng"), vẫn bị khóa thao tác. */
   paused: boolean;
+  /** v1.11 (docs/06 Mục 9.2): nguồn TEACHER là màn hình hay 1 cửa sổ (null khi nguồn STUDENT / chưa phát). */
+  captureKind: CaptureKind | null;
+  captureName: string | null;
+  /** Màn hình đang trình chiếu – lớp bút vẽ phủ đúng màn hình này. */
+  captureDisplayId: string | null;
+  /** v1.11 (Mục 9.3): lớp bút vẽ đang mở. */
+  penOpen: boolean;
 }
 
-const IDLE_SOURCE = { source: 'TEACHER' as BroadcastSource, sourceComputerId: null, sourceName: null, sourceStalled: false, previewCanvas: null };
+const IDLE_SOURCE = {
+  source: 'TEACHER' as BroadcastSource,
+  sourceComputerId: null,
+  sourceName: null,
+  sourceStalled: false,
+  previewCanvas: null,
+  captureKind: null,
+  captureName: null,
+  captureDisplayId: null,
+};
 
 export const useBroadcast = create<BroadcastState>(() => ({
   phase: 'idle',
@@ -78,6 +105,7 @@ export const useBroadcast = create<BroadcastState>(() => ({
   stream: null,
   serverActive: null,
   paused: false,
+  penOpen: false,
 }));
 
 /** v1.7: tạm dừng / tiếp tục hình khi đang trình chiếu (giảng viên thao tác riêng mà sinh viên không thấy). */
@@ -105,7 +133,13 @@ const BUDGET_BYTES_PER_SEC = 2560 * 1024;
 const REMOTE_BUDGET_BYTES_PER_SEC = 1024 * 1024;
 /** Số máy đang được gửi thẳng (main process trả về khi bắt đầu / đồng bộ danh sách máy). */
 let remoteTargets = 0;
-const budget = () => (remoteTargets > 0 ? REMOTE_BUDGET_BYTES_PER_SEC : BUDGET_BYTES_PER_SEC);
+/** v1.8.8: trần theo loại mạng (LAN / có máy khác mạng). */
+const maxBudget = () => (remoteTargets > 0 ? REMOTE_BUDGET_BYTES_PER_SEC : BUDGET_BYTES_PER_SEC);
+/** v1.8.8: bộ điều tiết theo phản hồi máy nhận (lib/broadcastRate.ts) – ngân sách thật = min(trần, điều tiết). */
+let rate: RateState = initialRate(BUDGET_BYTES_PER_SEC);
+let sentHist: number[] = [];
+let rateTick = 0;
+const budget = () => Math.min(maxBudget(), rate.budget);
 const setRemote = (n: number | void) => {
   remoteTargets = typeof n === 'number' ? n : 0;
 };
@@ -142,22 +176,88 @@ export const NOT_DESKTOP =
 
 const bridge = () => (typeof window !== 'undefined' ? window.labmaster : undefined);
 
-async function captureScreen(): Promise<MediaStream> {
+/** v1.11: nguồn TEACHER chọn gần nhất (dùng lại khi "Chiếu màn hình của tôi" từ nguồn STUDENT). */
+let lastCapture: CaptureChoice | null = null;
+
+/**
+ * Chụp nguồn TEACHER. `choice` = màn hình / cửa sổ chọn trong hộp chọn (v1.11); không có → màn hình chính như cũ.
+ * Cửa sổ: Chrome tự co giữ tỉ lệ trong maxWidth×maxHeight; khung phát vẽ letterbox, không phóng to (fitWindow).
+ */
+async function captureScreen(choice: CaptureChoice | null): Promise<{ stream: MediaStream; capture: CaptureChoice }> {
   const b = bridge();
   if (!b) throw new Error(NOT_DESKTOP);
-  const id = await b.getPrimaryScreenSourceId();
-  return navigator.mediaDevices.getUserMedia({
-    audio: false,
-    video: {
-      mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id, maxWidth: BC_W, maxHeight: BC_H, maxFrameRate: BC_FPS },
-    } as any,
+  const capture: CaptureChoice = choice ?? { id: await b.getPrimaryScreenSourceId(), name: '', kind: 'screen' };
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: capture.id, maxWidth: BC_W, maxHeight: BC_H, maxFrameRate: BC_FPS },
+      } as any,
+    });
+    return { stream, capture };
+  } catch (e) {
+    if (capture.kind === 'window') throw new Error(`Không chụp được cửa sổ “${capture.name}” – có thể cửa sổ vừa đóng. Hãy chọn lại nguồn trình chiếu.`);
+    throw e;
+  }
+}
+
+/** Khung phát hiện tại (1920×1080 / 1280×720) – nguồn cửa sổ vẽ letterbox theo kích thước này. */
+let frameRef = { w: BC_W, h: BC_H };
+const screenSource = (stream: MediaStream, capture: CaptureChoice) =>
+  new ScreenFrameSource(stream, capture.kind === 'window' ? () => frameRef : undefined);
+
+/** Nguồn TEACHER mất (đóng cửa sổ đang chiếu / rút màn hình) → tự dừng trình chiếu + báo. */
+function watchTrackEnded(stream: MediaStream, capture: CaptureChoice) {
+  stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+    if (get().stream !== stream) return; // đã đổi nguồn
+    if (capture.kind === 'window') toast('warning', 'Cửa sổ trình chiếu đã đóng', `Đã tự dừng trình chiếu “${capture.name}”.`);
+    void stopBroadcast(true);
   });
+}
+
+/** v1.11: dữ liệu state của nguồn TEACHER. */
+const captureState = (c: CaptureChoice | null) => ({
+  captureKind: c?.kind ?? null,
+  captureName: c?.name || null,
+  captureDisplayId: c?.kind === 'screen' ? c.displayId ?? null : null,
+});
+
+// ---------------- v1.11 (docs/06 Mục 9.3): bút vẽ chú thích ----------------
+
+/** Bút vẽ dùng được: đang phát màn hình của giáo viên (toàn màn hình, không phải cửa sổ / máy sinh viên). */
+export const penAvailable = (s: Pick<BroadcastState, 'phase' | 'source' | 'captureKind'>) =>
+  s.phase === 'live' && s.source === 'TEACHER' && s.captureKind === 'screen' && !!bridge()?.overlayOpen;
+
+export async function togglePen() {
+  const st = get();
+  const b = bridge();
+  if (st.penOpen) {
+    closePen();
+    return;
+  }
+  if (!penAvailable(st) || !b?.overlayOpen) return;
+  try {
+    await b.overlayOpen(st.captureDisplayId ?? undefined);
+    if (get().phase === 'live') set({ penOpen: true });
+    else void b.overlayClose?.();
+  } catch (e) {
+    toast('error', 'Không mở được bút vẽ', (e as Error).message);
+  }
+}
+
+function closePen() {
+  if (!get().penOpen) return;
+  set({ penOpen: false });
+  void bridge()?.overlayClose?.()?.catch(() => {});
 }
 
 /** Mở luồng Remote của máy nguồn (subscribe trước rồi mới remote/start, như RemoteDesktopModal). */
 async function openRemoteFeed(id: number): Promise<RemoteFeed> {
   const src = new RemoteJpegFrameSource(BC_W, BC_H);
-  const unsub = realtime.subscribe(`/topic/remote/${id}`, (f: RemoteFrame) => src.push(f.jpegBase64));
+  const unsub = realtime.subscribe(`/topic/remote/${id}`, (f: RemoteFrame) => {
+    realtime.ackFrame(id); // v1.8.7: luồng hình độ trễ thấp (RemoteFrameFlow); Server cũ → tự tắt
+    src.push(f.jpegBase64);
+  });
   const release = holdRemote(id);
   // Máy nguồn rớt mạng rồi vào lại → gọi lại start (Server cũng tự gửi lại START_REMOTE khi còn người xem).
   const offStatus = onStatusChange((e, prev) => {
@@ -245,6 +345,28 @@ function stopPipeline() {
   sent = [];
   detector.reset();
   pausedFrame = null;
+  closePen(); // v1.11: dừng trình chiếu → đóng lớp bút vẽ + thanh công cụ
+}
+
+/**
+ * v1.8.8: lấy báo cáo nhận hình của các máy đang được chiếu (bỏ máy nguồn, máy "không có tín hiệu" – đó là lỗi đường đi /
+ * tường lửa, không phải nghẽn, giảm tốc cũng không giúp) → điều chỉnh ngân sách (lib/broadcastRate.ts).
+ */
+function adjustRate() {
+  const st = get();
+  if (st.phase !== 'live' || st.paused) return;
+  const samples: RxSample[] = [];
+  for (const c of Object.values(useComputers.getState().computers)) {
+    if (c.id === st.sourceComputerId || (st.targets != null && !st.targets.includes(c.id))) continue;
+    const rx = c.broadcastRx;
+    if (!rx || rx.state === 'NO_SIGNAL') continue;
+    samples.push({ fps: rx.fps, lossPercent: rx.lossPercent, at: rx.at });
+  }
+  const sentFps = sentHist.length ? sentHist.reduce((a, b) => a + b, 0) / sentHist.length : 0;
+  const before = budget();
+  rate = nextRate(rate, maxBudget(), samples, sentFps, Date.now());
+  const after = budget();
+  if (after !== before) console.info(`[broadcast] điều tiết theo máy nhận: ${Math.round(before / 1024)} → ${Math.round(after / 1024)} KB/s`);
 }
 
 /** v1.8.3: bộ nén JPEG song song (null = nén trên luồng chính như cũ). */
@@ -259,7 +381,11 @@ function startFrameLoop(src: FrameSource) {
   pool = JpegEncoderPool.create();
   inflightBytes = 0;
   encodeSeq = deliveredSeq = 0;
+  rate = initialRate(BUDGET_BYTES_PER_SEC);
+  sentHist = [];
+  rateTick = 0;
   const canvas = new OffscreenCanvas(BC_W, BC_H);
+  frameRef = { w: BC_W, h: BC_H };
   const ctx = canvas.getContext('2d')!;
   const small = new OffscreenCanvas(DIFF_W, DIFF_H);
   const sctx = small.getContext('2d', { willReadFrequently: true })!;
@@ -273,12 +399,12 @@ function startFrameLoop(src: FrameSource) {
         encoding = true;
         try {
           ctx.fillStyle = 'rgba(15, 21, 35, 0.86)';
-          ctx.fillRect(0, BC_H - 88, BC_W, 88);
+          ctx.fillRect(0, canvas.height - 88, canvas.width, 88);
           ctx.fillStyle = '#ffffff';
           ctx.font = '600 36px "Segoe UI", sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(`⏸  ${PAUSE_BANNER()}`, BC_W / 2, BC_H - 44);
+          ctx.fillText(`⏸  ${PAUSE_BANNER()}`, canvas.width / 2, canvas.height - 44);
           pausedFrame = await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.6 })).arrayBuffer();
           pausedSentAt = 0;
         } catch (e) {
@@ -313,12 +439,20 @@ function startFrameLoop(src: FrameSource) {
         set({ skipped: detector.skipped });
         return;
       }
-      src.draw(ctx, BC_W, BC_H);
+      // v1.8.8: đường chật → 720p (khung nhẹ hơn ~2,5 lần, vẫn mượt); đủ rộng → 1080p
+      const size = frameSizeFor(budget());
+      if (canvas.width !== size.w) {
+        canvas.width = size.w;
+        canvas.height = size.h;
+        detector.reset(); // khung đầu ở kích thước mới gửi ngay
+      }
+      frameRef = { w: canvas.width, h: canvas.height };
+      src.draw(ctx, canvas.width, canvas.height);
       const q = get().quality;
       const seq = ++encodeSeq;
       if (pool) {
         // v1.8.3: chụp khung thành ImageBitmap (rẻ) rồi giao worker nén – tick sau không phải chờ khung này nén xong
-        const job = pool.encode(await createImageBitmap(canvas), BC_W, BC_H, q);
+        const job = pool.encode(await createImageBitmap(canvas), canvas.width, canvas.height, q);
         if (!job) return;
         detector.markSent(luma, now); // không giao lại đúng hình này khi nó còn đang nén
         inflightBytes += expected;
@@ -364,6 +498,9 @@ function startFrameLoop(src: FrameSource) {
   statsTimer = setInterval(() => {
     const stalled = src instanceof RemoteJpegFrameSource ? src.stall.stalled(performance.now()) : false;
     set({ fps: framesThisSecond, kbps: Math.round((bytesThisSecond * 8) / 1000), sourceStalled: stalled });
+    // v1.8.8: mỗi 2 s xem máy nhận báo gì (fps / % mất gói) → chỉnh ngân sách
+    sentHist = [...sentHist.slice(-2), framesThisSecond];
+    if (++rateTick % 2 === 0) adjustRate();
     framesThisSecond = 0;
     bytesThisSecond = 0;
   }, 1000);
@@ -405,7 +542,7 @@ const NO_NIC = 'Chưa chọn card mạng trình chiếu và không tự nhận r
  * Bắt đầu chiếu. `showcase` ≠ null → chiếu màn hình máy sinh viên đó (Server loại máy nguồn khỏi danh sách nhận,
  * máy nguồn vẫn dùng bình thường); null → màn hình giáo viên.
  */
-export async function startBroadcast(roomId: number, targets: number[] | null = null, showcase: ShowcaseSource | null = null) {
+export async function startBroadcast(roomId: number, targets: number[] | null = null, showcase: ShowcaseSource | null = null, capture: CaptureChoice | null = null) {
   if (get().phase !== 'idle') return;
   // Phải phát ra đúng card LAN của phòng máy (docs/06 Mục 1 bước 4) – máy có VMware/VPN mà để
   // hệ điều hành tự chọn thì gói Multicast có thể đi sai card và sinh viên không nhận được hình.
@@ -440,14 +577,17 @@ export async function startBroadcast(roomId: number, targets: number[] | null = 
   let src: FrameSource;
   let stream: MediaStream | null = null;
   let feed: RemoteFeed | null = null;
+  let cap: CaptureChoice | null = null;
   try {
     if (showcase) {
       if (!bridge()) throw new Error(NOT_DESKTOP);
       feed = await openRemoteFeed(showcase.sourceComputerId);
       src = feed.src;
     } else {
-      stream = await captureScreen();
-      src = new ScreenFrameSource(stream);
+      const r = await captureScreen(capture);
+      stream = r.stream;
+      cap = r.capture;
+      src = screenSource(stream, cap);
     }
   } catch (e) {
     if (cancelled()) return;
@@ -495,8 +635,10 @@ export async function startBroadcast(roomId: number, targets: number[] | null = 
       group: r.group,
       port: r.port,
       quality: 0.75,
+      ...captureState(cap),
     });
-    stream?.getVideoTracks()[0]?.addEventListener('ended', () => void stopBroadcast(true));
+    if (cap) lastCapture = cap;
+    if (stream && cap) watchTrackEnded(stream, cap);
     startFrameLoop(src);
     startTargetSync();
   } catch (e) {
@@ -511,7 +653,7 @@ export async function startBroadcast(roomId: number, targets: number[] | null = 
       set({
         phase: 'idle',
         ...IDLE_SOURCE,
-        conflict: { ownerUsername: err.ownerUsername ?? 'khác', roomId: err.roomId ?? roomId, forRoom: roomId, forTargets: tg, forSource: showcase },
+        conflict: { ownerUsername: err.ownerUsername ?? 'khác', roomId: err.roomId ?? roomId, forRoom: roomId, forTargets: tg, forSource: showcase, forCapture: capture },
       });
     } else {
       set({ phase: 'idle', ...IDLE_SOURCE, error: err.message || (e as Error).message });
@@ -537,13 +679,17 @@ export async function switchBroadcastSource(next: ShowcaseSource | null): Promis
   let src: FrameSource | null = null;
   let feed: RemoteFeed | null = null;
   let stream: MediaStream | null = null;
+  let cap: CaptureChoice | null = null;
   try {
     if (next) {
       feed = await openRemoteFeed(next.sourceComputerId);
       src = feed.src;
     } else {
-      stream = await captureScreen();
-      src = new ScreenFrameSource(stream);
+      // v1.11: về nguồn TEACHER đã chọn lần trước (cửa sổ đã đóng → màn hình chính)
+      const r = await captureScreen(lastCapture).catch(() => captureScreen(null));
+      stream = r.stream;
+      cap = r.capture;
+      src = screenSource(stream, cap);
     }
     const r = await api.broadcastStart(st.roomId, st.targets, next?.sourceComputerId ?? null, senders);
     if (get().phase !== 'live') throw new Error('cancelled');
@@ -558,6 +704,7 @@ export async function switchBroadcastSource(next: ShowcaseSource | null): Promis
     encoding = false;
     pausedFrame = null;
     detector.reset();
+    if (next) closePen(); // bút vẽ chỉ dùng khi chiếu màn hình giáo viên
     set({
       source: next ? 'STUDENT' : 'TEACHER',
       sourceComputerId: next?.sourceComputerId ?? null,
@@ -567,8 +714,10 @@ export async function switchBroadcastSource(next: ShowcaseSource | null): Promis
       previewCanvas: feed?.src.canvas ?? null,
       dispatched: r.dispatched,
       paused: false,
+      ...captureState(cap),
     });
-    stream?.getVideoTracks()[0]?.addEventListener('ended', () => void stopBroadcast(true));
+    if (cap) lastCapture = cap;
+    if (stream && cap) watchTrackEnded(stream, cap);
     startFrameLoop(src);
     return true;
   } catch (e) {
@@ -604,7 +753,7 @@ export async function stopBroadcast(callRest: boolean) {
       console.warn('[broadcast] REST stop lỗi', e);
     }
   }
-  set({ phase: 'idle', stream: null, ...IDLE_SOURCE, targets: null, startedAt: null, fps: 0, kbps: 0, skipped: 0, lastFrameKb: 0, paused: false });
+  set({ phase: 'idle', stream: null, ...IDLE_SOURCE, targets: null, startedAt: null, fps: 0, kbps: 0, skipped: 0, lastFrameKb: 0, paused: false, penOpen: false });
 }
 
 /** Người dùng đồng ý dừng bài giảng của giáo viên khác (force) rồi phát lại. */
@@ -614,7 +763,7 @@ export async function forceTakeOver() {
   set({ conflict: null });
   try {
     await api.broadcastStop(c.roomId, true);
-    await startBroadcast(c.forRoom, c.forTargets, c.forSource);
+    await startBroadcast(c.forRoom, c.forTargets, c.forSource, c.forCapture ?? null);
   } catch (e) {
     set({ error: apiError(e).message });
   }
@@ -651,6 +800,8 @@ export function initBroadcastSync(): () => void {
     }
   });
   const offQuit = bridge()?.onBeforeQuit(() => void stopBroadcast(true));
+  // v1.11: thanh công cụ bút vẽ bấm "Đóng" → cập nhật nút Bút vẽ
+  const offPen = bridge()?.onOverlayClosed?.(() => set({ penOpen: false }));
   const offLogout = onBeforeLogout(() => {
     void stopBroadcast(true);
     set({ serverActive: null, conflict: null, error: null });
@@ -659,6 +810,7 @@ export function initBroadcastSync(): () => void {
     unsub();
     offConn();
     offQuit?.();
+    offPen?.();
     offLogout();
   };
 }

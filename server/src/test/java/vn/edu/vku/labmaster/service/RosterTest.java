@@ -434,7 +434,7 @@ class RosterTest {
         svc.reject(12, part("D4").getId(), 2);
 
         Roster r = svc.roster(session);
-        assertThat(r.summary()).isEqualTo(new RosterSummary(4, 2, 1, 1, 1, 1, 1));
+        assertThat(r.summary()).isEqualTo(new RosterSummary(4, 2, 1, 1, 1, 1, 1, 0));
         Map<String, RosterRow> byCode = new HashMap<>();
         r.rows().forEach(x -> byCode.put(x.studentCode(), x));
         assertThat(r.rows()).extracting(RosterRow::studentCode).containsExactly("A1", "B2", "C3", "D4", "G1", "G2");
@@ -457,6 +457,38 @@ class RosterTest {
         Roster r = svc.roster(session);
         assertThat(r.summary().total()).isZero();
         assertThat(r.summary().pending()).isEqualTo(1);
+    }
+
+    @Test
+    void report_rosterAppliesStudentOverrides_v113() {
+        student(3, "A1", "An", "1111");
+        student(3, "C3", "Chi", null);
+        student(3, "D4", "Dũng", "4444");
+        svc.onJoin(pc1, json("{\"mode\":\"PIN\",\"studentCode\":\"A1\",\"pin\":\"1111\"}")); // PRESENT tự động
+        RecordingSession pc5 = new RecordingSession(5, "00:00:00:00:00:05", 1, "PC05");
+        svc.onJoin(pc5, json("{\"mode\":\"CODE\",\"roomCode\":\"K7M2QX\",\"studentCode\":\"D4\",\"fullName\":\"Dũng\"}"));
+        svc.reject(12, part("D4").getId(), 2);
+        StudentAttendanceOverrideRepository ovRepo = mock(StudentAttendanceOverrideRepository.class);
+        StudentAttendanceOverride a1 = new StudentAttendanceOverride(12, "A1");
+        a1.setStatus("LATE");
+        StudentAttendanceOverride c3 = new StudentAttendanceOverride(12, "C3");
+        c3.setStatus("EXCUSED");
+        c3.setNote("Ốm");
+        when(ovRepo.findBySessionId(12)).thenReturn(List.of(a1, c3));
+        svc.setV113(ovRepo);
+
+        Roster r = svc.roster(session);
+        Map<String, RosterRow> byCode = new HashMap<>();
+        r.rows().forEach(x -> byCode.put(x.studentCode(), x));
+        assertThat(byCode.get("A1").status()).isEqualTo("LATE");
+        assertThat(byCode.get("A1").autoStatus()).isEqualTo("PRESENT");
+        assertThat(byCode.get("A1").overridden()).isTrue();
+        assertThat(byCode.get("C3").status()).isEqualTo("EXCUSED");
+        assertThat(byCode.get("C3").note()).isEqualTo("Ốm");
+        assertThat(byCode.get("D4").status()).isEqualTo("REJECTED");
+        assertThat(byCode.get("D4").overridden()).isFalse();
+        // total, present, late, absent, guests, pending, rejected, excused
+        assertThat(r.summary()).isEqualTo(new RosterSummary(3, 1, 1, 0, 0, 0, 1, 1));
     }
 
     // ------------------------------------------------------------------ máy chuyển phòng

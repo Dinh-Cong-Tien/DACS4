@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { fmtTime, VIOLATION_LABEL } from '../lib/format';
 import { useAlerts } from '../store/alertStore';
 import { useTerms } from '../store/termsStore';
+import { violationDetailText } from '../lib/integrity';
 
 /** Popup đỏ cảnh báo vi phạm – hiện ở mọi trang (F5.4), kèm còi (alertStore). */
 export function AlertStack() {
@@ -27,7 +28,7 @@ export function AlertStack() {
               <span className="text-[15px] font-semibold">{a.computerName}</span>
               <span className="text-sm font-semibold text-crit">{VIOLATION_LABEL[a.violationType] ?? a.violationType}</span>
             </div>
-            {a.details && <div className="mt-1 font-mono text-xs text-muted">{a.details}</div>}
+            {a.details && <div className="mt-1 font-mono text-xs text-muted">{violationDetailText(a.details)}</div>}
             <div className="mt-2.5 flex items-center gap-3 text-xs">
               <button
                 className="link text-xs"

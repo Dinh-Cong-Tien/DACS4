@@ -163,6 +163,7 @@ Trước v1.5 mọi tài khoản `ROLE_TEACHER` thấy và điều khiển **m�
 ### 6.2 Quy tắc (fail-closed)
 - `ROLE_ADMIN` → mọi phòng. `ROLE_TEACHER` → **chỉ** phòng có dòng trong `room_assignments` (`docs/02`). Mặc định **từ chối**: giáo viên mới / phòng mới chưa có phân công. Tài khoản không còn tồn tại → không gì cả.
 - Gán phòng cho ADMIN được lưu nhưng không có tác dụng. Hạ ADMIN → TEACHER: chỉ còn các phòng đang được gán (có thể rỗng).
+- **v1.14 (ADR-018) – ADMIN qua kiểm phòng nhưng không điều hành giảng dạy:** ADMIN đọc được mọi dữ liệu đào tạo (giám sát) và làm mọi việc quản trị / hỗ trợ kỹ thuật (Remote, tiến trình, nguồn, khóa máy, thông báo `SEND_MESSAGE`, dừng phát khẩn cấp), nhưng endpoint ký hiệu `TEACHING` (`docs/03` Mục 0: ca thi, buổi học, điểm danh, lớp, bài tập, chế độ tập trung, phát bài giảng, tin nhắn / giơ tay, lịch hẹn giờ giảng dạy) → 403 `FORBIDDEN` `"Quản trị viên chỉ giám sát – thao tác giảng dạy do giảng viên thực hiện"`. Kiểm này chạy **trước** kiểm phòng.
 - Quyền với một **máy** = quyền với phòng **hiện tại** của máy (chuyển máy sang phòng khác → quyền đi theo). Quyền với **ca thi** = phòng của ca thi.
 - Role và phân công luôn đọc mới từ DB (cache trong bộ nhớ được xóa **ngay** khi đổi phân công / role / xóa user / xóa phòng) → thu hồi có hiệu lực ngay, kể cả với phiên STOMP đang mở; không phải đợi JWT hết hạn.
 - Nâng cấp từ DB cũ (`db/migrations/v1_5.sql`): để không ai mất quyền đột ngột, mọi giáo viên hiện có được gán mọi phòng hiện có (chỉ chạy khi bảng còn rỗng); admin thu hẹp sau.

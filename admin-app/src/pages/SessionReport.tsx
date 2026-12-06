@@ -3,6 +3,7 @@
 // trình duyệt → window.print()). Bản in A4 là 1 cây DOM riêng render qua portal `.print-root` (index.css @media print).
 import {
   AlertTriangle,
+  AppWindow,
   ArrowLeft,
   Ban,
   BellRing,
@@ -10,6 +11,7 @@ import {
   Clock,
   FileDown,
   FileSpreadsheet,
+  MessagesSquare,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -24,7 +26,13 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/endpoints';
 import { apiError } from '../api/http';
 import { realtime } from '../api/realtime';
-import type { AttendanceRow, AttendanceStatus, RosterReport, SessionReport as Report } from '../api/types';
+import type { AppUsage, AttendanceRow, AttendanceStatus, RoomMessage, RosterReport, SessionReport as Report } from '../api/types';
+import { AppUsagePanel } from '../components/AppUsagePanel';
+import { OversightCallout, useOversight } from '../components/Oversight';
+import { listPathFor } from '../lib/training';
+import { friendlyAppName } from '../lib/appNames';
+import { fmtUsage, topAppsLine } from '../lib/appUsage';
+import { LEVEL_LABEL, fmtAvgWait, groupRoomMessages } from '../lib/conversation';
 import { Badge, Button, Callout, Card, Empty, ErrorState, Loading, Page, PageHeader, Segmented, StatCard, TONE_BG, Tabs, cx, toast } from '../components/ui';
 import { ATTENDANCE_TONE, filterAttendance, fmtMinutes, sortAttendance, summarizeAttendance, type AttendanceFilter } from '../lib/attendance';
 import { AUDIT_ACTION_LABEL, METRIC_LABEL, VIOLATION_LABEL, fmtDateTime, fmtTime } from '../lib/format';
@@ -35,7 +43,7 @@ import { useComputers, useRoomNameOf } from '../store/computerStore';
 import { useRoomExtras } from '../store/roomExtrasStore';
 import { useTerms } from '../store/termsStore';
 
-type Tab = 'alerts' | 'violations' | 'appBlocks' | 'commands';
+type Tab = 'alerts' | 'violations' | 'appBlocks' | 'commands' | 'conversation' | 'apps';
 const label = (m: Record<string, string>, k: string | null | undefined) => (k ? m[k] ?? k : '—');
 
 /**
@@ -50,8 +58,9 @@ const byWhom = (start?: string | null, end?: string | null) =>
 
 function Back() {
   const tm = useTerms();
+  const admin = useOversight();
   return (
-    <Link to="/sessions" className="inline-flex items-center gap-1.5 text-xs font-medium text-muted transition hover:text-accent">
+    <Link to={listPathFor('sessions', admin)} className="inline-flex items-center gap-1.5 text-xs font-medium text-muted transition hover:text-accent">
       <ArrowLeft className="h-3.5 w-3.5" /> Danh sách {tm.session}
     </Link>
   );
@@ -392,6 +401,8 @@ function RosterSection({ roster, className }: { roster: RosterReport; className:
 
 export default function SessionReport() {
   const tm = useTerms();
+  // ADMIN: chỉ xem + xuất Excel/PDF (sửa điểm danh do giảng viên phụ trách thực hiện).
+  const readOnly = useOversight();
   const roomNameOf = useRoomNameOf();
   const { id: idParam } = useParams();
   const id = Number(idParam);
@@ -406,6 +417,37 @@ export default function SessionReport() {
   const [tab, setTab] = useState<Tab>('alerts');
   const [exporting, setExporting] = useState<'xlsx' | 'pdf' | null>(null);
   const seq = useRef(0);
+  // v1.11: tin nhắn của buổi (tab Hội thoại + sheet Excel) – tải khi mở tab / xuất Excel; null = chưa tải, 'error' = Server không trả.
+  const [msgs, setMsgs] = useState<RoomMessage[] | null | 'error'>(null);
+  const loadMessages = useCallback(async (rep: Report): Promise<RoomMessage[] | null> => {
+    try {
+      const list = await api.roomMessages(rep.session.roomId, { sessionId: rep.session.id, limit: 500 });
+      setMsgs(list);
+      return list;
+    } catch {
+      setMsgs('error');
+      return null;
+    }
+  }, []);
+  useEffect(() => setMsgs(null), [id]);
+  // v1.13 (18.5): thời gian dùng ứng dụng – 'unsupported' = Server cũ (404/405) → ẩn tab; string = lỗi khác.
+  const [usage, setUsage] = useState<AppUsage | null | 'unsupported' | { error: string }>(null);
+  const loadUsage = useCallback(async (sid: number): Promise<AppUsage | null> => {
+    try {
+      const u = await api.sessionAppUsage(sid);
+      setUsage(u);
+      return u;
+    } catch (e) {
+      const a = apiError(e);
+      setUsage(a.status === 404 || a.status === 405 ? 'unsupported' : { error: a.message });
+      return null;
+    }
+  }, []);
+  useEffect(() => {
+    setUsage(null);
+    if (/^\d+$/.test(idParam ?? '')) void loadUsage(id);
+  }, [id, idParam, loadUsage]);
+  const usageData = usage && typeof usage === 'object' && 'apps' in usage ? usage : null;
 
   const load = useCallback(async () => {
     const my = ++seq.current;
@@ -451,15 +493,16 @@ export default function SessionReport() {
   // Đổi sang phòng khác (hoặc mất quyền phòng của buổi) → về danh sách buổi học của phòng mới.
   const firstRoom = useRef(roomId);
   useEffect(() => {
-    if (roomId !== firstRoom.current && r && r.session.roomId !== roomId) navigate('/sessions', { replace: true });
-  }, [roomId, r, navigate]);
+    // ADMIN giám sát mọi phòng → đổi phòng đang chọn không rời báo cáo.
+    if (!readOnly && roomId !== firstRoom.current && r && r.session.roomId !== roomId) navigate('/sessions', { replace: true });
+  }, [roomId, r, navigate, readOnly]);
 
   // Lần đầu mở báo cáo → chọn sẵn tab sự kiện đầu tiên có dữ liệu (không bắt giảng viên bấm qua các tab rỗng).
   const tabPicked = useRef<number | null>(null);
   useEffect(() => {
     if (!r || tabPicked.current === r.session.id) return;
     tabPicked.current = r.session.id;
-    const first = (['alerts', 'violations', 'appBlocks', 'commands'] as Tab[]).find((k) => r[k].length > 0);
+    const first = (['alerts', 'violations', 'appBlocks', 'commands'] as const).find((k) => r[k].length > 0);
     setTab(first ?? 'alerts');
   }, [r]);
   const attendanceRef = useRef<HTMLDivElement>(null);
@@ -492,7 +535,7 @@ export default function SessionReport() {
   // Bản trước lưu sửa tay trong localStorage của từng máy → chuyển 1 lần lên Server rồi xóa (không mất dữ liệu đã chỉnh).
   const migrated = useRef(false);
   useEffect(() => {
-    if (!r || migrated.current) return;
+    if (!r || migrated.current || readOnly) return;
     migrated.current = true;
     const k = `attendance_overrides_${id}`;
     let saved: Record<string, AttendanceStatus> | null = null;
@@ -526,7 +569,7 @@ export default function SessionReport() {
         toast('info', 'Đã chuyển điểm danh sửa tay lên máy chủ', `${todo.length} dòng đã chỉnh trước đây được lưu chung cho mọi tài khoản.`);
       }
     })();
-  }, [r, id]);
+  }, [r, id, readOnly]);
 
   const rows = useMemo(() => (r ? sortAttendance(r.attendance) : []), [r]);
   const sum = useMemo(() => summarizeAttendance(rows), [rows]);
@@ -536,7 +579,11 @@ export default function SessionReport() {
     if (!r) return;
     setExporting('xlsx');
     try {
-      await downloadReportXlsx({ ...r, attendance: rows });
+      // v1.11: thêm sheet "Hội thoại" (Server cũ không có API → bỏ qua sheet này)
+      const m = Array.isArray(msgs) ? msgs : await loadMessages(r);
+      // v1.13: thêm sheet "Ứng dụng" (Server cũ không có API → bỏ qua)
+      const u = usageData ?? (usage === 'unsupported' ? null : await loadUsage(r.session.id));
+      await downloadReportXlsx({ ...r, attendance: rows }, m ?? undefined, u);
       toast('success', 'Đã xuất file Excel', reportFileName(r, 'xlsx'));
     } catch (e) {
       toast('error', 'Không xuất được file Excel', (e as Error).message);
@@ -598,7 +645,7 @@ export default function SessionReport() {
         .filter(Boolean)
         .join(' · ')
     : 'Không có sự kiện bất thường';
-  const tabRows: Record<Tab, { head: string[]; rows: React.ReactNode[][]; empty: string }> = {
+  const tabRows: Record<Exclude<Tab, 'apps'>, { head: string[]; rows: React.ReactNode[][]; empty: string }> = {
     alerts: {
       head: ['Thời điểm', 'Máy', 'Chỉ số', 'Giá trị', 'Trạng thái'],
       rows: r.alerts.map((a) => [
@@ -657,7 +704,38 @@ export default function SessionReport() {
       ]),
       empty: 'Không có lệnh nào',
     },
+    conversation: {
+      head: ['Thời điểm', 'Chiều', 'Máy', 'Người gửi', 'Nội dung', 'Trạng thái'],
+      rows: (Array.isArray(msgs) ? groupRoomMessages(msgs) : []).map((it) =>
+        it.kind === 'teacher'
+          ? [
+              fmtTime(it.createdAt),
+              <Badge tone="accent" size="sm">{tm.Manager} → máy</Badge>,
+              <span className="block max-w-[220px] truncate" title={it.computerNames.join(', ')}>
+                {it.recipients === 1 ? it.computerNames[0] : `${it.recipients} máy`}
+              </span>,
+              it.senderName ?? '—',
+              <span className="block max-w-[360px] whitespace-pre-wrap break-words">
+                {it.level && it.level !== 'INFO' && <b className="mr-1 text-warn">[{LEVEL_LABEL[it.level]}]</b>}
+                {it.body}
+              </span>,
+              <span className="num text-xs text-muted">{it.understood}/{it.recipients} đã hiểu</span>,
+            ]
+          : [
+              fmtTime(it.message.createdAt),
+              <Badge tone="warn" size="sm">{tm.User} → {tm.manager}</Badge>,
+              it.message.computerName,
+              [it.message.studentName, it.message.studentCode].filter(Boolean).join(' · ') || '—',
+              <span className="block max-w-[360px] whitespace-pre-wrap break-words">{it.message.body}</span>,
+              <span className="text-xs text-muted">{it.message.readAt ? 'Đã đọc' : 'Chưa đọc'}</span>,
+            ],
+      ),
+      empty: msgs === 'error' ? 'Không tải được tin nhắn (máy chủ chưa hỗ trợ hoặc mất kết nối)' : msgs == null ? 'Đang tải tin nhắn...' : `Không có tin nhắn nào trong ${tm.session}`,
+    },
   };
+  const comm = r.communication;
+  const topApps = r.topApps?.length ? [...r.topApps].sort((a, b) => b.seconds - a.seconds) : null;
+  const cardCount = 4 + (comm ? 1 : 0) + (topApps ? 1 : 0);
 
   return (
     <Page>
@@ -698,13 +776,14 @@ export default function SessionReport() {
         }
       />
 
+      {readOnly && <OversightCallout />}
       {error && (
         <Callout tone="warn" icon={<AlertTriangle />} className="mb-4">
           Không làm mới được báo cáo: {error.message}. Đang hiển thị số liệu lần tải trước.
         </Callout>
       )}
 
-      <div className="mb-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className={cx('mb-5 grid grid-cols-2 gap-4', cardCount === 6 ? 'lg:grid-cols-3 xl:grid-cols-6' : cardCount === 5 ? 'lg:grid-cols-5' : 'lg:grid-cols-4')}>
         <StatCard
           label="Có mặt"
           value={`${r.summary.present}/${r.summary.totalComputers}`}
@@ -741,6 +820,44 @@ export default function SessionReport() {
           onClick={eventCount ? () => scrollTo(eventsRef.current) : undefined}
           actionLabel={`Xem chi tiết sự kiện trong ${tm.session}`}
         />
+        {comm && (
+          <StatCard
+            label="Hội thoại"
+            value={comm.teacherMessages + comm.studentMessages}
+            icon={<MessagesSquare className="h-4 w-4" />}
+            tone={comm.handRaises || comm.studentMessages ? 'info' : 'muted'}
+            hint={
+              <span title={`${comm.teacherMessages} tin ${tm.manager} gửi (đếm theo lượt gửi) · ${comm.studentMessages} tin ${tm.user} gửi · ${comm.handRaises} lần giơ tay · chờ hỗ trợ trung bình ${fmtAvgWait(comm.avgHandWaitSeconds)}`}>
+                {comm.handRaises} lần giơ tay · chờ TB {fmtAvgWait(comm.avgHandWaitSeconds)}
+              </span>
+            }
+            onClick={() => {
+              setTab('conversation');
+              if (msgs == null) void loadMessages(r);
+              scrollTo(eventsRef.current);
+            }}
+            actionLabel="Xem tin nhắn trong buổi"
+          />
+        )}
+        {topApps && (
+          <StatCard
+            label="Ứng dụng dùng nhiều"
+            value={friendlyAppName(topApps[0].process)}
+            icon={<AppWindow className="h-4 w-4" />}
+            tone="accent"
+            hint={<span title={topAppsLine(topApps, 5)}>{topApps.length > 1 ? topAppsLine(topApps.slice(1), 2) : fmtUsage(topApps[0].seconds)}</span>}
+            onClick={
+              usage === 'unsupported'
+                ? undefined
+                : () => {
+                    setTab('apps');
+                    if (!usageData) void loadUsage(r.session.id);
+                    scrollTo(eventsRef.current);
+                  }
+            }
+            actionLabel="Xem thời gian dùng ứng dụng của buổi"
+          />
+        )}
       </div>
 
       <div ref={attendanceRef} className="mb-5 scroll-mt-4">
@@ -833,6 +950,7 @@ export default function SessionReport() {
                             </span>
                           )}
                           {a.online && open && <span className="text-2xs text-ok">đang online</span>}
+                          {!readOnly && (
                           <select
                             className="cursor-pointer rounded border border-line bg-surface2 px-1.5 py-0.5 text-2xs text-muted transition hover:border-line-strong hover:text-ink disabled:cursor-wait disabled:opacity-60"
                             value={a.overridden ? a.status : 'AUTO'}
@@ -847,6 +965,7 @@ export default function SessionReport() {
                             <option value="ABSENT">Vắng</option>
                             <option value="EXCUSED">Vắng có phép</option>
                           </select>
+                          )}
                         </span>
                       </td>
                       <td className={cx('num whitespace-nowrap text-sm', !a.firstSeen && 'text-muted')}>{fmtTime(a.firstSeen)}</td>
@@ -870,15 +989,34 @@ export default function SessionReport() {
           <Tabs
             className="px-3"
             value={tab}
-            onChange={setTab}
+            onChange={(k) => {
+              setTab(k);
+              if (k === 'conversation' && msgs !== null && msgs !== 'error') return;
+              if (k === 'apps' && (open || !usageData)) void loadUsage(r.session.id);
+              if (k === 'conversation') void loadMessages(r);
+            }}
             items={[
               { key: 'alerts', label: 'Cảnh báo tài nguyên', icon: <BellRing />, count: r.alerts.length, tone: 'warn' },
               { key: 'violations', label: 'Vi phạm thi', icon: <ShieldAlert />, count: r.violations.length, tone: 'crit' },
               { key: 'appBlocks', label: 'Ứng dụng bị chặn', icon: <Ban />, count: r.appBlocks.length, tone: 'warn' },
               { key: 'commands', label: `Lệnh ${tm.manager}`, icon: <Terminal />, count: r.commands.length },
+              {
+                key: 'conversation',
+                label: 'Hội thoại',
+                icon: <MessagesSquare />,
+                count: Array.isArray(msgs) ? groupRoomMessages(msgs).length : comm ? comm.teacherMessages + comm.studentMessages : undefined,
+                tone: 'info',
+              },
+              ...(usage === 'unsupported'
+                ? []
+                : [{ key: 'apps' as const, label: 'Ứng dụng', icon: <AppWindow />, count: usageData ? usageData.apps.length : undefined }]),
             ]}
           />
-          <SimpleTable {...tabRows[tab]} />
+          {tab === 'apps' ? (
+            <AppUsagePanel usage={usageData} error={usage && typeof usage === 'object' && 'error' in usage ? usage.error : null} />
+          ) : (
+            <SimpleTable {...tabRows[tab as Exclude<Tab, 'apps'>]} />
+          )}
         </Card>
       </div>
 

@@ -216,6 +216,80 @@ class ScheduleTest {
         assertThat(schedule.getLastResult()).isEqualTo("Đã gửi 0 máy, bỏ qua 1 máy đang thi");
     }
 
+    // ------------------------------------------------------------------ v1.14 (ADR-018): ADMIN không điều hành giảng dạy
+
+    static final AuthUser ADMIN = new AuthUser(1, "admin", "ROLE_ADMIN");
+    static final AuthUser TEACHER = new AuthUser(2, "teacher", "ROLE_TEACHER");
+
+    private static vn.edu.vku.labmaster.dto.ScheduleDtos.ScheduleRequest req(String action) {
+        return new vn.edu.vku.labmaster.dto.ScheduleDtos.ScheduleRequest(1, "Lịch", action, List.of(1, 2, 3), null, "07:00",
+                null, null, null);
+    }
+
+    private static void assertTeachingForbidden(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+        org.assertj.core.api.Assertions.assertThatThrownBy(call)
+                .isInstanceOfSatisfying(vn.edu.vku.labmaster.dto.ApiException.class, e -> {
+                    assertThat(e.status()).isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN);
+                    assertThat(e.error()).isEqualTo("FORBIDDEN");
+                    assertThat(e.getMessage()).isEqualTo(RoomAccessService.TEACHING_FORBIDDEN_MESSAGE);
+                });
+    }
+
+    @Test
+    void teachingActions_areExactlyTheSix() {
+        assertThat(java.util.Arrays.stream(ScheduleAction.values()).filter(ScheduleAction::isTeaching))
+                .containsExactlyInAnyOrder(ScheduleAction.START_EXAM, ScheduleAction.END_EXAM, ScheduleAction.START_SESSION,
+                        ScheduleAction.END_SESSION, ScheduleAction.FOCUS_ON, ScheduleAction.FOCUS_OFF);
+    }
+
+    @Test
+    void admin_cannotCreateTeachingSchedule_butCanCreateInfrastructureOne() {
+        for (String a : List.of("START_SESSION", "END_SESSION", "FOCUS_ON", "FOCUS_OFF", "START_EXAM", "END_EXAM")) {
+            assertTeachingForbidden(() -> svc.create(req(a), ADMIN));
+        }
+        verify(repo, never()).save(any());
+        when(repo.save(any(Schedule.class))).thenAnswer(i -> {
+            Schedule x = i.getArgument(0);
+            if (x.getId() == null) x.setId(9);
+            return x;
+        });
+        assertThat(svc.create(req("LOCK_SCREEN"), ADMIN).action()).isEqualTo("LOCK_SCREEN");
+        // TEACHER tạo lịch giảng dạy bình thường
+        assertThat(svc.create(req("START_SESSION"), TEACHER).action()).isEqualTo("START_SESSION");
+    }
+
+    @Test
+    void admin_cannotUpdateToggleOrRunNowTeachingSchedule_butCanDeleteIt() {
+        schedule.setAction(ScheduleAction.FOCUS_OFF);
+        assertTeachingForbidden(() -> svc.update(5, req("FOCUS_OFF"), ADMIN));
+        // bật/tắt nhanh = PUT với enabled mới – cũng bị chặn
+        var toggle = new vn.edu.vku.labmaster.dto.ScheduleDtos.ScheduleRequest(1, "Lịch", "FOCUS_OFF", List.of(1), null,
+                "07:00", null, null, false);
+        assertTeachingForbidden(() -> svc.update(5, toggle, ADMIN));
+        assertTeachingForbidden(() -> svc.runNow(5, ADMIN));
+        // đổi lịch hạ tầng thành lịch giảng dạy cũng bị chặn
+        schedule.setAction(ScheduleAction.LOCK_SCREEN);
+        assertTeachingForbidden(() -> svc.update(5, req("START_SESSION"), ADMIN));
+        verify(repo, never()).save(any());
+        assertThat(schedule.isEnabled()).isTrue();
+
+        schedule.setAction(ScheduleAction.FOCUS_OFF);
+        svc.delete(5, ADMIN); // dọn dẹp: ADMIN vẫn xóa được
+        verify(repo).delete(schedule);
+    }
+
+    @Test
+    void teachingScheduleWhoseCreatorIsNowAdmin_doesNotRun() {
+        schedule.setAction(ScheduleAction.START_SESSION);
+        schedule.setCreatedBy(1);
+        when(users.findById(1)).thenReturn(Optional.of(user(1, "admin", Role.ROLE_ADMIN)));
+        when(access.canAccessRoom(1, 1)).thenReturn(true);
+        svc.runIfDue(schedule);
+        verifyNoInteractions(commands);
+        assertThat(schedule.getLastResult()).startsWith("Không chạy: " + RoomAccessService.TEACHING_FORBIDDEN_MESSAGE)
+                .contains("admin");
+    }
+
     @Test
     void missed_recordsMessage_andDisablesOneShot() {
         svc.setClock(Clock.fixed(MON.atTime(7, 30).atZone(ZoneId.of("Asia/Ho_Chi_Minh")).toInstant(), ZoneId.of("Asia/Ho_Chi_Minh")));

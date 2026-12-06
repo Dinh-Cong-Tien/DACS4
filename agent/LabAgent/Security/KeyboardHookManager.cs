@@ -25,6 +25,7 @@ public sealed class KeyboardHookManager : Core.IKeyboardHook, IDisposable
     private const int VK_LWIN = 0x5B;
     private const int VK_RWIN = 0x5C;
     private const int VK_CONTROL = 0x11;
+    private const int VK_SNAPSHOT = 0x2C;
 
     // Rule 1: the delegate lives as long as this object, so the GC can never collect it while the hook is set.
     private readonly LowLevelKeyboardProc _proc;
@@ -53,6 +54,44 @@ public sealed class KeyboardHookManager : Core.IKeyboardHook, IDisposable
     }
 
     public bool IsMouseHookInstalled => _mouseHook != IntPtr.Zero;
+
+    private volatile bool _blockInjected;
+    private volatile bool _blockAllKeys;
+
+    /// <summary>
+    /// v1.8.9 thi nghiêm ngặt: chặn MỌI phím / chuột do phần mềm "tiêm" vào (UltraViewer, TeamViewer, AnyDesk, macro…)
+    /// – chỉ bàn phím / chuột thật của người ngồi máy còn tác dụng. Fail-safe (Blocking = false) thả hết.
+    /// </summary>
+    public bool BlockInjected
+    {
+        get => _blockInjected;
+        set => _blockInjected = value;
+    }
+
+    /// <summary>v1.8.9: màn hình câu hỏi của bài thi – khóa TOÀN BỘ bàn phím (bài trắc nghiệm chỉ dùng chuột).</summary>
+    public bool BlockAllKeys
+    {
+        get => _blockAllKeys;
+        set => _blockAllKeys = value;
+    }
+
+    /// <summary>v1.8.9 (pure): quyết định cho 1 sự kiện phím khi đang thi.</summary>
+    public static bool ShouldBlockExamKey(int vk, int flags, bool ctrlDown, bool blockInjected, bool blockAllKeys)
+    {
+        if (blockInjected && (flags & LLKHF_INJECTED) != 0)
+        {
+            return true;
+        }
+
+        return blockAllKeys || ShouldBlock(vk, flags, ctrlDown);
+    }
+
+    /// <summary>v1.8.9 (pure): chuột – đóng băng chặn chuột thật; thi chặn chuột "tiêm".</summary>
+    public static bool ShouldBlockMouse(int flags, bool freezeAll, bool blockInjected)
+    {
+        bool injected = (flags & LLMHF_INJECTED) != 0;
+        return (freezeAll && !injected) || (blockInjected && injected);
+    }
 
     private void InstallMouseHook()
     {
@@ -171,6 +210,7 @@ public sealed class KeyboardHookManager : Core.IKeyboardHook, IDisposable
             VK_TAB or VK_F4 => alt,                       // Alt+Tab, Alt+F4
             VK_ESCAPE => alt || ctrlDown,                 // Alt+Esc, Ctrl+Esc
             VK_LWIN or VK_RWIN => true,                   // Win keys
+            VK_SNAPSHOT => true,                          // v1.8.9: Print Screen (chụp màn hình khi khóa / thi / trình chiếu)
             _ => false,
         };
     }
@@ -191,7 +231,7 @@ public sealed class KeyboardHookManager : Core.IKeyboardHook, IDisposable
         }
 
         bool ctrl = vk == VK_ESCAPE && GetAsyncKeyState(VK_CONTROL) < 0;
-        if (ShouldBlock(vk, flags, ctrl))
+        if (ShouldBlockExamKey(vk, flags, ctrl, _blockInjected, _blockAllKeys))
         {
             return (IntPtr)1;
         }
@@ -207,13 +247,13 @@ public sealed class KeyboardHookManager : Core.IKeyboardHook, IDisposable
 
     private IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (!_blocking || !_freezeAll || nCode < 0)
+        if (!_blocking || (!_freezeAll && !_blockInjected) || nCode < 0)
         {
             return CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
         }
 
         int flags = Marshal.ReadInt32(lParam, 12); // MSLLHOOKSTRUCT.flags (after pt 8 B + mouseData 4 B)
-        return ShouldBlockFrozenMouse(flags) ? (IntPtr)1 : CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+        return ShouldBlockMouse(flags, _freezeAll, _blockInjected) ? (IntPtr)1 : CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
     }
 
     private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);

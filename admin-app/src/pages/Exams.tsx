@@ -150,7 +150,7 @@ export default function Exams() {
               </Button>
             }
           >
-            Tạo {tm.exam} mới từ file đề JSON (hoặc dùng đề mẫu), sau đó bấm “Bắt đầu” để gửi đề tới các máy trong phòng.
+            Tạo {tm.exam} mới theo ma trận từ ngân hàng câu hỏi, hoặc từ file đề JSON (hoặc dùng đề mẫu), sau đó bấm “Bắt đầu” để gửi đề tới các máy trong phòng.
           </Empty>
         ) : (
           <div className="overflow-x-auto">
@@ -174,6 +174,16 @@ export default function Exams() {
                     <td className="num text-right text-xs text-muted">#{e.id}</td>
                     <td>
                       <span className="font-semibold text-ink transition group-hover:text-accent">{e.title}</span>
+                      {e.mode === 'VARIANTS' && (
+                        <Badge size="sm" tone="accent" className="ml-2">
+                          {e.variantCount ?? ''} mã đề
+                        </Badge>
+                      )}
+                      {e.mode === 'PER_MACHINE' && (
+                        <Badge size="sm" tone="info" className="ml-2">
+                          Ma trận đề
+                        </Badge>
+                      )}
                     </td>
                     <td>
                       <ExamStatusPill status={e.status} />

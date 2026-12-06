@@ -35,4 +35,7 @@ public interface ClassSessionRepository extends JpaRepository<ClassSession, Inte
     @Modifying(clearAutomatically = true)
     @Query("update ClassSession s set s.roomCode = null where s.id = :id")
     int clearRoomCode(@Param("id") Integer id);
+
+    /** v1.13: các buổi gần nhất của lớp (mới → cũ). */
+    List<ClassSession> findByClassIdOrderByStartedAtDescIdDesc(Integer classId, Pageable pageable);
 }

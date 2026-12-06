@@ -1,4 +1,4 @@
-import { CheckCircle2, Info, Languages, Monitor, Moon, Network, Palette, RefreshCw, Server, Sun, XCircle } from 'lucide-react';
+import { CheckCircle2, Info, Monitor, Moon, Network, Palette, RefreshCw, Server, Sun, XCircle } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import axios from 'axios';
 import { useConnectionView } from '../components/layout/Header';
@@ -9,7 +9,6 @@ import { clientId, loadSettings, normalizeServerUrl, saveSettings, toWsUrl, type
 import { THEME_LABEL, useTheme } from '../lib/theme';
 import { useAuth } from '../store/authStore';
 import { useBroadcast } from '../store/broadcastStore';
-import { TerminologySettings } from '../components/TerminologySettings';
 import { useTerms } from '../store/termsStore';
 
 function Section({ icon, title, desc, children }: { icon: ReactNode; title: string; desc: ReactNode; children: ReactNode }) {
@@ -235,14 +234,6 @@ export default function Settings() {
               </p>
             </>
           )}
-        </Section>
-
-        <Section
-          icon={<Languages className="h-4 w-4" />}
-          title="Môi trường sử dụng"
-          desc="Hệ thống vận hành giống nhau ở mọi nơi; chọn cách gọi vai trò và hoạt động cho phù hợp (trường học, doanh nghiệp…). Áp dụng cho mọi tài khoản và mọi máy trạm."
-        >
-          <TerminologySettings admin={user?.role === 'ROLE_ADMIN'} />
         </Section>
 
         <Section icon={<Info className="h-4 w-4" />} title="Thông tin" desc="Gửi kèm khi báo lỗi cho bộ phận kỹ thuật.">

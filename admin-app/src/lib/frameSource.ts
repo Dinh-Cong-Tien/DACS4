@@ -37,6 +37,21 @@ export function letterbox(srcW: number, srcH: number, dstW: number, dstH: number
   return { x: Math.floor((dstW - w) / 2), y: Math.floor((dstH - h) / 2), w, h };
 }
 
+/**
+ * v1.11 (docs/06 Mục 9.2): trình chiếu 1 CỬA SỔ – khung hình co giữ tỉ lệ vào khung phát với viền đen, KHÔNG phóng to quá
+ * kích thước thật của cửa sổ (cửa sổ nhỏ 800×600 nằm giữa khung 1920×1080 thay vì bị kéo mờ).
+ * `refW`×`refH` = kích thước khung phát thật (1920×1080 / 1280×720); `dstW`×`dstH` = canvas đang vẽ – có thể là canvas
+ * nhỏ của bộ phát hiện thay đổi, khi đó hình học được thu nhỏ đúng tỉ lệ để 2 canvas luôn giống nhau.
+ */
+export function fitWindow(srcW: number, srcH: number, dstW: number, dstH: number, refW = dstW, refH = dstH): Rect {
+  if (!(srcW > 0 && srcH > 0 && dstW > 0 && dstH > 0 && refW > 0 && refH > 0)) return { x: 0, y: 0, w: Math.max(0, dstW), h: Math.max(0, dstH) };
+  const scaleRef = Math.min(refW / srcW, refH / srcH, 1); // không phóng to quá kích thước thật
+  const k = Math.min(dstW / refW, dstH / refH);
+  const w = Math.max(1, Math.round(srcW * scaleRef * k));
+  const h = Math.max(1, Math.round(srcH * scaleRef * k));
+  return { x: Math.floor((dstW - w) / 2), y: Math.floor((dstH - h) / 2), w, h };
+}
+
 /** Không có frame mới quá ngưỡng này → giữ frame cuối và báo "Đang chờ hình từ PC05…". */
 export const SOURCE_STALL_MS = 3000;
 
@@ -70,10 +85,17 @@ export class StallDetector {
 
 // ---------------- Cài đặt dùng DOM (chỉ chạy trong renderer) ----------------
 
-/** Màn hình giáo viên: vẽ từ <video> gắn MediaStream của getUserMedia. */
+/**
+ * Màn hình giáo viên: vẽ từ <video> gắn MediaStream của getUserMedia.
+ * v1.11: `windowRef` ≠ undefined = nguồn là 1 cửa sổ → vẽ giữ tỉ lệ, viền đen, không phóng to (fitWindow); hàm trả kích
+ * thước khung phát hiện tại.
+ */
 export class ScreenFrameSource implements FrameSource {
   private video: HTMLVideoElement;
-  constructor(private readonly stream: MediaStream) {
+  constructor(
+    private readonly stream: MediaStream,
+    private readonly windowRef?: () => { w: number; h: number },
+  ) {
     this.video = document.createElement('video');
     this.video.muted = true;
     this.video.srcObject = stream;
@@ -81,6 +103,14 @@ export class ScreenFrameSource implements FrameSource {
   }
   draw(ctx: CanvasDrawCtx, w: number, h: number): boolean {
     if (this.video.readyState < 2) return false;
+    if (this.windowRef) {
+      const ref = this.windowRef();
+      const r = fitWindow(this.video.videoWidth, this.video.videoHeight, w, h, ref.w, ref.h);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(this.video, r.x, r.y, r.w, r.h);
+      return true;
+    }
     ctx.drawImage(this.video, 0, 0, w, h);
     return true;
   }

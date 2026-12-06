@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ScheduleInput } from '../api/types';
-import { actionsFor, daysToMask, formatDays, formatNextRun, formatRecurrence, jsDayToDow, maskToDays, normTime, paramsFor, validateSchedule } from './schedule';
+import { TEACHING_SCHEDULE_ACTIONS, actionsFor, daysToMask, isTeachingScheduleAction, formatDays, formatNextRun, formatRecurrence, jsDayToDow, maskToDays, normTime, paramsFor, validateSchedule } from './schedule';
 
 const NOW = new Date(2026, 10, 13, 10, 0, 0); // T6 13/11/2026
 
@@ -79,5 +79,14 @@ describe('validateSchedule / paramsFor', () => {
   it('SHUTDOWN chỉ ADMIN', () => {
     expect(actionsFor(false)).not.toContain('SHUTDOWN');
     expect(actionsFor(true)).toContain('SHUTDOWN');
+  });
+  it('ADMIN chỉ tạo lịch vận hành; giảng viên giữ nguyên mọi hành động giảng dạy', () => {
+    expect(actionsFor(true)).toEqual(['WAKE_ON_LAN', 'SHUTDOWN', 'LOCK_SCREEN', 'UNLOCK_SCREEN']);
+    expect(actionsFor(false)).toEqual(['WAKE_ON_LAN', 'LOCK_SCREEN', 'UNLOCK_SCREEN', 'START_EXAM', 'END_EXAM', 'START_SESSION', 'END_SESSION', 'FOCUS_ON', 'FOCUS_OFF']);
+  });
+  it('isTeachingScheduleAction', () => {
+    for (const a of TEACHING_SCHEDULE_ACTIONS) expect(isTeachingScheduleAction(a)).toBe(true);
+    for (const a of ['WAKE_ON_LAN', 'SHUTDOWN', 'LOCK_SCREEN', 'UNLOCK_SCREEN'] as const) expect(isTeachingScheduleAction(a)).toBe(false);
+    expect(TEACHING_SCHEDULE_ACTIONS).toHaveLength(6);
   });
 });

@@ -11,6 +11,10 @@ spring:
     hibernate.ddl-auto: validate
     open-in-view: false
   sql.init.mode: never
+  servlet:
+    multipart:              # v1.10 – tải file đề bài tập thực hành (docs/05 Mục 10)
+      max-file-size: 50MB
+      max-request-size: 60MB
   jackson:
     serialization:
       write-dates-as-timestamps: false
@@ -29,6 +33,14 @@ labmaster:
   multicast:
     group: ${MULTICAST_GROUP_IP:239.255.42.99}
     port: ${MULTICAST_PORT:5005}
+  workspace:
+    dir: ${WORKSPACE_DIR:./data/workspaces}   # v1.10 – file đề / bài nộp: <id>/starter.zip, <id>/submissions/<computerId>.zip
+  evidence:
+    dir: ${EVIDENCE_DIR:./data/evidence}       # v1.15 – ảnh bằng chứng gian lận: <examId>/<id>.jpg
+  grading:                                     # v1.16 – chấm tự động bài tập Java (docs/05 Mục 15)
+    work-dir: ${GRADING_WORK_DIR:}             # trống = ${java.io.tmpdir}/labmaster-grading
+    javac: ${GRADING_JAVAC:}                   # trống = <java.home>/bin/javac(.exe) nếu có, không thì javac trong PATH
+    java: ${GRADING_JAVA:}                     # trống = <java.home>/bin/java(.exe) nếu có, không thì java trong PATH
   exam:
     shuffle: ${EXAM_SHUFFLE:true}   # xáo câu hỏi/phương án riêng cho từng máy
   jwt:

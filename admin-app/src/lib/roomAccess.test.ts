@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   classifyStompError,
+  isRemoteExtrasDest,
   createBurstCounter,
   emitRoomForbidden,
   isRoomForbidden,
@@ -61,6 +62,15 @@ describe('classifyStompError', () => {
     expect(classifyStompError(true, undefined)).toBe('forbidden');
   });
   it('sau CONNECTED nhưng nói về token → xác thực', () => expect(classifyStompError(true, 'JWT expired')).toBe('auth'));
+  it('v1.8.7: Server cũ từ chối SEND /ack → không phải lỗi đăng nhập, chỉ tắt ack', () => {
+    expect(classifyStompError(true, 'FORBIDDEN: không được gửi tới /app/remote/88/ack')).toBe('ack-unsupported');
+    expect(classifyStompError(false, 'FORBIDDEN: không được gửi tới /app/remote/88/ack')).toBe('ack-unsupported');
+    expect(classifyStompError(true, 'FORBIDDEN: không được gửi tới /app/remote/88/input')).toBe('forbidden');
+  });
+  it('v1.18: Server cũ từ chối SEND /quality → chỉ tắt ô chọn chất lượng', () => {
+    expect(classifyStompError(true, 'FORBIDDEN: không được gửi tới /app/remote/88/quality')).toBe('quality-unsupported');
+    expect(classifyStompError(true, 'FORBIDDEN: không được gửi tới /app/remote/88/quality-x')).toBe('forbidden');
+  });
 });
 
 describe('createBurstCounter – chống vòng lặp ERROR → kết nối lại', () => {
@@ -109,5 +119,28 @@ describe('kênh sự kiện ROOM_FORBIDDEN', () => {
     emitRoomForbidden({ source: 'stomp' });
     expect(b).toHaveBeenCalledTimes(1);
     warn.mockRestore();
+  });
+});
+
+describe('classifyStompError – v1.12 chọn màn hình & clipboard trên Server cũ', () => {
+  it('SUBSCRIBE /info hoặc SEND /monitor | /clipboard | /clipboard-get bị từ chối → remote-extras-unsupported', () => {
+    expect(classifyStompError(true, 'FORBIDDEN: không được đăng ký /topic/remote/88/info')).toBe('remote-extras-unsupported');
+    expect(classifyStompError(true, 'FORBIDDEN: không được gửi tới /app/remote/88/monitor')).toBe('remote-extras-unsupported');
+    expect(classifyStompError(true, 'FORBIDDEN: không được gửi tới /app/remote/88/clipboard')).toBe('remote-extras-unsupported');
+    expect(classifyStompError(true, 'FORBIDDEN: không được gửi tới /app/remote/88/clipboard-get')).toBe('remote-extras-unsupported');
+    expect(classifyStompError(false, 'FORBIDDEN: không được đăng ký /topic/remote/88/info')).toBe('remote-extras-unsupported');
+  });
+  it('khung hình / input / topic khác vẫn là forbidden; ack giữ nguyên', () => {
+    expect(classifyStompError(true, 'FORBIDDEN: không được đăng ký /topic/remote/88')).toBe('forbidden');
+    expect(classifyStompError(true, 'FORBIDDEN: không được đăng ký /topic/remote/88/infox')).toBe('forbidden');
+    expect(classifyStompError(true, 'FORBIDDEN: không được gửi tới /app/remote/88/clipboardx')).toBe('forbidden');
+    expect(classifyStompError(true, 'FORBIDDEN: không được đăng ký /topic/rooms/3/thumbnails')).toBe('forbidden');
+    expect(classifyStompError(true, 'FORBIDDEN: không được gửi tới /app/remote/88/ack')).toBe('ack-unsupported');
+  });
+  it('isRemoteExtrasDest', () => {
+    expect(isRemoteExtrasDest('/topic/remote/5/info')).toBe(true);
+    expect(isRemoteExtrasDest('/app/remote/5/clipboard-get')).toBe(true);
+    expect(isRemoteExtrasDest('/topic/remote/5')).toBe(false);
+    expect(isRemoteExtrasDest('/app/remote/5/input')).toBe(false);
   });
 });

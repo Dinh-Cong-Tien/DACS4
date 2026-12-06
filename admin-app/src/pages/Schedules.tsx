@@ -25,11 +25,11 @@ import { errorMessage } from '../api/http';
 import { realtime } from '../api/realtime';
 import type { Schedule, ScheduleAction, ScheduleInput, ScheduleRunEvent } from '../api/types';
 import { ScheduleFormModal } from '../components/ScheduleFormModal';
-import { Badge, Button, Card, Callout, ConfirmDialog, Empty, ErrorState, Loading, Page, PageHeader, TONE_TEXT, Toggle, cx, toast } from '../components/ui';
+import { Badge, Button, Card, Callout, ConfirmDialog, Empty, ErrorState, Loading, Page, PageHeader, Segmented, TONE_TEXT, Toggle, cx, toast } from '../components/ui';
 import { fmtDateTime } from '../lib/format';
-import { SCHEDULE_ACTIONS, formatNextRun, formatRecurrence, fmtScheduleResult } from '../lib/schedule';
+import { SCHEDULE_ACTIONS, formatNextRun, formatRecurrence, fmtScheduleResult, isTeachingScheduleAction } from '../lib/schedule';
 import { isAdmin, useAuth } from '../store/authStore';
-import { useComputers } from '../store/computerStore';
+import { useComputers, useRoomNameOf } from '../store/computerStore';
 import { useTerms } from '../store/termsStore';
 
 export const ACTION_ICON: Record<ScheduleAction, ReactNode> = {
@@ -73,9 +73,12 @@ const resultTone = (r: string | null) => (!r ? 'muted' : /bỏ lỡ|lỗi|không
 
 export default function Schedules() {
   const tm = useTerms();
+  const rooms = useComputers((s) => s.rooms);
   const roomId = useComputers((s) => s.roomId);
   const room = useComputers((s) => s.rooms.find((r) => r.id === s.roomId));
+  const roomNameOf = useRoomNameOf();
   const admin = isAdmin(useAuth((s) => s.user));
+  const [scope, setScope] = useState<'ALL' | 'ROOM'>(() => (admin ? 'ALL' : 'ROOM'));
   const [list, setList] = useState<Schedule[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
@@ -84,17 +87,28 @@ export default function Schedules() {
   const [confirm, setConfirm] = useState<{ s: Schedule; kind: 'run' | 'delete' } | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
 
+  const allRoomsMode = admin && scope === 'ALL';
   const seq = useRef(0);
   const listRef = useRef(list);
   listRef.current = list;
   const load = useCallback(async () => {
-    if (roomId == null) return;
+    if (!allRoomsMode && roomId == null) return;
+    if (allRoomsMode && !rooms.length) {
+      setList([]);
+      return;
+    }
     const my = ++seq.current;
     setLoading(true);
     try {
-      const l = await api.schedules(roomId);
+      let rows: Schedule[];
+      if (allRoomsMode) {
+        const res = await Promise.allSettled(rooms.map((r) => api.schedules(r.id)));
+        rows = res.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+      } else {
+        rows = (await api.schedules(roomId!)).filter((x) => x.roomId === roomId);
+      }
       if (my !== seq.current) return;
-      setList(l.filter((x) => x.roomId === roomId));
+      setList(rows);
       setError(null);
       setRefreshError(null);
     } catch (e) {
@@ -104,7 +118,7 @@ export default function Schedules() {
     } finally {
       if (my === seq.current) setLoading(false);
     }
-  }, [roomId]);
+  }, [allRoomsMode, roomId, rooms]);
 
   useEffect(() => {
     seq.current++;
@@ -116,7 +130,7 @@ export default function Schedules() {
     // Kết quả lần chạy (Server publish sau mỗi lần chạy) → cập nhật dòng + tải lại "lần chạy tới".
     let reloadTimer: ReturnType<typeof setTimeout> | null = null;
     const unsub = realtime.subscribe('/topic/schedules', (e: ScheduleRunEvent) => {
-      if (e.roomId !== roomId) return;
+      if (!allRoomsMode && e.roomId !== roomId) return;
       if (e.deleted) {
         setList((cur) => cur?.filter((x) => x.id !== e.scheduleId) ?? cur);
         return;
@@ -144,6 +158,8 @@ export default function Schedules() {
   }, [load, roomId]);
 
   const locked = (s: Schedule) => s.action === 'SHUTDOWN' && !admin;
+  // ADMIN: lịch giảng dạy (ca thi, buổi, kiểm soát ứng dụng) do giảng viên tạo → chỉ xem, được xóa (Server 403 khi sửa / bật tắt / chạy ngay).
+  const teachingRO = (s: Schedule) => admin && isTeachingScheduleAction(s.action);
 
   const toggle = async (s: Schedule) => {
     setBusy(s.id);
@@ -185,7 +201,7 @@ export default function Schedules() {
     <Page>
       <PageHeader
         title="Hẹn giờ"
-        subtitle={`${room?.roomName ?? '—'} · Máy chủ tự gửi lệnh tới cả phòng đúng giờ hẹn; lịch trễ quá 5 phút sẽ được bỏ qua.`}
+        subtitle={`${allRoomsMode ? `Tất cả phòng (${rooms.length} phòng)` : room?.roomName ?? '—'} · Máy chủ tự gửi lệnh tới cả phòng đúng giờ hẹn; lịch trễ quá 5 phút sẽ được bỏ qua.`}
         meta={
           list && (
             <>
@@ -208,10 +224,21 @@ export default function Schedules() {
         }
         actions={
           <>
+            {admin && rooms.length > 1 && (
+              <Segmented
+                label="Phạm vi lịch"
+                value={scope}
+                onChange={setScope}
+                items={[
+                  { key: 'ALL', label: `Tất cả phòng (${rooms.length})` },
+                  { key: 'ROOM', label: 'Phòng đang chọn' },
+                ]}
+              />
+            )}
             <Button icon={<RefreshCw className={cx('h-4 w-4', loading && 'animate-spin')} />} onClick={() => void load()} disabled={loading}>
               Làm mới
             </Button>
-            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm({ edit: null })} disabled={roomId == null} title={roomId == null ? 'Chọn phòng máy trước' : undefined}>
+            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm({ edit: null })} disabled={!rooms.length && roomId == null} title={!rooms.length && roomId == null ? 'Chưa có phòng máy' : undefined}>
               Tạo lịch
             </Button>
           </>
@@ -247,6 +274,7 @@ export default function Schedules() {
               <thead>
                 <tr>
                   <th className="w-12">Bật</th>
+                  {allRoomsMode && <th>Phòng máy</th>}
                   <th>Tên lịch</th>
                   <th>Hành động</th>
                   <th>Lịch chạy</th>
@@ -258,15 +286,33 @@ export default function Schedules() {
                 {list.map((s) => (
                   <tr key={s.id} className={cx(!s.enabled && 'opacity-60')}>
                     <td>
-                      <span className="inline-flex" title={locked(s) ? 'Chỉ quản trị viên được bật/tắt lịch tắt máy' : s.enabled ? 'Tạm dừng lịch này' : 'Bật lại lịch này'}>
+                      <span
+                        className="inline-flex"
+                        title={
+                          locked(s)
+                            ? 'Chỉ quản trị viên được bật/tắt lịch tắt máy'
+                            : teachingRO(s)
+                              ? `Lịch giảng dạy do ${tm.manager} phụ trách quản lý – chỉ xem`
+                              : s.enabled
+                                ? 'Tạm dừng lịch này'
+                                : 'Bật lại lịch này'
+                        }
+                      >
                         <Toggle
                           checked={s.enabled}
                           onChange={() => void toggle(s)}
-                          disabled={busy === s.id || locked(s)}
+                          disabled={busy === s.id || locked(s) || teachingRO(s)}
                           label={s.enabled ? `Tắt lịch ${s.name}` : `Bật lịch ${s.name}`}
                         />
                       </span>
                     </td>
+                    {allRoomsMode && (
+                      <td>
+                        <Badge size="sm" tone="muted">
+                          {roomNameOf(s.roomId) ?? `Phòng #${s.roomId}`}
+                        </Badge>
+                      </td>
+                    )}
                     <td className="max-w-[200px]">
                       <div className="truncate font-medium text-ink" title={s.name}>
                         {s.name}
@@ -308,7 +354,14 @@ export default function Schedules() {
                       )}
                     </td>
                     <td>
-                      <div className="flex justify-end gap-1">
+                      <div className="flex items-center justify-end gap-1">
+                        {teachingRO(s) && (
+                          <Badge size="sm" tone="muted" title={`Lịch giảng dạy${s.createdByUsername ? ` của ${s.createdByUsername}` : ''} – quản trị viên chỉ xem hoặc xóa`}>
+                            Chỉ xem
+                          </Badge>
+                        )}
+                        {!teachingRO(s) && (
+                        <>
                         <Button
                           size="xs"
                           variant="soft"
@@ -327,6 +380,8 @@ export default function Schedules() {
                           aria-label={`Sửa ${s.name}`}
                           title={locked(s) ? 'Chỉ quản trị viên sửa được lịch tắt máy' : 'Sửa lịch'}
                         />
+                        </>
+                        )}
                         <Button
                           size="xs"
                           variant="ghost"
@@ -347,9 +402,9 @@ export default function Schedules() {
         )}
       </Card>
 
-      {roomId != null && form && (
+      {(form?.edit?.roomId ?? roomId ?? rooms[0]?.id) != null && form && (
         <ScheduleFormModal
-          roomId={roomId}
+          roomId={form.edit?.roomId ?? roomId ?? rooms[0]!.id}
           edit={form.edit}
           onClose={() => setForm(null)}
           onSaved={(saved) => {
@@ -375,7 +430,7 @@ export default function Schedules() {
       >
         {confirm?.kind === 'run' ? (
           <>
-            Lệnh <b>{SCHEDULE_ACTIONS[confirm.s.action].label.toLowerCase()}</b> sẽ được gửi ngay tới mọi máy của <b>{room?.roomName}</b>
+            Lệnh <b>{SCHEDULE_ACTIONS[confirm.s.action].label.toLowerCase()}</b> sẽ được gửi ngay tới mọi máy của <b>{roomNameOf(confirm.s.roomId) ?? room?.roomName}</b>
             {confirm.s.action === 'SHUTDOWN' && ' (máy đang thi được bỏ qua)'}. Lịch hẹn giờ không thay đổi.
           </>
         ) : (

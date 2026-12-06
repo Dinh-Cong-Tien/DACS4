@@ -100,6 +100,7 @@ public class StompAuthInterceptor implements ChannelInterceptor {
             case ROOM -> access.canAccessRoom(userId, t.id());
             case COMPUTER -> access.canAccessComputer(userId, t.id());
             case EXAM -> access.canAccessExam(userId, t.id());
+            case WORKSPACE -> access.canAccessWorkspace(userId, t.id());
         };
     }
 

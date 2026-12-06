@@ -28,7 +28,7 @@ NEVER guess protocols or schemas. ALWAYS check the corresponding specification:
 | Fail-Safe 15s, Handshake token, firewall | `docs/07_FAILSAFE_AND_SECURITY.md` |
 | Testing & Acceptance Criteria (TC01–TC27) | `docs/08_TESTING_AND_VERIFICATION.md` |
 | Cross-network / VPN (ZeroTier) deployment, ports per scenario, TC18–TC21 | `docs/09_REMOTE_NETWORK_DEPLOYMENT.md` |
-| Why an architectural choice was made | `DECISIONS.md` (ADR-001 → ADR-017) |
+| Why an architectural choice was made | `DECISIONS.md` (ADR-001 → ADR-021) |
 
 ---
 

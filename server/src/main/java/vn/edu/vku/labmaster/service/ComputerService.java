@@ -51,8 +51,25 @@ public class ComputerService {
         this.appPolicies = appPolicies;
     }
 
+    private HandService hands;
+
+    /** v1.11 (setter – giữ test cũ): máy bị đánh dấu OFFLINE → hạ tay (OFFLINE). */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV111(HandService hands) {
+        this.hands = hands;
+    }
+
     private LockTimers lockTimers;
     private PowerTracker power;
+    private ActivityTracker activityTracker;
+    private ActivityLog activityLog;
+
+    /** v1.12 (setter – giữ test cũ): activeApp / idleSeconds trong ComputerDto; OFFLINE + đóng đoạn ứng dụng khi mất kết nối. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV112(ActivityTracker activityTracker, ActivityLog activityLog) {
+        this.activityTracker = activityTracker;
+        this.activityLog = activityLog;
+    }
 
     /** v1.7 (setter – giữ test cũ): hẹn tự mở khóa + lệnh nguồn đang đếm ngược, hiện trong ComputerDto. */
     @org.springframework.beans.factory.annotation.Autowired
@@ -127,7 +144,10 @@ public class ComputerService {
     }
 
     private ComputerDto toDto(Computer c) {
-        MetricService.Latest m = registry.isOnline(c.getId()) ? metrics.latest(c.getId()) : null;
+        boolean online = registry.isOnline(c.getId());
+        MetricService.Latest m = online ? metrics.latest(c.getId()) : null;
+        // v1.12: null khi máy offline hoặc Agent cũ (docs/03 Mục 17.1)
+        ActivityTracker.Latest act = online && activityTracker != null ? activityTracker.latest(c.getId()) : null;
         return new ComputerDto(c.getId(), c.getRoomId(), c.getComputerName(), c.getIpAddress(), c.getMacAddress(),
                 c.getStatus(), c.getSpecsInfo(), c.getAgentVersion(), c.getLastHeartbeat(),
                 m == null ? null : new MetricsDto(m.cpuPercent(), m.ramPercent(), m.diskPercent()),
@@ -137,7 +157,8 @@ public class ComputerService {
                 power == null ? null : power.get(c.getId())
                         .map(p -> new vn.edu.vku.labmaster.dto.ComputerDtos.PendingPowerDto(p.action(), p.executeAtLocal()))
                         .orElse(null),
-                c.isLockRequested()); // v1.8.4: ý định khóa (máy ngoại tuyến → "Sẽ khóa khi bật")
+                c.isLockRequested(), // v1.8.4: ý định khóa (máy ngoại tuyến → "Sẽ khóa khi bật")
+                act == null ? null : act.activeApp(), act == null ? null : act.idleSeconds());
     }
 
     // ------------------------------------------------------------------ TCP
@@ -185,6 +206,9 @@ public class ComputerService {
         Integer id = session.computerId();
         metrics.forget(id);
         thumbnails.forget(id);
+        if (activityTracker != null) activityTracker.onDisconnect(id, session.roomId()); // v1.12: đóng đoạn ứng dụng / IDLE
+        if (activityLog != null) activityLog.record(session, vn.edu.vku.labmaster.entity.ActivityType.OFFLINE,
+                vn.edu.vku.labmaster.entity.ActivitySeverity.INFO, reason);
         alerts.onDisconnect(id); // v1.3: đóng cảnh báo tài nguyên OPEN của máy
         if (appPolicies != null) appPolicies.forget(id);
         roomLocks.run(session.roomId(), () -> {
@@ -196,6 +220,7 @@ public class ComputerService {
             if (previous == ComputerStatus.IN_EXAM) examService.recordDisconnect(c);
             publisher.publishStatus(c, ComputerStatus.OFFLINE);
             if (classSessions != null) classSessions.onComputerOffline(id); // v1.6: đóng interval điểm danh
+            if (hands != null) hands.onComputerOffline(id); // v1.11: hạ tay, cập nhật thứ tự hàng chờ
         });
         log.info("Agent disconnected: {} ({})", session.describe(), reason);
     }

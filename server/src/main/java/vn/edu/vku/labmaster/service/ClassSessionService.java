@@ -58,11 +58,45 @@ public class ClassSessionService {
     private final AttendanceOverrideRepository overrides;
     private Clock clock = Clock.systemDefaultZone();
     private ParticipantService participants;
+    private HandService hands;
+    private MessageService messages;
+
+    /** v1.11 (setter): kết thúc buổi → hạ hết tay (SESSION_END); báo cáo thêm communication. null (test cũ) → bỏ qua. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV111(HandService hands, MessageService messages) {
+        this.hands = hands;
+        this.messages = messages;
+    }
 
     /** v1.8 (setter): danh sách lớp, mã phòng, phòng chờ. null (unit test cũ) → các trường v1.8 rỗng. */
     @org.springframework.beans.factory.annotation.Autowired
     public void setV18(ParticipantService participants) {
         this.participants = participants;
+    }
+
+    private ActivityLog activity;
+    private AppUsageReportService appUsage;
+
+    /** v1.13 (setter – giữ constructor): báo cáo thêm topApps. null (test cũ) → []. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV113(AppUsageReportService appUsage) {
+        this.appUsage = appUsage;
+    }
+
+    private List<vn.edu.vku.labmaster.dto.ClassReportDtos.AppUsageApp> topApps(ClassSession s, LocalDateTime to) {
+        if (appUsage == null) return List.of();
+        try {
+            return List.copyOf(AppUsageReport.top(appUsage.forSession(s, to), AppUsageReport.TOP_APPS));
+        } catch (Exception e) {
+            log.warn("Báo cáo buổi #{}: không tính được topApps: {}", s.getId(), e.toString());
+            return List.of();
+        }
+    }
+
+    /** v1.12 (setter – giữ test cũ): buổi đang mở của phòng (session_id, tách đoạn ứng dụng khi đổi buổi) vào dòng thời gian của máy (docs/05 Mục 12). */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV112(ActivityLog activity) {
+        this.activity = activity;
     }
 
     public ClassSessionService(ClassSessionRepository sessions, AttendanceRecordRepository records, ComputerRepository computers,
@@ -137,6 +171,7 @@ public class ClassSessionService {
         audit.log(actorId, null, "SESSION_START", "roomId=" + roomId + ", sessionId=" + created.getId() + ", title=" + finalTitle
                 + (classId == null ? "" : ", class=#" + classId) + (auditSuffix == null ? "" : ", " + auditSuffix));
         log.info("Bắt đầu buổi học #{} '{}' phòng {}", created.getId(), finalTitle, roomId);
+        if (activity != null) activity.sessionChanged(roomId, created.getId());
         SessionDto dto = toDto(created);
         publish(roomId, created, dto);
         return dto;
@@ -167,9 +202,11 @@ public class ClassSessionService {
             if (!open.isEmpty()) records.saveAll(open);
             ClassSession e = require(s.getId());
             if (participants != null) participants.onSessionEnded(e, at);
+            if (hands != null) hands.onSessionEnded(roomId, at); // v1.11
             return e;
         });
         if (ended == null) return toDto(require(s.getId()));
+        if (activity != null) activity.sessionChanged(roomId, null);
         audit.log(actorId, null, "SESSION_END", "roomId=" + roomId + ", sessionId=" + s.getId()
                 + (actorId == null && auditSuffix == null ? ", AUTO" : "") + (auditSuffix == null ? "" : ", " + auditSuffix));
         log.info("Kết thúc buổi học #{} phòng {}", s.getId(), roomId);
@@ -387,7 +424,9 @@ public class ClassSessionService {
         Summary summary = new Summary(roomComputers.size(), att[0], att[2], att[1], alertRows.size(),
                 violationRows.size(), blockRows.size(), commandRows.size(), att[3]);
         return new Report(dto, summary, rows, alertRows, violationRows, blockRows, commandRows,
-                participants == null ? null : participants.roster(s));
+                participants == null ? null : participants.roster(s),
+                messages == null ? null : messages.communication(s, to), // v1.11 – 16.5
+                topApps(s, to)); // v1.13 – 18.5
     }
 
     // ------------------------------------------------------------------ v1.7: sửa tay điểm danh

@@ -58,8 +58,9 @@ public final class SessionDtos {
     /** target = tên máy, hoặc "Cả phòng" với thao tác cấp phòng. */
     public record CommandRow(LocalDateTime time, String username, String action, String target, String details) {}
 
-    /** v1.8: roster = danh sách lớp + người vào buổi (null khi buổi không gắn lớp và không có ai vào buổi). */
+    /** v1.13: topApps = 5 ứng dụng dùng nhiều nhất trong buổi (18.5). v1.8: roster = danh sách lớp + người vào buổi (null khi buổi không gắn lớp và không có ai vào buổi). */
     public record Report(SessionDto session, Summary summary, List<AttendanceRow> attendance, List<AlertRow> alerts,
                          List<ViolationRow> violations, List<AppBlockRow> appBlocks, List<CommandRow> commands,
-                         RosterDtos.Roster roster) {}
+                         RosterDtos.Roster roster, MessageDtos.Communication communication,
+                         List<ClassReportDtos.AppUsageApp> topApps) {}
 }

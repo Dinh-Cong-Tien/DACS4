@@ -48,6 +48,12 @@ public class GlobalExceptionHandler {
         return body(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", msg, req, Map.of());
     }
 
+    /** v1.10: file đề vượt spring.servlet.multipart.max-file-size / max-request-size. */
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    ResponseEntity<Map<String, Object>> tooLarge(Exception e, HttpServletRequest req) {
+        return body(HttpStatus.PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE", "File vượt giới hạn 50 MB", req, Map.of());
+    }
+
     @ExceptionHandler({AccessDeniedException.class, AuthorizationDeniedException.class})
     ResponseEntity<Map<String, Object>> denied(Exception e, HttpServletRequest req) {
         return body(HttpStatus.FORBIDDEN, "FORBIDDEN", "Không đủ quyền thực hiện thao tác này", req, Map.of());
