@@ -223,14 +223,17 @@ public class RemoteQualityV118Tests
         g.Tick(4000);
         Assert.Equal(2, g.LocalLevel);
 
-        SendFrames(g, 4000, 10, 5);
-        g.Tick(6000);
-        SendFrames(g, 6000, 10, 5);
-        g.Tick(8000);
+        // v1.19: level 1 failed at t=4000 → stepping back into it within 60 s needs 8 good windows; after 60 s → 3.
+        const long T = 4000 + RemoteQualityGovernor.FailMemoryMs;
+        g.Tick(T); // idle window (inconclusive)
+        SendFrames(g, T, 10, 5);
+        g.Tick(T + 2000);
+        SendFrames(g, T + 2000, 10, 5);
+        g.Tick(T + 4000);
         Assert.Equal(2, g.LocalLevel);
         Assert.Equal(2, g.GoodWindows);
-        SendFrames(g, 8000, 10, 5);
-        g.Tick(10000);
+        SendFrames(g, T + 4000, 10, 5);
+        g.Tick(T + 6000);
         Assert.Equal(1, g.LocalLevel);
         Assert.Equal(0, g.GoodWindows);
     }

@@ -129,7 +129,7 @@ public sealed class EvidenceService
     {
         _capture = capture;
         _send = send;
-        _utcNow = utcNow ?? (() => DateTime.UtcNow);
+        _utcNow = utcNow ?? (static () => Core.MonotonicClock.Now); // rate limiter: elapsed time only (monotonic)
         _localNow = localNow ?? (() => DateTime.Now);
         _delay = delay ?? (d => Task.Delay(d));
     }

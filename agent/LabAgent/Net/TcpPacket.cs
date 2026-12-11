@@ -68,7 +68,19 @@ public readonly record struct TcpPacket(ushort Opcode, byte[] Payload)
     /// Reads exactly one frame: 8 header bytes, then exactly N payload bytes (ReadExactly — never assumes one
     /// read returns everything). Throws <see cref="EndOfStreamException"/> when the peer closes.
     /// </summary>
-    public static async Task<TcpPacket> ReadAsync(Stream stream, CancellationToken ct = default)
+    public static Task<TcpPacket> ReadAsync(Stream stream, CancellationToken ct = default)
+        => ReadAsync(stream, null, ct);
+
+    /// <summary>Payload is read in pieces of this size so a long frame reports progress (v1.19).</summary>
+    public const int ProgressChunkBytes = 64 * 1024;
+
+    /// <summary>
+    /// v1.19: like <see cref="ReadAsync(Stream, CancellationToken)"/>, calling <paramref name="onProgress"/> after every
+    /// <see cref="ProgressChunkBytes"/> of payload. A multi-MB frame (START_EXAM with images) over a ≈3 Mbit/s VPN takes
+    /// longer than the 9 s dead-connection timeout; liveness measured only on WHOLE frames tore down a healthy connection
+    /// mid-frame and the Server re-sent the same frame forever. Bytes still arriving = the Server is alive.
+    /// </summary>
+    public static async Task<TcpPacket> ReadAsync(Stream stream, Action? onProgress, CancellationToken ct = default)
     {
         byte[] header = new byte[HeaderSize];
         await stream.ReadExactlyAsync(header, ct).ConfigureAwait(false);
@@ -79,7 +91,19 @@ public readonly record struct TcpPacket(ushort Opcode, byte[] Payload)
         }
 
         byte[] payload = new byte[length];
-        await stream.ReadExactlyAsync(payload, ct).ConfigureAwait(false);
+        if (onProgress == null)
+        {
+            await stream.ReadExactlyAsync(payload, ct).ConfigureAwait(false);
+            return new TcpPacket(opcode, payload);
+        }
+
+        for (int off = 0; off < length;)
+        {
+            int n = Math.Min(ProgressChunkBytes, length - off);
+            await stream.ReadExactlyAsync(payload.AsMemory(off, n), ct).ConfigureAwait(false);
+            off += n;
+            onProgress();
+        }
         return new TcpPacket(opcode, payload);
     }
 }

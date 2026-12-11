@@ -20,6 +20,13 @@ import java.util.function.LongSupplier;
  * như cũ; VPN 150 ms đủ băng thông → tự nới 3 → 4 (vẫn ~13–20 fps); mạng chậm băng thông (minRtt chứa thời gian truyền 1
  * khung, deliveredFps × minRtt ≈ 1) → giữ 2, không xếp hàng thêm khung (lỗi d17 khi dùng fps mục tiêu 20 thay vì fps đo);
  * thống kê theo cửa sổ (đọc rồi xóa) cho {@link RemoteQualityController}.
+ * <p>
+ * v1.19 – ack theo {@code seq}: khung gửi Admin đã có {@code seq}; client mới trả {@code {"seq":n}} → khớp ĐÚNG khung đó
+ * trong hàng đợi (bỏ luôn các khung cũ hơn chưa ack – client đã bỏ qua). Ack không khớp khung nào (ack trễ của khung đã
+ * bị xóa khi "mở lại" sau {@link #STALE_MS}, hoặc ack thứ 2 của CÙNG khung từ người xem thứ hai) → bỏ qua: không trừ
+ * {@code inFlight}, không cho mẫu RTT. Trước đây ack FIFO không seq làm (1) ack trễ sau khi mở lại "ăn" mốc thời gian của
+ * khung MỚI → RTT ≈ 50 ms giả vào minRtt 20 s → q = avgRtt − minRtt lớn → hạ chất lượng oan; (2) 2 người xem cùng máy
+ * → mỗi khung 2 ack → inFlight luôn về 0, cửa sổ vô tác dụng. Ack không seq (Admin cũ) giữ nguyên cách FIFO cũ.
  */
 @Component
 public class RemoteFrameFlow {
@@ -58,7 +65,7 @@ public class RemoteFrameFlow {
         long dropped;
         // v1.18
         int untimed;                                           // khung đi trước ack đầu tiên (không có thời điểm)
-        final ArrayDeque<long[]> pending = new ArrayDeque<>(); // {thời điểm forward, số byte}
+        final ArrayDeque<long[]> pending = new ArrayDeque<>(); // {thời điểm forward, số byte, seq (-1 = không có)}
         final long[] bucketStart = new long[RTT_BUCKETS];
         final long[] bucketMin = new long[RTT_BUCKETS];
         long wForwarded, wDropped, wBytes, wRttSum, wRttMin = -1;
@@ -89,6 +96,11 @@ public class RemoteFrameFlow {
 
     /** v1.18: như {@link #tryForward(Integer)} kèm số byte khung (thống kê KB/s). */
     public boolean tryForward(Integer computerId, int bytes) {
+        return tryForward(computerId, bytes, -1);
+    }
+
+    /** v1.19: như trên, kèm {@code seq} của khung (để ack khớp đúng khung – xem đầu lớp). */
+    public boolean tryForward(Integer computerId, int bytes, long seq) {
         State s = states.computeIfAbsent(computerId, k -> new State());
         synchronized (s) {
             long now = clock.getAsLong();
@@ -97,6 +109,9 @@ public class RemoteFrameFlow {
                 // tiên sẽ "trả chỗ" khi được ack → đường luôn dư thêm vài khung → trễ cố định (lỗi phát hiện 28/11)
                 s.inFlight++;
                 s.lastProgressMs = now;
+                // v1.19: nhớ cả khung trước ack đầu tiên (có seq → ack đầu tiên khớp được đúng khung, cho mẫu RTT thật)
+                if (s.pending.size() >= MAX_PENDING) s.pending.pollFirst();
+                s.pending.addLast(new long[]{now, bytes, seq});
                 countForward(s, bytes);
                 return true;
             }
@@ -113,7 +128,7 @@ public class RemoteFrameFlow {
             s.inFlight++;
             s.lastProgressMs = now;
             if (s.pending.size() >= MAX_PENDING) s.pending.pollFirst();
-            s.pending.addLast(new long[]{now, bytes});
+            s.pending.addLast(new long[]{now, bytes, seq});
             countForward(s, bytes);
             return true;
         }
@@ -126,12 +141,24 @@ public class RemoteFrameFlow {
 
     /** Admin đã nhận 1 khung của máy này (bật kiểm soát ở lần ack đầu tiên). */
     public void ack(Integer computerId) {
+        ack(computerId, -1);
+    }
+
+    /**
+     * v1.19: ack của khung {@code seq} (&lt; 0 = client cũ không gửi seq → FIFO như trước). O(số khung chờ ≤ 64).
+     */
+    public void ack(Integer computerId, long seq) {
         State s = states.computeIfAbsent(computerId, k -> new State());
         synchronized (s) {
             long now = clock.getAsLong();
+            if (seq >= 0) {
+                ackBySeq(s, seq, now);
+                return;
+            }
             if (!s.ackMode) {
                 s.ackMode = true;
                 s.untimed = s.inFlight; // các khung này không có thời điểm forward → không cho mẫu RTT
+                s.pending.clear();      // (mốc của chúng có thể đã cũ – không dùng cho FIFO)
             }
             if (s.inFlight > 0) {
                 s.inFlight--;
@@ -147,6 +174,34 @@ public class RemoteFrameFlow {
             }
             s.lastProgressMs = now;
         }
+    }
+
+    private static void ackBySeq(State s, long seq, long now) {
+        if (!s.ackMode) {
+            s.ackMode = true;
+            s.untimed = 0;
+            s.inFlight = s.pending.size(); // đồng bộ: mọi khung đang chờ đều có mốc + seq
+        }
+        long[] hit = null;
+        for (long[] p : s.pending) {
+            if (p[2] == seq) {
+                hit = p;
+                break;
+            }
+        }
+        if (hit == null) return; // ack trễ của khung đã bị xóa khi mở lại / ack trùng của người xem thứ hai → bỏ qua
+        int removed = 0;
+        while (!s.pending.isEmpty()) {
+            long[] p = s.pending.pollFirst();
+            removed++;
+            if (p == hit) break; // các khung cũ hơn chưa ack: client đã bỏ qua → coi như đã xong (không mẫu RTT)
+        }
+        s.inFlight = Math.max(0, s.inFlight - removed);
+        s.ackTimes[s.ackHead] = now;
+        s.ackHead = (s.ackHead + 1) % ACK_RING;
+        if (s.ackCount < ACK_RING) s.ackCount++;
+        addRtt(s, Math.max(0, now - hit[0]), now);
+        s.lastProgressMs = now;
     }
 
     private static void addRtt(State s, long rtt, long now) {

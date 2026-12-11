@@ -2,6 +2,7 @@
 using System.Text.Json;
 using LabAgent.Broadcast;
 using LabAgent.Chat;
+using LabAgent.Classroom;
 using LabAgent.Config;
 using LabAgent.Exam;
 using LabAgent.Focus;
@@ -88,6 +89,11 @@ internal sealed class AgentController : IDisposable
     private volatile WorkspaceServer? _workspaceServer; // TCP host + computerId of the accepted handshake
     private WorkspaceTimerForm? _workspaceForm;
 
+    // v1.19 classroom actions (docs/04 §19): open program / web page, receive a file, log off with a countdown.
+    private readonly FileReceiver _fileReceiver;
+    private readonly LogoffScheduler _logoff = new();
+    private readonly ReceivedFilesNotice _receivedFiles = new(); // v1.19+: UI thread only
+
     // v1.11 "Nhắn giảng viên & Giơ tay" (docs/04 §16): UI thread only.
     private readonly ChatLog _chatLog = new();
     private readonly HandState _hand = new();
@@ -155,6 +161,8 @@ internal sealed class AgentController : IDisposable
             () => _workspaceServer,
             () => Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
         _workspace.Changed += view => Post(() => ApplyWorkspace(view));
+        _fileReceiver = new FileReceiver(_workspaceHttp,
+            () => Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
         _tray.JoinSessionRequested += OnTrayJoin;
         _tray.LeaveSessionRequested += OnTrayLeave;
         _tray.HandToggleRequested += OnTrayHandToggle;
@@ -236,6 +244,7 @@ internal sealed class AgentController : IDisposable
         _workspaceForm?.Dispose();
         _workspaceForm = null;
         _workspaceHttp.Dispose();
+        _logoff.Dispose();
         _tray.JoinSessionRequested -= OnTrayJoin;
         _tray.LeaveSessionRequested -= OnTrayLeave;
         _tray.HandToggleRequested -= OnTrayHandToggle;
@@ -528,8 +537,89 @@ internal sealed class AgentController : IDisposable
 
             case Opcodes.CancelPower:
                 PowerCommands.Abort();
+                _logoff.Cancel(); // v1.19: also a pending LOGOFF
                 Post(OnPowerCancelled);
                 break;
+
+            case Opcodes.Logoff:
+            {
+                // v1.19: {delaySeconds, from, message} → countdown popup + own timer → ExitWindowsEx (never in an exam)
+                PowerPayload? pp = packet.Payload.Length == 0 ? null : ProtocolJson.TryParse<PowerPayload>(packet.Payload, "LOGOFF");
+                TeacherMessage countdown = TeacherMessage.ForPower(TeacherMessage.LogoffAction, pp);
+                int delay = Math.Max(TeacherMessage.MinDurationSeconds, TeacherMessage.PowerDelaySeconds(pp));
+                Post(() =>
+                {
+                    if (IsWorkspaceHidden)
+                    {
+                        Log.Warn("LOGOFF ignored: exam Kiosk is open");
+                        return;
+                    }
+
+                    _logoff.Schedule(delay);
+                    ShowPowerCountdown(countdown);
+                });
+                break;
+            }
+
+            case Opcodes.Launch:
+            {
+                LaunchPayload? lp = ProtocolJson.TryParse<LaunchPayload>(packet.Payload, "LAUNCH");
+                LaunchRequest? request = ProgramLauncher.Parse(lp);
+                if (request == null)
+                {
+                    Log.Warn($"LAUNCH without a usable payload ignored ({packet.Payload.Length} B)");
+                    if (lp?.LaunchId is { Length: > 0 and <= 20 } badId)
+                    {
+                        SendLaunchResult(badId, false, "Lệnh không hợp lệ");
+                    }
+
+                    break;
+                }
+
+                Post(() =>
+                {
+                    if (IsWorkspaceHidden)
+                    {
+                        SendLaunchResult(request.LaunchId, false, "Máy đang làm bài kiểm tra");
+                        return;
+                    }
+
+                    _ = Task.Run(async () =>
+                    {
+                        (bool ok, string? error) = await ProgramLauncher.RunAsync(request).ConfigureAwait(false);
+                        SendLaunchResult(request.LaunchId, ok, error);
+                    });
+                });
+                break;
+            }
+
+            case Opcodes.FilePush:
+            {
+                FilePushPayload? fp = ProtocolJson.TryParse<FilePushPayload>(packet.Payload, "FILE_PUSH");
+                IncomingFile? file = FileReceiver.Parse(fp);
+                if (file == null)
+                {
+                    Log.Warn($"FILE_PUSH without a usable payload ignored ({packet.Payload.Length} B)");
+                    if (fp?.TransferId is { Length: > 0 and <= 20 } badId)
+                    {
+                        SendFileStatus(badId, "FAILED", "Lệnh không hợp lệ", null);
+                    }
+
+                    break;
+                }
+
+                Post(() =>
+                {
+                    if (IsWorkspaceHidden)
+                    {
+                        SendFileStatus(file.TransferId, "FAILED", "Máy đang làm bài kiểm tra", null);
+                        return;
+                    }
+
+                    _ = Task.Run(() => ReceiveFileAsync(file)); // HTTP + disk off the UI / reader threads
+                });
+                break;
+            }
 
             case Opcodes.ShowMessage:
             {
@@ -1218,6 +1308,50 @@ internal sealed class AgentController : IDisposable
 
         _powerPopup.ShowMessage(countdown);
         Log.Warn($"{countdown.PowerAction} countdown shown ({countdown.DurationSeconds}s, from '{countdown.From}')");
+    }
+
+    // =====================================================================
+    // v1.19 classroom actions (docs/04 §19)
+    // =====================================================================
+
+    private void SendLaunchResult(string launchId, bool ok, string? error) =>
+        _client.Post(Opcodes.LaunchResult, ProtocolJson.Serialize(new LaunchResultPayload(launchId, ok, error)));
+
+    private void SendFileStatus(string transferId, string state, string? detail, string? path) =>
+        _client.Post(Opcodes.FileStatus, ProtocolJson.Serialize(new FileStatusPayload(transferId, state,
+            detail == null ? null : ProgramLauncher.Cut(detail, 200), path)));
+
+    private async Task ReceiveFileAsync(IncomingFile file)
+    {
+        WorkspaceServer? server = _workspaceServer;
+        if (server == null)
+        {
+            SendFileStatus(file.TransferId, "FAILED", "Chưa kết nối máy chủ", null);
+            return;
+        }
+
+        try
+        {
+            string path = await _fileReceiver.ReceiveAsync(file, server).ConfigureAwait(false);
+            SendFileStatus(file.TransferId, "SAVED", null, path);
+            Post(() =>
+            {
+                if (_disposed || IsWorkspaceHidden)
+                {
+                    return;
+                }
+
+                // v1.19+: several files in a row → one combined notice (the popup is single-instance)
+                string text = _receivedFiles.Add(Path.GetFileName(path), DateTime.UtcNow);
+                ShowTeacherMessage(new TeacherMessage(text, file.From, _receivedFiles.Count > 1 ? 20 : 12));
+            });
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Warn($"FILE_PUSH {file.TransferId} failed: {ex.Message}");
+            SendFileStatus(file.TransferId, "FAILED", ex is WorkspaceHttpException { StatusCode: HttpStatusCode.Forbidden }
+                ? "Máy chủ từ chối (token không hợp lệ)" : ex.Message, null);
+        }
     }
 
     /// <summary>v1.7 CANCEL_POWER: close the countdown and tell the student the machine stays on.</summary>

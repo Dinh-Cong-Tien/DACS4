@@ -5,7 +5,13 @@ using LabAgent.Net;
 
 namespace LabAgent.Monitoring;
 
-/// <summary>CPU / RAM / system-disk usage in % (docs/04 §6, task 2.2). Called from the heartbeat loop every 2 s.</summary>
+/// <summary>
+/// CPU / RAM / system-disk usage in % (docs/04 §6, task 2.2). Called from the heartbeat loop every 2 s.
+/// CPU = "Processor Information\% Processor Utility" (what Task Manager shows on Windows 8+ – busy time scaled by the
+/// current clock vs. base clock, so turbo counts; can exceed 100 → clamped). Fallback "Processor\% Processor Time"
+/// (busy-time only – reads 20–40 % lower than Task Manager on turbo CPUs) when the Utility counter is missing.
+/// Both are averages over the interval since the previous read (≈ 2 s).
+/// </summary>
 public sealed class MetricCollector : IDisposable
 {
     private readonly object _gate = new();
@@ -14,19 +20,37 @@ public sealed class MetricCollector : IDisposable
 
     public MetricCollector()
     {
-        try
+        foreach ((string category, string counter) in CpuCounters)
         {
-            _cpu = new PerformanceCounter("Processor", "% Processor Time", "_Total", readOnly: true);
-            _cpu.NextValue(); // the first NextValue() always returns 0
+            try
+            {
+                _cpu = new PerformanceCounter(category, counter, "_Total", readOnly: true);
+                _cpu.NextValue(); // the first NextValue() always returns 0
+                CpuCounterName = category + "\\" + counter;
+                Log.Info("CPU metric: " + CpuCounterName);
+                return;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or PlatformNotSupportedException)
+            {
+                Log.Warn($"CPU counter {category}\\{counter} unavailable", ex);
+                _cpu?.Dispose();
+                _cpu = null;
+            }
         }
-        catch (Exception ex) when (ex is InvalidOperationException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or PlatformNotSupportedException)
-        {
-            Log.Warn("CPU performance counter unavailable; CPU will be reported as 0", ex);
-            _cpu?.Dispose();
-            _cpu = null;
-            _cpuFailed = true;
-        }
+
+        Log.Warn("No CPU performance counter available; CPU will be reported as 0");
+        _cpuFailed = true;
     }
+
+    /// <summary>Counters tried in order: Task-Manager-equivalent first, classic busy-time as fallback.</summary>
+    public static readonly (string Category, string Counter)[] CpuCounters =
+    {
+        ("Processor Information", "% Processor Utility"),
+        ("Processor", "% Processor Time"),
+    };
+
+    /// <summary>Counter actually used ("Processor Information\% Processor Utility"…), null when none.</summary>
+    public string? CpuCounterName { get; private set; }
 
     public MetricsReport Collect()
     {

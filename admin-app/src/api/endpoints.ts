@@ -10,6 +10,9 @@ import type {
   ResourceAlert,
   CommandResult,
   CommandType,
+  FileSendResult,
+  LaunchKind,
+  LaunchResult,
   Computer,
   ExamAnalytics,
   ExamIntegrity,
@@ -115,6 +118,25 @@ export const api = {
         delaySeconds: opts?.delaySeconds,
       })
       .then((r) => r.data),
+
+  /** v1.19 – 22.1: mở trang web (URL) hoặc chạy chương trình / mở thư mục, file (PROGRAM) trên các máy đã chọn. */
+  launch: (targetComputerIds: number[], kind: LaunchKind, target: string, args?: string) =>
+    http
+      .post<LaunchResult>(`${V1}/computers/launch`, { targetComputerIds, kind, target, arguments: args || undefined })
+      .then((r) => r.data),
+
+  /** v1.19 – 22.2: gửi 1 file (≤ 50 MB) tới các máy đã chọn; máy lưu vào Desktop\TaiLieu. */
+  sendFile: (targetComputerIds: number[], file: File, onProgress?: (percent: number) => void) => {
+    const fd = new FormData();
+    fd.append('file', file, file.name);
+    fd.append('targetComputerIds', targetComputerIds.join(','));
+    return http
+      .post<FileSendResult>(`${V1}/computers/files`, fd, {
+        timeout: 0,
+        onUploadProgress: (e) => onProgress?.(e.total ? Math.round((e.loaded / e.total) * 100) : 0),
+      })
+      .then((r) => r.data);
+  },
 
   /** v1.7 (ADMIN): hủy lệnh khởi động lại / tắt máy đang đếm ngược. */
   cancelPower: (targetComputerIds: number[]) =>

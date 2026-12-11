@@ -21,6 +21,7 @@ import { useRoomExtrasFeed } from '../store/roomExtrasStore';
 import { useConversationFeed } from '../store/conversationStore';
 import { MessagesDrawer } from './Conversation';
 import { AlertStack } from './AlertPopup';
+import { ClassroomActionHost } from './ClassroomActionDialogs';
 import { BroadcastControl } from './BroadcastControl';
 import { Header } from './layout/Header';
 import { Sidebar } from './layout/Sidebar';
@@ -179,6 +180,7 @@ export default function AppShell() {
         </main>
       </div>
       <AlertStack />
+      <ClassroomActionHost />
       {!admin && <MessagesDrawer />}
       {/* v1.7: bảng theo dõi góc dưới trái (bật máy, đã xem tin nhắn) */}
       <div className="pointer-events-none fixed bottom-5 left-5 z-[55] flex flex-col gap-2.5">

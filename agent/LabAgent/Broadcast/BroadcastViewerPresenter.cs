@@ -56,7 +56,7 @@ public sealed class BroadcastViewerPresenter
     {
         _state = state ?? throw new ArgumentNullException(nameof(state));
         _host = host ?? throw new ArgumentNullException(nameof(host));
-        _utcNow = utcNow ?? (static () => DateTime.UtcNow);
+        _utcNow = utcNow ?? (static () => Core.MonotonicClock.Now); // elapsed time only (monotonic)
     }
 
     public bool IsShown => _host.IsOpen;

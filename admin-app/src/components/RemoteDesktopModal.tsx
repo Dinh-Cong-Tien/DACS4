@@ -19,6 +19,7 @@ import {
 } from '../lib/remoteQuality';
 import { REMOTE_TEXT_MAX, chunkRemoteText, clampClipboardText, fmtRes, monitorLabel } from '../lib/remoteText';
 import { enqueueRemote, holdRemote } from '../lib/remoteSession';
+import { wheelNotches } from '../lib/wheel';
 import { onAccessChanged, onRoomForbidden } from '../lib/roomAccess';
 import { onStatusChange } from '../store/computerStore';
 import { isAdmin, useAuth } from '../store/authStore';
@@ -101,6 +102,13 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
   const pressedButtons = useRef(new Set<number>());
   const lastMove = useRef(0);
   const lastPos = useRef({ x: 0.5, y: 0.5 });
+  const moveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (moveTimer.current) clearTimeout(moveTimer.current);
+    },
+    [],
+  );
   const controlRef = useRef(control);
   controlRef.current = control;
 
@@ -173,7 +181,7 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
     };
     const unsub = realtime.subscribe(`/topic/remote/${id}`, (f: RemoteFrame) => {
       // v1.8.7: báo Server "đã nhận" → Server chỉ cho tối đa 2 khung trên đường, khung cũ không xếp hàng (bớt trễ)
-      realtime.ackFrame(id);
+      realtime.ackFrame(id, f.seq);
       lastFrameAt.current = performance.now();
       bytesInSecond.current += Math.floor((f.jpegBase64?.length ?? 0) * 0.75);
       latest.current = f.jpegBase64;
@@ -377,12 +385,16 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
   useEffect(() => {
     const c = canvasRef.current;
     if (!c) return;
+    let acc = 0; // v1.19: cộng dồn pixel → nấc (touchpad không còn cuộn quá xa)
     const onWheel = (e: WheelEvent) => {
       if (!controlRef.current || e.deltaY === 0) return;
       e.preventDefault();
+      const r = wheelNotches(acc, e.deltaY, e.deltaMode, c.clientHeight);
+      acc = r.rest;
+      if (r.notches === 0) return;
       const x = Math.min(1, Math.max(0, e.offsetX / c.clientWidth));
       const y = Math.min(1, Math.max(0, e.offsetY / c.clientHeight));
-      send({ type: 'mouse', action: 'wheel', delta: -Math.sign(e.deltaY) * 120, x: Math.round(x * 10000) / 10000, y: Math.round(y * 10000) / 10000 });
+      send({ type: 'mouse', action: 'wheel', delta: r.notches * 120, x: Math.round(x * 10000) / 10000, y: Math.round(y * 10000) / 10000 });
     };
     c.addEventListener('wheel', onWheel, { passive: false });
     return () => c.removeEventListener('wheel', onWheel);
@@ -401,9 +413,21 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
     onMouseMove: (e: React.MouseEvent<HTMLCanvasElement>) => {
       if (!controlRef.current) return;
       const now = performance.now();
-      if (now - lastMove.current < 33) return; // ≤ 30 lần/s
+      const p = pos(e);
+      const wait = 33 - (now - lastMove.current);
+      if (wait > 0) {
+        // ≤ 30 lần/s; v1.19: nhớ vị trí cuối và gửi khi hết 33 ms → con trỏ máy trạm dừng ĐÚNG chỗ chuột dừng
+        if (!moveTimer.current) {
+          moveTimer.current = setTimeout(() => {
+            moveTimer.current = null;
+            lastMove.current = performance.now();
+            if (controlRef.current) send({ type: 'mouse', action: 'move', ...lastPos.current });
+          }, wait);
+        }
+        return;
+      }
       lastMove.current = now;
-      send({ type: 'mouse', action: 'move', ...pos(e) });
+      send({ type: 'mouse', action: 'move', ...p });
     },
     onMouseDown: (e: React.MouseEvent<HTMLCanvasElement>) => {
       e.currentTarget.focus();

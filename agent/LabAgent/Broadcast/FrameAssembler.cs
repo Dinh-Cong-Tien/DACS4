@@ -6,7 +6,12 @@ namespace LabAgent.Broadcast;
 /// Reassembles multicast JPEG frames from 12-byte-header datagrams (docs/01 §7):
 /// <c>[Magic 0x4C42][FrameId u32][ChunkIndex u16][ChunkCount u16][Reserved u16][chunk ≤ 1200 B]</c>.
 /// Rules: a chunk of a DIFFERENT FrameId drops the frame being assembled (never compare ids — the Admin App
-/// restarts from 0); a frame not complete within 500 ms is dropped; bad magic → ignored.
+/// restarts from 0); a frame with no new chunk for 500 ms (or not complete within 3 s) is dropped; bad magic → ignored.
+/// v1.19: the 500 ms timeout counts from the LAST chunk received, not the first – on the unicast path (≈1.5–3 Mbit/s per
+/// machine, docs/01 §7.2) a 150 KB frame needs &gt; 500 ms just to arrive, so "500 ms since start" dropped every large frame
+/// and then restarted a doomed assembly of the same FrameId from its remaining chunks. Chunks of the last few DROPPED
+/// FrameIds are ignored (like those of the last completed one), so a late copy of frame N (multicast + unicast both
+/// reaching the machine) can no longer drop frame N+1 and restart N, losing both.
 ///
 /// <para><b>FEC – XOR parity recovery (docs/01 §7.1).</b> Datagrams with
 /// <c>ChunkCount ≤ ChunkIndex &lt; ChunkCount + ceil(ChunkCount / 8)</c> are parity chunks: parity of group g is the
@@ -35,7 +40,16 @@ public sealed class FrameAssembler
     private uint _frameId;
     private int _received;
     private long _startedMs;
+    private long _lastChunkMs;
     private uint? _lastCompletedId;
+
+    /// <summary>v1.19: absolute cap for one frame (the per-chunk timeout alone could keep a trickling frame forever).</summary>
+    public const int FrameMaxAgeMs = 3000;
+
+    private const int DroppedMemory = 4;
+    private readonly uint[] _droppedIds = new uint[DroppedMemory];
+    private int _droppedCount;
+    private int _droppedHead;
 
     /// <summary>True while a frame is partially assembled.</summary>
     public bool IsAssembling => _chunks != null;
@@ -51,6 +65,8 @@ public sealed class FrameAssembler
     {
         Clear();
         _lastCompletedId = null;
+        _droppedCount = 0;
+        _droppedHead = 0;
         DroppedFrames = 0;
         RecoveredChunks = 0;
     }
@@ -89,13 +105,18 @@ public sealed class FrameAssembler
             return null;
         }
 
-        if (_chunks != null)
+        if (_chunks != null && Expired(nowMs))
         {
-            bool expired = nowMs - _startedMs > FrameTimeoutMs;
-            if (frameId != _frameId || _chunks.Length != count || expired)
-            {
-                Drop();
-            }
+            Drop(); // remembers _frameId → the rest of this frame is ignored below instead of restarting it
+        }
+        if ((_chunks == null || frameId != _frameId) && WasDropped(frameId))
+        {
+            return null; // late chunk of a frame already given up on: never drops / restarts anything
+        }
+
+        if (_chunks != null && (frameId != _frameId || _chunks.Length != count))
+        {
+            Drop();
         }
 
         if (_chunks == null)
@@ -107,6 +128,7 @@ public sealed class FrameAssembler
             _lastChunkLen = -1;
             _startedMs = nowMs;
         }
+        _lastChunkMs = nowMs;
 
         int group;
         if (isParity)
@@ -214,14 +236,34 @@ public sealed class FrameAssembler
     /// <summary>Drops a partial frame that has been waiting longer than 500 ms (call periodically).</summary>
     public void ExpireStale(long nowMs)
     {
-        if (_chunks != null && nowMs - _startedMs > FrameTimeoutMs)
+        if (_chunks != null && Expired(nowMs))
         {
             Drop();
         }
     }
 
+    private bool Expired(long nowMs) => nowMs - _lastChunkMs > FrameTimeoutMs || nowMs - _startedMs > FrameMaxAgeMs;
+
+    private bool WasDropped(uint frameId)
+    {
+        for (int i = 0; i < _droppedCount; i++)
+        {
+            if (_droppedIds[i] == frameId)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void Drop()
     {
+        _droppedIds[_droppedHead] = _frameId;
+        _droppedHead = (_droppedHead + 1) % DroppedMemory;
+        if (_droppedCount < DroppedMemory)
+        {
+            _droppedCount++;
+        }
         Clear();
         DroppedFrames++;
     }

@@ -28,7 +28,7 @@ public sealed class AckWaitTracker
 
     public AckWaitTracker(Func<DateTime>? utcNow = null)
     {
-        _utcNow = utcNow ?? (() => DateTime.UtcNow);
+        _utcNow = utcNow ?? (static () => Core.MonotonicClock.Now); // docs/04 §1: monotonic, not wall-clock
     }
 
     public bool IsTracking { get; private set; }
@@ -94,7 +94,7 @@ public sealed class OrphanWatch
 
     public OrphanWatch(Func<DateTime>? utcNow = null)
     {
-        _utcNow = utcNow ?? (() => DateTime.UtcNow);
+        _utcNow = utcNow ?? (static () => Core.MonotonicClock.Now); // docs/04 §1: monotonic, not wall-clock
     }
 
     public bool IsArmed => _dueUtc != null;

@@ -13,7 +13,7 @@ import { enqueueRemote, holdRemote } from '../lib/remoteSession';
 import { loadSettings, saveSettings } from '../lib/settings';
 import { pickBroadcastNic } from '../lib/subnet';
 import { JpegEncoderPool } from '../lib/jpegEncoderPool';
-import { frameSizeFor, initialRate, nextRate, type RateState, type RxSample } from '../lib/broadcastRate';
+import { admitFrame, frameSizeFor, initialRate, nextRate, type RateState, type RxSample } from '../lib/broadcastRate';
 import { onBeforeLogout, useAuth } from './authStore';
 import { onStatusChange, useComputers } from './computerStore';
 import type { CaptureChoice, CaptureKind } from '../lib/captureSources';
@@ -255,7 +255,7 @@ function closePen() {
 async function openRemoteFeed(id: number): Promise<RemoteFeed> {
   const src = new RemoteJpegFrameSource(BC_W, BC_H);
   const unsub = realtime.subscribe(`/topic/remote/${id}`, (f: RemoteFrame) => {
-    realtime.ackFrame(id); // v1.8.7: luồng hình độ trễ thấp (RemoteFrameFlow); Server cũ → tự tắt
+    realtime.ackFrame(id, f.seq); // v1.8.7: luồng hình độ trễ thấp (RemoteFrameFlow); Server cũ → tự tắt
     src.push(f.jpegBase64);
   });
   const release = holdRemote(id);
@@ -427,9 +427,10 @@ function startFrameLoop(src: FrameSource) {
     }
     if (pool && !pool.hasIdle) return; // v1.8.3: mọi worker đang nén → bỏ tick
     sent = sent.filter((s) => now - s.t < 1000);
-    const used = sent.reduce((a, s) => a + s.bytes, 0) + inflightBytes;
+    const sentBytes = sent.reduce((a, s) => a + s.bytes, 0);
     const expected = wireBytes(get().lastFrameKb * 1024 || 70 * 1024);
-    if (used + expected > budget()) return; // vượt ngân sách (LAN 2,5 MB/s · có máy khác mạng 1 MB/s) → bỏ tick
+    // vượt ngân sách (LAN 2,5 MB/s · có máy khác mạng 1 MB/s) → bỏ tick; v1.19: cửa sổ trống → luôn cho 1 khung (không kẹt)
+    if (!admitFrame(sentBytes, inflightBytes, expected, budget())) return;
     encoding = true;
     try {
       // Màn hình không đổi → không tốn CPU nén JPEG, không tốn băng thông (vẫn có keyframe 1 s)
@@ -481,17 +482,18 @@ function startFrameLoop(src: FrameSource) {
     const t = performance.now();
     sent = sent.filter((s) => t - s.t < 1000);
     const wire = wireBytes(buf.byteLength);
-    if (sent.reduce((a, s) => a + s.bytes, 0) + wire > budget()) return false;
+    // Chất lượng thích ứng (1080p, v1.8.5): > 200KB giảm 0.05 (≥ 0.6); < 100KB tăng 0.05 (≤ 0.85).
+    // v1.19: tính cả khi khung bị bỏ vì ngân sách → khung sau nhỏ lại (trước đây chỉ khung ĐÃ gửi mới hạ chất lượng)
+    let nq = q;
+    if (buf.byteLength > FRAME_HIGH) nq = Math.max(0.6, q - 0.05);
+    else if (buf.byteLength < FRAME_LOW) nq = Math.min(0.85, q + 0.05);
+    set({ quality: Math.round(nq * 100) / 100, lastFrameKb: Math.round(buf.byteLength / 102.4) / 10 });
+    if (!admitFrame(sent.reduce((a, s) => a + s.bytes, 0), 0, wire, budget())) return false;
     deliveredSeq = seq;
     bridge()?.broadcastFrame(buf);
     sent.push({ t, bytes: wire });
     framesThisSecond++;
     bytesThisSecond += wire;
-    // Chất lượng thích ứng (1080p, v1.8.5): > 200KB giảm 0.05 (≥ 0.6); < 100KB tăng 0.05 (≤ 0.85).
-    let nq = q;
-    if (buf.byteLength > FRAME_HIGH) nq = Math.max(0.6, q - 0.05);
-    else if (buf.byteLength < FRAME_LOW) nq = Math.min(0.85, q + 0.05);
-    set({ quality: Math.round(nq * 100) / 100, lastFrameKb: Math.round(buf.byteLength / 102.4) / 10 });
     return true;
   }
 

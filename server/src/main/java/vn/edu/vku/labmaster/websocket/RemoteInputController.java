@@ -60,12 +60,35 @@ public class RemoteInputController {
      * từ chính phiên đang xem máy đó (cùng clientId + user) – không ai khác làm luồng hình của người khác chạy nhanh hơn.
      */
     @MessageMapping("/remote/{computerId}/ack")
-    public void ack(@DestinationVariable Integer computerId, SimpMessageHeaderAccessor headers) {
+    public void ack(@DestinationVariable Integer computerId, Message<byte[]> message, SimpMessageHeaderAccessor headers) {
         Integer userId = sessionUsers.get(headers.getSessionId());
         Map<String, Object> attrs = headers.getSessionAttributes();
         Object clientId = attrs == null ? null : attrs.get(StompAuthInterceptor.CLIENT_ID_ATTR);
         Integer owner = clientId == null ? null : remote.viewerUser(clientId.toString(), computerId);
-        if (owner != null && owner.equals(userId)) flow.ack(computerId);
+        if (owner != null && owner.equals(userId)) flow.ack(computerId, ackSeq(message.getPayload()));
+    }
+
+    /**
+     * v1.19: {@code {"seq":123}} → 123; {@code {}} / rỗng / hỏng (Admin cũ) → -1 (ack FIFO như trước). Không dùng thư viện
+     * JSON cho gói nhỏ gọi ~20 lần/giây: tìm khóa "seq" rồi đọc dãy chữ số. O(độ dài body ≤ 64).
+     */
+    public static long ackSeq(byte[] body) {
+        if (body == null || body.length == 0 || body.length > 64) return -1;
+        String s = new String(body, java.nio.charset.StandardCharsets.UTF_8);
+        int k = s.indexOf("\"seq\"");
+        if (k < 0) return -1;
+        int i = s.indexOf(':', k);
+        if (i < 0) return -1;
+        i++;
+        while (i < s.length() && Character.isWhitespace(s.charAt(i))) i++;
+        long v = 0;
+        int digits = 0;
+        while (i < s.length() && Character.isDigit(s.charAt(i)) && digits < 18) {
+            v = v * 10 + (s.charAt(i) - '0');
+            i++;
+            digits++;
+        }
+        return digits == 0 ? -1 : v;
     }
 
     @MessageMapping("/remote/{computerId}/input")

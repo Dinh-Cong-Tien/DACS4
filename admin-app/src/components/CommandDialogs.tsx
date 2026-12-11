@@ -1,9 +1,10 @@
-import { Lock, MessageSquareText, Power, RotateCcw, Unlock } from 'lucide-react';
+import { Lock, LogOut, MessageSquareText, Power, RotateCcw, Unlock } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../api/endpoints';
 import { errorMessage } from '../api/http';
 import { MESSAGE_DURATIONS, MESSAGE_MAX, POWER_DELAYS, type CommandType, type Computer } from '../api/types';
 import { fmtClock, fmtDelay, nameLookup, summarize, summarizeMessage, summarizeWake } from '../lib/commandSummary';
+import { powerText } from '../lib/format';
 import { useAuth } from '../store/authStore';
 import { useTerms } from '../store/termsStore';
 import { statusDot } from './StatusPill';
@@ -16,14 +17,16 @@ const TITLE: Record<CommandType, string> = {
   UNLOCK_SCREEN: 'Mở khóa màn hình',
   REBOOT: 'Khởi động lại máy',
   SHUTDOWN: 'Tắt máy',
+  LOGOFF: 'Đăng xuất Windows',
 };
 const ICON: Record<CommandType, ReactNode> = {
   LOCK_SCREEN: <Lock />,
   UNLOCK_SCREEN: <Unlock />,
   REBOOT: <RotateCcw />,
   SHUTDOWN: <Power />,
+  LOGOFF: <LogOut />,
 };
-const TONE: Record<CommandType, Tone> = { LOCK_SCREEN: 'warn', UNLOCK_SCREEN: 'ok', REBOOT: 'crit', SHUTDOWN: 'crit' };
+const TONE: Record<CommandType, Tone> = { LOCK_SCREEN: 'warn', UNLOCK_SCREEN: 'ok', REBOOT: 'crit', SHUTDOWN: 'crit', LOGOFF: 'crit' };
 
 /**
  * Wake-on-LAN (v1.3): không cần hộp xác nhận (vô hại) – gửi cho các máy OFFLINE trong `targets`
@@ -48,7 +51,7 @@ export async function wakeComputers(targets: Computer[]): Promise<boolean> {
 }
 
 /** Danh sách máy nhận lệnh: tối đa 12 chip tên máy + "và N máy khác". */
-function Recipients({ targets, note }: { targets: Computer[]; note?: ReactNode }) {
+export function Recipients({ targets, note }: { targets: Computer[]; note?: ReactNode }) {
   const online = targets.filter((t) => t.status !== 'OFFLINE').length;
   return (
     <div className="rounded-xl border border-line bg-surface2/60 p-3">
@@ -104,7 +107,8 @@ export function CommandDialog({
 
   const offline = targets.filter((t) => t.status === 'OFFLINE');
   const inExam = targets.filter((t) => t.status === 'IN_EXAM');
-  const power = command === 'REBOOT' || command === 'SHUTDOWN';
+  const power = command === 'REBOOT' || command === 'SHUTDOWN' || command === 'LOGOFF';
+  const pw = powerText(command);
 
   const run = async () => {
     setBusy(true);
@@ -119,14 +123,14 @@ export function CommandDialog({
       if (power && r.dispatched.length) {
         // v1.7: còn thời gian đếm ngược → cho hủy ngay trên thông báo
         const ids = r.dispatched;
-        toast('success', TITLE[command], `${base} · ${command === 'REBOOT' ? 'khởi động lại' : 'tắt'} lúc ${fmtClock(r.executeAt)}`, {
+        toast('success', TITLE[command], `${base} · ${pw.verb} lúc ${fmtClock(r.executeAt)}`, {
           ms: Math.min(Math.max(delay, 8), 60) * 1000,
           action: {
             label: 'Hủy lệnh',
             onClick: () =>
               void api
                 .cancelPower(ids)
-                .then((c) => toast('success', 'Đã hủy lệnh', `${c.dispatched.length} máy đã hủy ${command === 'REBOOT' ? 'khởi động lại' : 'tắt máy'}`))
+                .then((c) => toast('success', 'Đã hủy lệnh', `${c.dispatched.length} máy đã hủy ${pw.noun}`))
                 .catch((e) => toast('error', 'Không hủy được lệnh', errorMessage(e))),
           },
         });
@@ -170,7 +174,9 @@ export function CommandDialog({
           ? `Bàn phím, chuột của ${tm.user} bị chặn tới khi bạn mở khóa.`
           : command === 'UNLOCK_SCREEN'
             ? `${tm.User} sẽ dùng lại được bàn phím và chuột ngay lập tức.`
-            : `${tm.User} thấy đồng hồ đếm ngược để lưu bài; quản trị viên có thể hủy trong lúc đếm ngược.`
+            : command === 'LOGOFF'
+              ? `Phiên Windows của ${tm.user} bị đăng xuất (mọi ứng dụng đóng lại), máy vẫn bật. ${tm.User} thấy đồng hồ đếm ngược để lưu bài.`
+              : `${tm.User} thấy đồng hồ đếm ngược để lưu bài; quản trị viên có thể hủy trong lúc đếm ngược.`
       }
       width="max-w-lg"
       dismissable={!busy}
@@ -216,7 +222,7 @@ export function CommandDialog({
         {power && (
           <div>
             <label className="label" htmlFor="power-delay">
-              Đếm ngược trước khi {command === 'REBOOT' ? 'khởi động lại' : 'tắt máy'}
+              Đếm ngược trước khi {pw.noun}
             </label>
             <select id="power-delay" className="input" value={delay} onChange={(e) => setDelay(Number(e.target.value))}>
               {POWER_DELAYS.map((d) => (

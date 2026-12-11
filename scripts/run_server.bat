@@ -16,7 +16,7 @@ pushd "%ROOT%\server"
 
 if /I "%~1"=="--no-build" goto :run
 echo === Dong goi Server (bo qua test) ...
-call mvnw.cmd -q -B package -DskipTests
+call .\mvnw.cmd -q -B package -DskipTests
 if errorlevel 1 (
     echo [!] Dong goi that bai.
     popd

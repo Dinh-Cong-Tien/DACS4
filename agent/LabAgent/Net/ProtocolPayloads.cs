@@ -318,6 +318,7 @@ public sealed record TeacherMessage(string Message, string From, int DurationSec
     public const int MaxPowerDelaySeconds = 600;
     public const string RebootAction = "REBOOT";
     public const string ShutdownAction = "SHUTDOWN";
+    public const string LogoffAction = "LOGOFF"; // v1.19
 
     public bool IsPower => PowerAction != null;
 
@@ -333,6 +334,7 @@ public sealed record TeacherMessage(string Message, string From, int DurationSec
     {
         RebootAction => "Máy sắp khởi động lại",
         ShutdownAction => "Máy sắp tắt",
+        LogoffAction => "Máy sắp đăng xuất",
         _ => Level switch
         {
             MessageLevel.Urgent => $"Thông báo khẩn từ {Core.AgentTerms.Current.Manager}",
@@ -348,7 +350,12 @@ public sealed record TeacherMessage(string Message, string From, int DurationSec
     {
         if (IsPower)
         {
-            string what = PowerAction == RebootAction ? "Khởi động lại" : "Tắt máy";
+            string what = PowerAction switch
+            {
+                RebootAction => "Khởi động lại",
+                LogoffAction => "Đăng xuất",
+                _ => "Tắt máy",
+            };
             return $"{what} sau {remainingSeconds / 60:00}:{remainingSeconds % 60:00} – lưu bài ngay";
         }
 
@@ -376,7 +383,8 @@ public sealed record TeacherMessage(string Message, string From, int DurationSec
 
     /// <summary>
     /// v1.7 reboot / shutdown countdown popup: delay clamped to 0–600 s (the popup shows at least 5 s), note defaults
-    /// to "Hãy lưu bài làm ngay.", <paramref name="action"/> = <see cref="RebootAction"/> or <see cref="ShutdownAction"/>.
+    /// to "Hãy lưu bài làm ngay.", <paramref name="action"/> = <see cref="RebootAction"/>, <see cref="ShutdownAction"/>
+    /// or (v1.19) <see cref="LogoffAction"/>.
     /// </summary>
     public static TeacherMessage ForPower(string action, PowerPayload? payload)
     {

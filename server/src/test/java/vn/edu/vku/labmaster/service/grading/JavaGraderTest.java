@@ -229,4 +229,20 @@ class JavaGraderTest {
         assertThat(o.tests().get(0).status()).isEqualTo("PASSED");
         assertThat(Files.list(work).count()).isZero();
     }
+
+    @Test
+    void runTimeout_includesJvmStartupAllowance() {
+        // v1.19: timeLimitMs = 500 → tiến trình java được 500 ms + thời gian khởi động JVM; javac giữ 30 s
+        List<Long> timeouts = new java.util.ArrayList<>();
+        ProcessRunner fake = (cmd, dir, stdin, timeoutMs, outLimit, errLimit) -> {
+            timeouts.add(timeoutMs);
+            boolean javac = timeouts.size() == 1;
+            return new ProcessRunner.Result(0, false, false,
+                    javac ? new byte[0] : "3".getBytes(StandardCharsets.UTF_8), new byte[0], 10);
+        };
+        JavaGrader g = new JavaGrader(fake, new JavaGrader.Tools("javac", "java"), work);
+        JavaGrader.Outcome o = g.grade("1-99", List.of(src("Main.java", SUM)), cfg(500, test("t", "1 2", "3", 1)));
+        assertThat(o.tests().get(0).status()).isEqualTo("PASSED");
+        assertThat(timeouts).containsExactly(JavaGrader.COMPILE_TIMEOUT_MS, 500 + JavaGrader.JVM_STARTUP_MS);
+    }
 }

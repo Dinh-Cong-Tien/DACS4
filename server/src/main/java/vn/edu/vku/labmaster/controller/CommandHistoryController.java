@@ -23,7 +23,8 @@ public class CommandHistoryController {
     public static final List<String> COMMAND_ACTIONS = List.of(
             "LOCK_SCREEN", "UNLOCK_SCREEN", "REBOOT", "SHUTDOWN", "SEND_MESSAGE", "WAKE_ON_LAN", "KILL_PROCESS",
             "REMOTE_START", "REMOTE_STOP", "BROADCAST_START", "BROADCAST_STOP", "START_EXAM", "END_EXAM",
-            "CANCEL_POWER", "FAILSAFE_UNLOCK"); // v1.7
+            "CANCEL_POWER", "FAILSAFE_UNLOCK", // v1.7
+            "LOGOFF", "LAUNCH", "SEND_FILE"); // v1.19
 
     private final AuditLogRepository logs;
     private final UserRepository users;

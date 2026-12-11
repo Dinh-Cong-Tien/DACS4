@@ -143,7 +143,8 @@ Chi tiết **một** máy (trang chi tiết máy của Admin App). Cùng cấu t
 | `SHUTDOWN` | `0x0033` | ADMIN |
 | `SEND_MESSAGE` | `0x0034` | ANY (v1.2) |
 | `WAKE_ON_LAN` | – (UDP magic packet, không qua TCP) | ANY (v1.3) |
-| `CANCEL_POWER` | `0x0035` | ADMIN (v1.7) |
+| `CANCEL_POWER` | `0x0035` | ADMIN (v1.7) – v1.19: hủy cả `LOGOFF`. **v1.19+:** TEACHER (phòng được giao) hủy được khi **mọi** máy đích đang chờ `LOGOFF`; máy đang chờ `REBOOT`/`SHUTDOWN` hoặc không có lệnh chờ → 403 cả yêu cầu |
+| `LOGOFF` | `0x003E` | ADMIN + TEACHER (phòng được giao, v1.19+; máy đích đang chờ `REBOOT`/`SHUTDOWN` do ADMIN đặt → 403 cả yêu cầu) – đăng xuất phiên Windows, máy vẫn bật; `delaySeconds` / `message` / `pendingPower` / `POWER_SCHEDULED` như `REBOOT`, `action = "LOGOFF"` |
 
 `message` tùy chọn (≤ 200 ký tự) cho `LOCK_SCREEN`; **bắt buộc** (1–500 ký tự, sai → 400 `VALIDATION_ERROR`) cho `SEND_MESSAGE`. `durationSeconds` (5–120, mặc định 15) chỉ dùng cho `SEND_MESSAGE`. **200 OK:**
 ```json
@@ -815,7 +816,7 @@ Bổ sung cho Mục 15: bài nộp (zip) được Server biên dịch và chạy
 { "language": "JAVA", "mainClass": null, "maxScore": 10, "timeLimitMs": 2000, "compareMode": "LINES",
   "tests": [ { "name": "Ví dụ 1", "input": "3 4\n", "expected": "7\n", "points": 1, "hidden": false } ] }
 ```
-- `language` chỉ `JAVA` (thiếu = `JAVA`); `mainClass` `null` / trống = tự tìm (tên ngắn `Main` khớp lớp `vn.bai1.Main`); `maxScore` 1–100 (tối đa 2 số lẻ, mặc định 10); `timeLimitMs` 500–10000 (mặc định 2000).
+- `language` chỉ `JAVA` (thiếu = `JAVA`); `mainClass` `null` / trống = tự tìm (tên ngắn `Main` khớp lớp `vn.bai1.Main`); `maxScore` 1–100 (tối đa 2 số lẻ, mặc định 10); `timeLimitMs` 500–10000 (mặc định 2000) – thời gian của chính chương trình; v1.19: mỗi lần chạy test Server cộng thêm 1 s khởi động JVM (trước đây 500 ms gồm cả khởi động JVM → bài đúng vẫn TIME_LIMIT trên máy chậm).
 - `compareMode` (mọi kiểu đều coi `\r\n` = `\n`): `LINES` (mặc định – bỏ khoảng trắng cuối mỗi dòng + các dòng trống ở cuối), `TOKENS` (so dãy từ cách nhau bởi khoảng trắng), `EXACT` (giống từng ký tự).
 - `tests` 1–50; `name` 1–60 ký tự; `input`, `expected` ≤ 64 KB (thiếu = `""`); `points` 1–100 (mặc định 1); `hidden` chỉ là nhãn hiển thị (giảng viên vẫn thấy hết; sinh viên không thấy gì vì Agent không nhận kết quả).
 - Sai → 400 `VALIDATION_ERROR`, `message` cụ thể, vd. `"timeLimitMs phải là số nguyên trong khoảng 500–10000"`, `"Test 3: tên phải có 1–60 ký tự"`, `"Test 2 (Biên): điểm phải là số nguyên 1–100"`, `"Test 1: expected vượt 64 KB"`, `"Cần ít nhất 1 test"`, `"Tối đa 50 test"`, `"compareMode phải là LINES, TOKENS hoặc EXACT"`.
@@ -852,7 +853,7 @@ Chạy **lời giải mẫu** của giảng viên để điền kết quả mong
       "gradedAt": "…", "overrideScore": 8.5, "overrideNote": "Cộng điểm trình bày", "overrideBy": "teacher", "submittedAt": "…" } ] }
 ```
 - `rows` = **mọi máy đã nộp** (`submitted_at` ≠ null), sắp theo tên máy; chưa có kết quả chấm → `status` và các trường điểm `null`. `maxScore` của dòng = thang lúc chấm (chưa chấm → của cấu hình); `maxScore` gốc = của cấu hình hiện tại (`null` nếu tắt chấm). `overrideBy` = username.
-- `summary`: `graded` = `DONE` + `COMPILE_ERROR` + `NO_SOURCE`; `queued` = `QUEUED` + `RUNNING`; `compileErrors` = `COMPILE_ERROR`; `avgScore` = trung bình `finalScore` (dòng có điểm; `null` nếu không có); `fullScore` = số dòng `finalScore ≥ maxScore`.
+- `summary`: `graded` = `DONE` + `COMPILE_ERROR` + `NO_SOURCE`; `queued` = `QUEUED` + `RUNNING`; `compileErrors` = `COMPILE_ERROR`; `avgScore` = trung bình `finalScore` (dòng có điểm; `null` nếu không có; v1.19: mỗi dòng quy về thang `maxScore` HIỆN TẠI trước khi lấy trung bình – đổi thang 10 → 100 giữa chừng không còn trộn 2 thang); `fullScore` = số dòng `finalScore ≥ maxScore`.
 
 ### 20.5 `GET /api/v1/workspaces/{id}/grades/{computerId}` — ROOM
 Các trường của 1 phần tử `rows` (20.4, **trải phẳng**) cộng thêm:
@@ -995,6 +996,23 @@ Body `{ "matrix": [ … như 21.8 … ] }` → `{ "rows": [ { "index": 0, "avail
 
 ---
 
+## 22. CHẠY CHƯƠNG TRÌNH / MỞ TRANG WEB, GỬI FILE (v1.19) — ROOM
+
+Quyền: `ROOM` (ADMIN và giảng viên được phân công phòng của **mọi** máy đích; 1 máy sai phòng → 403 cả yêu cầu, chưa gửi gì). Máy offline → `skippedOffline`, máy `IN_EXAM` → `skippedInExam` (không gửi bù khi kết nối lại). Giao thức: `docs/01` `0x003A`–`0x003D`. Không bảng mới (trong bộ nhớ Server).
+
+### 22.1 `POST /api/v1/computers/launch`
+```json
+{ "targetComputerIds": [1, 2], "kind": "URL", "target": "https://lms.vku.udn.vn/de-thi" }
+{ "targetComputerIds": [1, 2], "kind": "PROGRAM", "target": "notepad", "arguments": "C:\\BaiTap\\de.txt" }
+```
+→ `200 {"id":"l-0a1b2c3d4e5f","dispatched":[1,2],"skippedOffline":[],"skippedInExam":[]}`. Sai `kind` / URL không phải http(s) / quá dài / có ký tự điều khiển / `"` trong đường dẫn → 400. Audit `LAUNCH` mỗi máy (details = `URL https://…`). Kết quả từng máy: sự kiện `LAUNCH_RESULT` (Mục 6).
+
+### 22.2 `POST /api/v1/computers/files` (multipart/form-data)
+Trường `file` (1 file, 1 byte – 50 MB) + `targetComputerIds` (`"1,2,3"` hoặc lặp lại). → `200 {"transferId":"f-…","fileName":"Tài liệu buổi 3.pdf","sizeBytes":200025,"dispatched":[…],"skippedOffline":[],"skippedInExam":[]}`. Rỗng → 400; > 50 MB → 413. Tên file làm sạch (bỏ thư mục, ký tự cấm Windows → `_`, giữ tiếng Việt, ≤ 120 ký tự). Không máy nào nhận → file bị xóa ngay. Audit `SEND_FILE` mỗi máy (`file=…, size=…`). Kết quả: sự kiện `FILE_STATUS`.
+
+### 22.3 `GET /api/v1/agent/files/{transferId}?computerId=&token=` (Agent, không JWT)
+`permitAll`, chỉ đúng máy trong lượt gửi + đúng token HMAC, trong 24 giờ. Token sai / máy không trong lượt → 403; không còn file → 404; thiếu tham số → 400. Trả `application/octet-stream` + `Content-Disposition` (RFC 6266).
+
 ## 6. WEBSOCKET STOMP
 
 - **Endpoint:** `ws://<server>:8080/ws-lab` — **WebSocket thuần, KHÔNG dùng SockJS**.
@@ -1032,10 +1050,10 @@ Body `{ "matrix": [ … như 21.8 … ] }` → `{ "rows": [ { "index": 0, "avail
 | `/topic/rooms/{roomId}/participants` | S→Admin | `{"sessionId":12,"participants":[...ParticipantDto...]}` | (v1.8) Danh sách người vào buổi đang mở (đủ cả danh sách) mỗi khi có người xin vào / được cho vào / bị từ chối / rời máy. Kết thúc buổi → `participants: []` |
 | `/topic/rooms/{roomId}/app-policy` | S→Admin | PolicyDto như Mục 10.1 | (v1.6) Sau mỗi lần đổi chế độ tập trung (REST hoặc lịch hẹn giờ) |
 | `/topic/app-blocks` | S→Admin | AppBlockDto như Mục 10.3 | (v1.6) Mỗi gói `APP_BLOCKED` được lưu (đã qua rate limit) |
-| `/topic/computers/events` | S→Admin | `{"type":"FAILSAFE","computerId":5,"roomId":1,"computerName":"LAB01-PC05","timestamp":"...", ...}` – thêm theo `type`: `FAILSAFE` → `silenceSeconds, states, count, at, relocked`; `MESSAGE_READ` → `messageId, readAt`; `POWER_SCHEDULED` → `action, delaySeconds, executeAt`; `POWER_CANCELLED` → `action` | (v1.7) Sự kiện riêng từng máy, gắn header phòng (lọc như các topic toàn cục khác) |
+| `/topic/computers/events` | S→Admin | `{"type":"FAILSAFE","computerId":5,"roomId":1,"computerName":"LAB01-PC05","timestamp":"...", ...}` – thêm theo `type`: `FAILSAFE` → `silenceSeconds, states, count, at, relocked`; `MESSAGE_READ` → `messageId, readAt`; `POWER_SCHEDULED` → `action, delaySeconds, executeAt`; `POWER_CANCELLED` → `action`; v1.19 `LAUNCH_RESULT` → `launchId, ok, error`; `FILE_STATUS` → `transferId, fileName, state (SAVED/FAILED), detail` | (v1.7) Sự kiện riêng từng máy, gắn header phòng (lọc như các topic toàn cục khác) |
 | `/topic/schedules` | S→Admin | `{"scheduleId":3,"roomId":1,"lastRunAt":"...","lastResult":"...","enabled":true,"nextRunAt":"..."}`; xóa: `{"scheduleId":3,"roomId":1,"deleted":true}` | (v1.6) Sau mỗi lần chạy / tạo / sửa / xóa lịch |
 | `/app/remote/{computerId}/input` | Admin→S | Đúng định dạng `INPUT_EVENT` (`docs/01` Mục 3) | Server chuyển nguyên văn qua TCP `0x0013` |
-| `/app/remote/{computerId}/ack` (v1.8.7) | Admin→S | `{}` – gửi mỗi khi nhận 1 khung `/topic/remote/{id}` | **Luồng hình độ trễ thấp** (`RemoteFrameFlow`): khi đã có ack, mỗi máy chỉ được tối đa **2 khung đang trên đường** tới Admin; khung `SCREEN_FRAME` đến lúc đầy bị **bỏ** (không xếp hàng trong bộ đệm WebSocket 4 MB → hết trễ 1–2 s khi Wi-Fi chậm; mạng chậm thì giảm fps). Không có ack quá 1 s → mở lại (không đứng hình). Admin cũ không gửi ack → không kiểm soát (như cũ). Khung gửi đi TRƯỚC ack đầu tiên vẫn được **đếm** (28/11 – trước đây không đếm nên trên mạng chậm đường luôn dư 3–4 khung, trễ ~1,3 s). Chỉ nhận từ chính phiên đang xem máy đó (cùng `clientId` + user). **v1.18 (ADR-021):** cửa sổ in-flight theo tích băng thông × độ trễ ĐO ĐƯỢC `clamp(1 + ceil(deliveredFps × minRtt / 1000 − 0.25), 2, 4)` với minRtt = RTT nhỏ nhất ~20 s gần nhất, deliveredFps = số khung được ack / giây trong 2 s gần nhất (chưa có mẫu → 2): LAN **vẫn 2** như cũ, mạng chậm băng thông vẫn 2 (không xếp hàng thêm), VPN 150 ms đủ băng thông → tự nới 3 → 4. RTT = từ lúc Server forward khung tới lúc nhận ack của chính khung đó (hàng đợi FIFO thời điểm forward, chỉ khi đã có ack; khung đi trước ack đầu tiên không cho mẫu; xóa khi mở lại do quá 1 s). RTT / khung bỏ / KB/s mỗi ~2 s cấp cho `RemoteQualityController` (Mục 17.4). |
+| `/app/remote/{computerId}/ack` (v1.8.7) | Admin→S | `{}` – gửi mỗi khi nhận 1 khung `/topic/remote/{id}`. **v1.19:** `{"seq": n}` = `seq` của khung vừa nhận/vẽ → Server khớp ĐÚNG khung đó (bỏ luôn các khung cũ hơn chưa ack – client đã bỏ qua, như app điện thoại chỉ ack khung mới nhất đã vẽ); ack có seq không khớp khung nào đang chờ (ack trễ của khung đã bị xóa khi mở lại sau 1 s, ack thứ hai của cùng khung từ người xem thứ hai) → **bỏ qua** (không trừ in-flight, không cho mẫu RTT). `{}` (client cũ) → FIFO như trước. | **Luồng hình độ trễ thấp** (`RemoteFrameFlow`): khi đã có ack, mỗi máy chỉ được tối đa **2 khung đang trên đường** tới Admin; khung `SCREEN_FRAME` đến lúc đầy bị **bỏ** (không xếp hàng trong bộ đệm WebSocket 4 MB → hết trễ 1–2 s khi Wi-Fi chậm; mạng chậm thì giảm fps). Không có ack quá 1 s → mở lại (không đứng hình). Admin cũ không gửi ack → không kiểm soát (như cũ). Khung gửi đi TRƯỚC ack đầu tiên vẫn được **đếm** (28/11 – trước đây không đếm nên trên mạng chậm đường luôn dư 3–4 khung, trễ ~1,3 s). Chỉ nhận từ chính phiên đang xem máy đó (cùng `clientId` + user). **v1.18 (ADR-021):** cửa sổ in-flight theo tích băng thông × độ trễ ĐO ĐƯỢC `clamp(1 + ceil(deliveredFps × minRtt / 1000 − 0.25), 2, 4)` với minRtt = RTT nhỏ nhất ~20 s gần nhất, deliveredFps = số khung được ack / giây trong 2 s gần nhất (chưa có mẫu → 2): LAN **vẫn 2** như cũ, mạng chậm băng thông vẫn 2 (không xếp hàng thêm), VPN 150 ms đủ băng thông → tự nới 3 → 4. RTT = từ lúc Server forward khung tới lúc nhận ack của chính khung đó (hàng đợi FIFO thời điểm forward, chỉ khi đã có ack; khung đi trước ack đầu tiên không cho mẫu; xóa khi mở lại do quá 1 s). RTT / khung bỏ / KB/s mỗi ~2 s cấp cho `RemoteQualityController` (Mục 17.4). |
 | `/app/remote/{computerId}/quality` (v1.18) | Admin→S | `{"mode":"AUTO\|HIGH\|BALANCED\|LOW"}` | Chế độ chất lượng Điều khiển từ xa – Mục 17.4 |
 
 > Base64 làm tăng ~33% kích thước nhưng tránh hoàn toàn các lỗi binary frame của STOMP; trong LAN/localhost băng thông dư thừa (xem ADR-010).

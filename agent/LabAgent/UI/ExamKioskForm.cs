@@ -473,7 +473,7 @@ internal sealed class ExamKioskForm : Form
         }
 
         Activate();
-        DateTime now = DateTime.UtcNow;
+        DateTime now = Core.MonotonicClock.Now; // docs/04 §1: monotonic
         if (now - _lastFocusLostUtc >= FocusLostThrottle)
         {
             _lastFocusLostUtc = now;
@@ -553,7 +553,7 @@ internal sealed class ExamKioskForm : Form
     private void ShowStatus(KioskView view, int seconds)
     {
         _submitRaised = true;
-        _statusEndsUtc = DateTime.UtcNow.AddSeconds(seconds);
+        _statusEndsUtc = Core.MonotonicClock.Now.AddSeconds(seconds);
         _statusElapsedRaised = false;
         ShowView(view);
         UpdateStatusCountdown();
@@ -561,7 +561,7 @@ internal sealed class ExamKioskForm : Form
 
     private void UpdateStatusCountdown()
     {
-        int left = Math.Max(0, (int)Math.Ceiling((_statusEndsUtc - DateTime.UtcNow).TotalSeconds));
+        int left = Math.Max(0, (int)Math.Ceiling((_statusEndsUtc - Core.MonotonicClock.Now).TotalSeconds));
         if (_view == KioskView.Result)
         {
             SetText(_resultCountdown, $"Màn hình sẽ tự đóng sau {left} giây");

@@ -172,6 +172,7 @@ public class ComputerService {
     public Computer upsertOnHandshake(String mac, String name, String ip, Integer requestedRoom, String version, JsonNode specs,
                                       String windowsUser) {
         Computer c = computers.findByMacAddress(mac).orElse(null);
+        if (c == null) c = adoptByName(mac, name);
         if (c == null) {
             c = new Computer();
             c.setMacAddress(mac);
@@ -194,6 +195,42 @@ public class ComputerService {
     }
 
     /**
+     * v1.19: MAC chưa biết nhưng đã có máy CÙNG TÊN đang ngoại tuyến mà MAC cũ là của card ẢO (VMware / VirtualBox /
+     * Hyper-V / Parallels / QEMU) hoặc toàn 0 → đó là CÙNG một máy: Agent cũ đã báo nhầm MAC card ảo (lỗi chọn card mạng,
+     * đã sửa ở Agent v1.19), nay báo MAC card thật. Nhận lại máy cũ (giữ chỗ ngồi, phòng, lịch sử, phân công) và đổi MAC,
+     * thay vì tạo máy thứ 2 trùng tên. Nhiều máy khớp → id nhỏ nhất (máy gốc). Máy đang online / MAC cũ là card thật → không
+     * nhận (2 máy thật trùng tên vẫn là 2 máy).
+     */
+    private Computer adoptByName(String mac, String name) {
+        if (name == null || name.isBlank() || isVirtualMac(mac)) return null;
+        for (Computer old : computers.findByComputerNameIgnoreCaseOrderByIdAsc(name)) {
+            if (old.getStatus() != ComputerStatus.OFFLINE || registry.get(old.getId()) != null) continue;
+            if (!isVirtualMac(old.getMacAddress())) continue;
+            log.info("Máy {} đổi MAC {} → {} (MAC cũ là card ảo) → nhận lại máy #{}", name, old.getMacAddress(), mac, old.getId());
+            old.setMacAddress(mac);
+            return old;
+        }
+        return null;
+    }
+
+    /** v1.19 (thuần): MAC của card mạng ảo theo OUI của hãng ảo hóa, hoặc toàn 0 / rỗng. */
+    public static boolean isVirtualMac(String mac) {
+        if (mac == null) return true;
+        String m = mac.trim().toUpperCase().replace('-', ':');
+        if (m.isEmpty() || m.equals("00:00:00:00:00:00")) return true;
+        for (String oui : VIRTUAL_OUIS) if (m.startsWith(oui)) return true;
+        return false;
+    }
+
+    private static final String[] VIRTUAL_OUIS = {
+            "00:50:56", "00:0C:29", "00:05:69", "00:1C:14", // VMware
+            "08:00:27", "0A:00:27",                         // VirtualBox
+            "00:15:5D",                                     // Hyper-V / vEthernet
+            "00:1C:42",                                     // Parallels
+            "52:54:00",                                     // QEMU / KVM
+    };
+
+    /**
      * Dọn phiên (EOF/IOException ở luồng đọc hoặc OfflineScanner). Chạy đúng 1 lần mỗi phiên.
      * Phiên đã bị thay thế (cùng MAC nối lại) → không đụng DB.
      */
@@ -204,20 +241,24 @@ public class ComputerService {
         boolean current = registry.unregister(session);
         if (!current) return;
         Integer id = session.computerId();
-        metrics.forget(id);
-        thumbnails.forget(id);
-        if (activityTracker != null) activityTracker.onDisconnect(id, session.roomId()); // v1.12: đóng đoạn ứng dụng / IDLE
         if (activityLog != null) activityLog.record(session, vn.edu.vku.labmaster.entity.ActivityType.OFFLINE,
                 vn.edu.vku.labmaster.entity.ActivitySeverity.INFO, reason);
-        alerts.onDisconnect(id); // v1.3: đóng cảnh báo tài nguyên OPEN của máy
-        if (appPolicies != null) appPolicies.forget(id);
+        LocalDateTime lostAt = LocalDateTime.ofInstant(session.lastSeen(), java.time.ZoneId.systemDefault());
         roomLocks.run(session.roomId(), () -> {
             if (registry.get(id) != null) return; // máy vừa kết nối lại trong lúc chờ lock
+            // v1.19: dọn trạng thái trong bộ nhớ SAU khi chắc chắn máy chưa kết nối lại (trước đây dọn ngoài lock → phiên
+            // mới vừa handshake trong khe hở bị xóa số đo / đoạn ứng dụng / cảnh báo / hạn mức APP_BLOCKED)
+            metrics.forget(id);
+            thumbnails.forget(id);
+            thumbnails.onComputerOffline(session.roomId()); // v1.19: số máy giảm → có thể hạ bậc nhịp chụp
+            if (activityTracker != null) activityTracker.onDisconnect(id, session.roomId()); // v1.12: đóng đoạn ứng dụng / IDLE
+            alerts.onDisconnect(id); // v1.3: đóng cảnh báo tài nguyên OPEN của máy
+            if (appPolicies != null) appPolicies.forget(id);
             Computer c = computers.findById(id).orElse(null);
             if (c == null) return;
             ComputerStatus previous = c.getStatus();
             computers.setStatus(id, ComputerStatus.OFFLINE);
-            if (previous == ComputerStatus.IN_EXAM) examService.recordDisconnect(c);
+            if (previous == ComputerStatus.IN_EXAM) examService.recordDisconnect(c, lostAt); // v1.19: mốc = gói cuối
             publisher.publishStatus(c, ComputerStatus.OFFLINE);
             if (classSessions != null) classSessions.onComputerOffline(id); // v1.6: đóng interval điểm danh
             if (hands != null) hands.onComputerOffline(id); // v1.11: hạ tay, cập nhật thứ tự hàng chờ

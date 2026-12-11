@@ -56,12 +56,13 @@ public class RemoteDesktopHandler implements PacketHandler {
             else flow.reset(id);
             return;
         }
-        boolean forward = flow.tryForward(id, packet.payload().length);
+        long seq = session.nextFrameSeq(); // v1.19: seq cấp TRƯỚC khi quyết định (khung bỏ để lại khoảng trống seq – vô hại)
+        boolean forward = flow.tryForward(id, packet.payload().length, seq);
         if (quality != null) quality.onFrame(session); // v1.18: đủ 2 s → đánh giá cửa sổ, đổi mức → REMOTE_QUALITY
         if (!forward) return; // v1.8.7: đường tới Admin còn khung chưa tới → bỏ khung, giữ độ trễ thấp
         Map<String, Object> frame = new LinkedHashMap<>();
         frame.put("computerId", id);
-        frame.put("seq", session.nextFrameSeq());
+        frame.put("seq", seq);
         frame.put("jpegBase64", Base64.getEncoder().encodeToString(packet.payload()));
         publisher.send("/topic/remote/" + id, session.roomId(), frame); // phòng hiện tại (đổi phòng → bind lại)
     }

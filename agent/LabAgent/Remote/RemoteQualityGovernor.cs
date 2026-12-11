@@ -14,6 +14,9 @@ public readonly record struct RemoteQualityState(RemoteQualityMode Mode, int Lev
 /// <item>Window 2 s; fewer than 4 frames (sent + dropped) → no conclusion (static screen).</item>
 /// <item>Bad: avg writeMs ≥ 70 or drop ratio ≥ 0.3 → localLevel + 1 (≤ 4). Good: avg ≤ 20 and drop ratio ≤ 0.05 →
 /// one more good window; 3 in a row → localLevel − 1 (≥ 0). Anything else resets the good streak.</item>
+/// <item>v1.19 hold-down (same rule as the Server's RemoteQualityController): a Bad window at level L remembers L as
+/// failed for 60 s; stepping back up INTO a recently failed level needs 8 good windows instead of 3. Without it an uplink
+/// that sustains level 2 but not 1 oscillated 2 → 1 → 2 every ≈ 8 s forever (resize + keyframe + REMOTE_INFO each time).</item>
 /// <item>Effective level: AUTO → max(serverLevel, localLevel); HIGH / BALANCED / LOW → the Server's level.</item>
 /// </list>
 /// </summary>
@@ -26,6 +29,8 @@ public sealed class RemoteQualityGovernor
     public const double BadDropRatio = 0.3;
     public const double GoodDropRatio = 0.05;
     public const int GoodWindowsToStepUp = 3;
+    public const int GoodWindowsAfterFailure = 8;
+    public const long FailMemoryMs = 60_000;
 
     /// <summary>A REMOTE_QUALITY received at most this long before a new stream session applies to it.</summary>
     public const long RememberMs = 5000;
@@ -38,6 +43,14 @@ public sealed class RemoteQualityGovernor
 
     private int _localLevel;
     private int _goodWindows;
+    private readonly long[] _failedAtMs = NewFailedAt();
+
+    private static long[] NewFailedAt()
+    {
+        long[] a = new long[RemoteQualityProfile.MaxLevel + 1];
+        Array.Fill(a, long.MinValue);
+        return a;
+    }
     private long _windowStartMs;
     private int _sent;
     private int _dropped;
@@ -76,6 +89,7 @@ public sealed class RemoteQualityGovernor
 
             _localLevel = 0;
             _goodWindows = 0;
+            Array.Fill(_failedAtMs, long.MinValue);
             ResetWindow(nowMs);
         }
     }
@@ -176,6 +190,10 @@ public sealed class RemoteQualityGovernor
         return avgWriteMs <= GoodWriteMs && dropRatio <= GoodDropRatio ? WindowVerdict.Good : WindowVerdict.Neutral;
     }
 
+    /// <summary>Good windows needed to step up into a level that last failed at <paramref name="failedAtMs"/>. Pure.</summary>
+    public static int StepUpWindows(long failedAtMs, long nowMs)
+        => failedAtMs != long.MinValue && nowMs - failedAtMs < FailMemoryMs ? GoodWindowsAfterFailure : GoodWindowsToStepUp;
+
     private int EffectiveLocked() => Effective(_mode, _serverLevel, _localLevel);
 
     private void RollLocked(long nowMs)
@@ -188,11 +206,14 @@ public sealed class RemoteQualityGovernor
         switch (Judge(_sent, _dropped, _writeMsSum))
         {
             case WindowVerdict.Bad:
+                _failedAtMs[_localLevel] = nowMs;
                 _localLevel = Math.Min(RemoteQualityProfile.MaxLevel, _localLevel + 1);
                 _goodWindows = 0;
                 break;
             case WindowVerdict.Good:
-                if (++_goodWindows >= GoodWindowsToStepUp)
+                _goodWindows = Math.Min(_goodWindows + 1, GoodWindowsAfterFailure);
+                if (_localLevel > RemoteQualityProfile.MinLevel
+                    && _goodWindows >= StepUpWindows(_failedAtMs[_localLevel - 1], nowMs))
                 {
                     _localLevel = Math.Max(RemoteQualityProfile.MinLevel, _localLevel - 1);
                     _goodWindows = 0;

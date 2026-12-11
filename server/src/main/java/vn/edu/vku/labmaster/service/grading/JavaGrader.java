@@ -32,6 +32,12 @@ public class JavaGrader {
     public static final int STDERR_KEEP = 1024;
     /** run-solution: tổng thời gian tối đa (đồng bộ trong request). */
     public static final long SOLUTION_BUDGET_MS = 60_000;
+    /**
+     * v1.19: thời gian khởi động JVM cộng thêm vào hạn chạy mỗi test. {@code timeLimitMs} (500–10000) là thời gian cho
+     * CHƯƠNG TRÌNH; trước đây hạn gửi xuống tiến trình gồm cả khởi động JVM (≈ 0,3–1 s trên máy phòng lab nguội) →
+     * timeLimitMs = 500 làm bài đúng in "Hello" vẫn bị TIME_LIMIT.
+     */
+    public static final long JVM_STARTUP_MS = 1000;
 
     public static final String PASSED = "PASSED";
     public static final String WRONG_ANSWER = "WRONG_ANSWER";
@@ -156,7 +162,8 @@ public class JavaGrader {
                             "Bỏ qua – vượt tổng thời gian " + SOLUTION_BUDGET_MS / 1000 + " giây"));
                     continue;
                 }
-                long limit = solution ? Math.min(cfg.timeLimitMs(), remaining) : cfg.timeLimitMs();
+                long limit = cfg.timeLimitMs() + JVM_STARTUP_MS;
+                if (solution) limit = Math.min(limit, remaining);
                 ProcessRunner.Result r;
                 try {
                     r = runner.run(java, dir, t.input().getBytes(StandardCharsets.UTF_8), limit, STDOUT_LIMIT, STDERR_LIMIT);

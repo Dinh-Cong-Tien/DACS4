@@ -506,10 +506,20 @@ public class ExamService {
 
     /** Gọi trong lock của phòng khi máy đang IN_EXAM bị mất kết nối. */
     public void recordDisconnect(Computer c) {
+        recordDisconnect(c, null);
+    }
+
+    /**
+     * v1.19: {@code lostAt} = lúc nhận gói CUỐI từ máy (ClientSession.lastSeen) – mốc thật của sự cố. Máy rớt im lặng
+     * (rút dây / mất Wi-Fi) chỉ bị phát hiện sau 10–12 s (OfflineScanner); trước đây lấy "lúc phát hiện" làm mốc nên
+     * {@link #recordReconnect} tính thiếu tới ~12 s → rời Kiosk thật (Agent mở sau 15 s kể từ gói cuối) vẫn ghi
+     * "chưa rời Kiosk". null → lúc này.
+     */
+    public void recordDisconnect(Computer c, LocalDateTime lostAt) {
         exams.findFirstByRoomIdAndStatusIn(c.getRoomId(), RUNNING).ifPresent(exam -> {
             if (!submissions.existsByExamIdAndComputerId(exam.getId(), c.getId())) {
                 saveViolation(exam.getId(), exam.getRoomId(), c.getId(), c.getComputerName(), ViolationType.AGENT_DISCONNECTED,
-                        "Mất kết nối với máy chủ", null, ViolationSeverity.WARN);
+                        "Mất kết nối với máy chủ", null, ViolationSeverity.WARN, lostAt);
             }
         });
     }
@@ -591,21 +601,37 @@ public class ExamService {
         }
     }
 
-    /** Máy hết thi: khóa lại nếu lock_requested, ngược lại ONLINE. Gửi lỗi → không đổi status. */
+    private LockTimers lockTimers;
+
+    /** v1.19 (setter – giữ test cũ): khóa có thời hạn đặt trong lúc thi → hết thi khóa lại kèm số giây còn lại. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setV119(LockTimers lockTimers) {
+        this.lockTimers = lockTimers;
+    }
+
+    /**
+     * Máy hết thi: khóa lại nếu lock_requested, ngược lại ONLINE. Gửi lỗi → không đổi status.
+     * v1.19: khóa có thời hạn (durationMinutes) đặt khi máy đang thi → LOCK_MACHINE kèm {@code autoUnlockSeconds} còn
+     * lại và status kèm {@code autoUnlockAt} như StateRestorer – trước đây màn hình khóa / thẻ Dashboard không có đếm ngược.
+     */
     void returnToNormal(Computer c, ClientSession s) {
         ComputerStatus target;
         boolean ok;
+        LocalDateTime unlockAt = null;
         if (c.isLockRequested()) {
-            ok = c.getLockMessage() == null ? s.send(Opcode.LOCK_MACHINE)
-                    : s.sendJson(Opcode.LOCK_MACHINE, Map.of("message", c.getLockMessage()));
+            Integer remaining = lockTimers == null ? null : lockTimers.remainingSeconds(c.getId());
+            Map<String, Object> lp = CommandService.lockPayload(c.getLockMessage(), null, remaining);
+            ok = lp.isEmpty() ? s.send(Opcode.LOCK_MACHINE) : s.sendJson(Opcode.LOCK_MACHINE, lp);
             target = ComputerStatus.LOCKED;
+            if (remaining != null) unlockAt = lockTimers.unlockAtLocal(c.getId());
         } else {
             ok = !s.isClosed();
             target = ComputerStatus.ONLINE;
         }
         if (ok) {
             computers.setStatus(c.getId(), target);
-            publisher.publishStatus(c, target);
+            if (unlockAt == null) publisher.publishStatus(c, target);
+            else publisher.publishStatus(c, target, c.getRoomId(), Map.of("autoUnlockAt", unlockAt));
         }
     }
 
@@ -669,7 +695,14 @@ public class ExamService {
 
     private void saveViolation(Integer examId, Integer roomId, Integer computerId, String computerName, ViolationType type,
                                String details, String eventId, ViolationSeverity severity) {
-        ExamViolation v = violations.save(new ExamViolation(examId, computerId, type, details, eventId, severity));
+        saveViolation(examId, roomId, computerId, computerName, type, details, eventId, severity, null);
+    }
+
+    private void saveViolation(Integer examId, Integer roomId, Integer computerId, String computerName, ViolationType type,
+                               String details, String eventId, ViolationSeverity severity, LocalDateTime detectedAt) {
+        ExamViolation nv = new ExamViolation(examId, computerId, type, details, eventId, severity);
+        if (detectedAt != null && !detectedAt.isAfter(LocalDateTime.now())) nv.setDetectedAt(detectedAt);
+        ExamViolation v = violations.save(nv);
         // v1.15: điểm rủi ro MỚI của máy (gồm vi phạm vừa lưu)
         List<ExamViolation> mine = new ArrayList<>(violations.findByExamIdAndComputerIdOrderByDetectedAtAscIdAsc(examId, computerId));
         if (v != null && mine.stream().noneMatch(x -> x == v || (x.getId() != null && x.getId().equals(v.getId())))) mine.add(v);

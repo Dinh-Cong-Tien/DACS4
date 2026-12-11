@@ -38,6 +38,11 @@ public static class Opcodes
     public const ushort StudentMessage = 0x0037; // v1.11 A→S: the user messages the teacher (reply or new)
     public const ushort HandRaise = 0x0038;      // v1.11 A→S: "Giơ tay" / "Hạ tay"
     public const ushort HandState = 0x0039;      // v1.11 S→A: hand state (lowered by teacher / SYNC on reconnect)
+    public const ushort Launch = 0x003A;         // v1.19 S→A: open a program / web page
+    public const ushort LaunchResult = 0x003B;   // v1.19 A→S: result of LAUNCH
+    public const ushort FilePush = 0x003C;       // v1.19 S→A: a file from the teacher (downloaded over HTTP)
+    public const ushort FileStatus = 0x003D;     // v1.19 A→S: file saved / failed
+    public const ushort Logoff = 0x003E;         // v1.19 S→A: log off the Windows session after a countdown
     public const ushort GetProcesses = 0x0040;
     public const ushort ProcessList = 0x0041;
     public const ushort KillProcess = 0x0042;
@@ -93,6 +98,11 @@ public static class Opcodes
         StudentMessage => "STUDENT_MESSAGE",
         HandRaise => "HAND_RAISE",
         HandState => "HAND_STATE",
+        Launch => "LAUNCH",
+        LaunchResult => "LAUNCH_RESULT",
+        FilePush => "FILE_PUSH",
+        FileStatus => "FILE_STATUS",
+        Logoff => "LOGOFF",
         GetProcesses => "GET_PROCESSES",
         ProcessList => "PROCESS_LIST",
         KillProcess => "KILL_PROCESS",

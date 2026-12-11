@@ -68,6 +68,11 @@
 | `0x0037` | `STUDENT_MESSAGE` | A→S | JSON | (v1.11) Người dùng trên máy trạm nhắn giảng viên (trả lời tin nhắn hoặc nhắn mới) |
 | `0x0038` | `HAND_RAISE` | A→S | JSON | (v1.11) Người dùng bấm **Giơ tay** / **Hạ tay** (cần hỗ trợ) |
 | `0x0039` | `HAND_STATE` | S→A | JSON | (v1.11) Server báo trạng thái giơ tay của máy (giảng viên đã hạ tay / đồng bộ khi kết nối lại) |
+| `0x003A` | `LAUNCH` | S→A | JSON | (v1.19) Mở trang web / chạy chương trình, thư mục, file trên máy trạm |
+| `0x003B` | `LAUNCH_RESULT` | A→S | JSON | (v1.19) Kết quả `LAUNCH` của máy |
+| `0x003C` | `FILE_PUSH` | S→A | JSON | (v1.19) Giảng viên gửi 1 file: Agent tải qua HTTP (token riêng từng máy), lưu `Desktop\TaiLieu` |
+| `0x003D` | `FILE_STATUS` | A→S | JSON | (v1.19) Agent báo đã lưu (`SAVED`) / lỗi (`FAILED`) file nhận được |
+| `0x003E` | `LOGOFF` | S→A | JSON | (v1.19) Đăng xuất phiên Windows sau đếm ngược; payload như `REBOOT`; hủy bằng `CANCEL_POWER` |
 | `0x0040` | `GET_PROCESSES` | S→A | JSON | Yêu cầu danh sách tiến trình |
 | `0x0041` | `PROCESS_LIST` | A→S | JSON | Trả danh sách tiến trình |
 | `0x0042` | `KILL_PROCESS` | S→A | JSON | Yêu cầu tắt tiến trình |
@@ -157,7 +162,7 @@
 - Server gửi `START_THUMBNAILS` cho mọi máy online của phòng khi phòng đó có **ít nhất 1** Admin đang mở lưới giám sát; gửi `STOP_THUMBNAILS` khi người xem cuối cùng rời đi (`docs/03` Mục 2.7).
 - Agent: cứ `intervalMs` (kẹp 1000–10000) chụp màn hình chính, thu nhỏ về rộng `width` px (kẹp 160–480, giữ tỉ lệ), nén JPEG chất lượng ~50 và gửi `THUMBNAIL_FRAME` (payload = byte JPEG thô, **≤ 64 KB**; lớn hơn → giảm chất lượng hoặc bỏ ảnh đó).
 - Ảnh không đổi so với ảnh đã gửi (phát hiện thay đổi lưới luma – ADR-013) → **không gửi**, nhưng tối đa 10 s vẫn gửi lại 1 ảnh (keyframe) để Admin mới mở thấy hình ngay.
-- **v1.7 – tham số thích ứng theo số máy online của phòng:** ≤ 10 máy → `{"intervalMs":1500,"width":360}`; 11–30 → `{"intervalMs":2000,"width":320}`; > 30 → `{"intervalMs":3000,"width":288}`. Máy vào phòng làm số máy vượt ngưỡng sang bậc khác → Server gửi lại `START_THUMBNAILS` (tham số mới) cho cả phòng; cùng bậc → chỉ gửi cho máy vừa vào.
+- **v1.7 – tham số thích ứng theo số máy online của phòng:** ≤ 10 máy → `{"intervalMs":1500,"width":360}`; 11–30 → `{"intervalMs":2000,"width":320}`; > 30 → `{"intervalMs":3000,"width":288}`. Máy vào phòng làm số máy vượt ngưỡng sang bậc khác → Server gửi lại `START_THUMBNAILS` (tham số mới) cho cả phòng; cùng bậc → chỉ gửi cho máy vừa vào. **v1.19:** máy rời phòng (mất kết nối / bị chuyển phòng khác) cũng xét lại bậc – đổi bậc → gửi lại `START_THUMBNAILS` cho các máy còn lại (trước đây 35 máy → 5 máy vẫn giữ nhịp 3 s / 288 px).
 - `START_THUMBNAILS` lặp lại (vd. sau khi kết nối lại) là idempotent: chỉ cập nhật `intervalMs`/`width`. Mất kết nối TCP → Agent tự dừng; Server gửi lại khi khôi phục (Mục 4).
 - Server nhận `THUMBNAIL_FRAME` > 64 KB hoặc từ máy thuộc phòng không có người xem → bỏ qua (không ngắt kết nối).
 
@@ -288,6 +293,27 @@ Payload có thể rỗng (N = 0) → Agent dùng thông báo mặc định.
 - `raised`: trạng thái hiện tại. `position`: thứ tự trong hàng chờ của phòng (1 = được hỗ trợ đầu tiên; 0 khi không giơ tay).
 - `reason` ∈ `SELF` (người dùng tự hạ), `TEACHER` (giảng viên bấm Hạ tay / đã hỗ trợ – Agent hiện "Giảng viên đã thấy yêu cầu của bạn"), `SESSION_END` (buổi học kết thúc), `SYNC` (gửi khi máy kết nối lại – `StateRestorer`).
 - Server gửi lại `HAND_STATE` cho **mọi máy đang giơ tay** của phòng khi hàng chờ đổi (để `position` luôn đúng).
+
+### `0x003A LAUNCH` / `0x003B LAUNCH_RESULT` (v1.19 – `docs/03` Mục 22)
+```json
+{ "launchId": "l-0a1b2c3d4e5f", "kind": "URL", "target": "https://lms.vku.udn.vn/de-thi", "from": "Nguyễn Thị Giảng Viên" }
+{ "launchId": "l-0a1b2c3d4e5f", "kind": "PROGRAM", "target": "%USERPROFILE%\\Desktop\\BaiTap", "arguments": null, "from": "…" }
+```
+- `kind = URL`: chỉ `http://` / `https://` có host, ≤ 2 000 ký tự → trình duyệt mặc định. `kind = PROGRAM`: tên chương trình như ô Run (Win+R: `notepad`, `winword`, `code`), đường dẫn `.exe`, thư mục hoặc file, ≤ 260 ký tự, không có `"`; `arguments` tùy chọn ≤ 500 ký tự. Không ký tự điều khiển. Agent mở bằng ShellExecute trong phiên người dùng, mở rộng biến môi trường (`%USERPROFILE%`).
+- Agent trả **luôn** `LAUNCH_RESULT {"launchId":"l-…","ok":true,"error":null}`; lỗi → `ok:false`, `error` tiếng Việt ≤ 200 ký tự ("Không tìm thấy chương trình / đường dẫn trên máy này"…). Máy đang thi (Kiosk) → `ok:false`, "Máy đang làm bài kiểm tra". Payload sai nhưng có `launchId` → `ok:false`, "Lệnh không hợp lệ". Chương trình chưa mở xong sau 15 s (vd. hộp UAC) → coi như đã mở.
+- Server chỉ nhận `LAUNCH_RESULT` của máy có trong lượt gửi, trong 10 phút → sự kiện `LAUNCH_RESULT` trên `/topic/computers/events`.
+
+### `0x003C FILE_PUSH` / `0x003D FILE_STATUS` (v1.19)
+```json
+{ "transferId": "f-0a1b2c3d4e5f", "fileName": "Tài liệu buổi 3.pdf", "sizeBytes": 200025, "sha256": "ab12…(64 hex)", "from": "…",
+  "download": { "httpPort": 8080, "path": "/api/v1/agent/files/f-0a1b2c3d4e5f", "token": "9f2c…(32 hex)" } }
+```
+- Tải như `WORKSPACE_START` (Mục `0x0090`): `GET http://<ServerHost>:<httpPort><path>?computerId=<id>&token=<token>`; `token` = 32 hex đầu của HMAC-SHA256(khóa bí mật bắt tay, `"file:<transferId>:<computerId>"`). Kiểm `sha256`; lỗi mạng / 5xx → thử lại 3 lần (2 s, 5 s); 4xx → dừng.
+- Lưu vào `%USERPROFILE%\Desktop\TaiLieu\<fileName>`, **không ghi đè**: trùng tên → `name (2).ext`, `(3)`… Tên file được làm sạch lần nữa (bỏ thư mục, ký tự cấm, tên thiết bị `CON`/`NUL`…, ≤ 120 ký tự). Xong → hộp thông báo "Đã nhận file …" và `FILE_STATUS {"transferId","state":"SAVED","detail":null,"path":"C:\\…"}`; lỗi → `"state":"FAILED"`, `detail` ≤ 200 ký tự. Máy đang thi → `FAILED` "Máy đang làm bài kiểm tra".
+- Server giữ file 24 giờ (trong bộ nhớ + thư mục `sent-files`, dọn khi khởi động lại); chỉ nhận `FILE_STATUS` của máy trong lượt gửi.
+
+### `0x003E LOGOFF` (v1.19)
+Payload như `REBOOT` (`{delaySeconds, from, message}`). Agent hiện hộp đếm ngược "Máy sắp đăng xuất" rồi gọi `ExitWindowsEx(EWX_LOGOFF | EWX_FORCEIFHUNG)` khi hết giờ (`shutdown.exe` không hẹn giờ được đăng xuất). `CANCEL_POWER` hủy cả đăng xuất đang chờ. Máy đang thi → bỏ qua. Agent chạy lại khi người dùng đăng nhập lại (khóa `Run`).
 
 ### `0x0017 REMOTE_INFO` / `0x0018 REMOTE_MONITOR` (v1.12 – chọn màn hình khi Điều khiển)
 ```json
@@ -563,7 +589,7 @@ Một frame JPEG thường lớn hơn kích thước an toàn của 1 gói UDP, 
 - **Kích thước chunk tối đa: 1200 bytes** (datagram ≤ 1212 B < MTU 1500 → không bị phân mảnh IP; mất 1 mảnh chỉ mất 1 frame).
 - `FrameId` tăng dần (wrap-around khi tràn uint32). Admin App khởi động lại sẽ đếm lại từ 0, nên bên nhận **không** so sánh lớn/nhỏ.
 - **Không gửi frame rỗng** (0 byte): bên phát bỏ qua; nên luôn có `ChunkCount ≥ 1`. Frame N byte → `ChunkCount = ceil(N / 1200)`.
-- **Bên nhận ráp frame:** gom theo `FrameId`; đủ `ChunkCount` mảnh → decode JPEG → hiển thị. Nhận mảnh của `FrameId` **khác** frame đang ráp mà frame đó chưa đủ → **bỏ frame cũ**, bắt đầu ráp frame mới. Reset bộ ráp khi nhận `BROADCAST_START`. Frame chưa đủ sau 500ms → bỏ.
+- **Bên nhận ráp frame:** gom theo `FrameId`; đủ `ChunkCount` mảnh → decode JPEG → hiển thị. Nhận mảnh của `FrameId` **khác** frame đang ráp mà frame đó chưa đủ → **bỏ frame cũ**, bắt đầu ráp frame mới. Reset bộ ráp khi nhận `BROADCAST_START`. Frame **500 ms không có mảnh mới** (hoặc chưa đủ sau 3 s kể từ mảnh đầu) → bỏ. **v1.19:** trước đây tính 500 ms từ mảnh đầu → trên đường unicast (~1,5–3 Mbit/s, Mục 7.2) khung 150 KB cần > 500 ms chỉ để tới nơi → mọi khung lớn bị bỏ rồi ráp lại "từ giữa" khung cùng `FrameId` (không bao giờ đủ). Bộ ráp nhớ 4 `FrameId` vừa bỏ và **bỏ qua** mảnh của chúng (như mảnh của khung vừa hoàn tất) → bản sao trễ của khung N (máy nhận cả multicast lẫn unicast) không còn làm hỏng khung N+1.
 - Datagram có Magic sai, hoặc `ChunkIndex ≥ ChunkCount + ceil(ChunkCount / 8)` → bỏ qua. (`ChunkIndex` nằm trong `[ChunkCount, ChunkCount + ceil(ChunkCount/8))` là **mảnh parity**, xem 7.1.)
 
 ### 7.1 Sửa lỗi mất gói – XOR parity FEC (v1.1+)

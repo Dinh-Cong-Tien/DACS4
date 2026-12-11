@@ -1,0 +1,29 @@
+HYBRID LABMASTER - CAI DAT MAY CHU (CENTRAL SERVER)
+=====================================================
+
+Can: Windows 10/11, Java 17 tro len (vd. Eclipse Temurin 17), PostgreSQL 15 tro len.
+
+1. Tao co so du lieu (chi lam 1 lan)
+   - Cai PostgreSQL (nho mat khau tai khoan "postgres").
+   - Bam dup setup_db_local.bat, nhap mat khau "postgres" khi duoc hoi.
+     Script tao tai khoan labmaster + database hybrid_labmaster va chay db\init.sql.
+   - Tai khoan mau: admin / Password@123 (quan tri), teacher / Password@123 (giang vien).
+     Dang nhap xong nen doi mat khau trong Admin App.
+
+2. Mo tuong lua (chi lam 1 lan)
+   - Chuot phai setup_server_firewall.bat -> Run as administrator.
+     Mo TCP 8888 (may tram), TCP 8080 (Admin App), UDP 8889 (may tram tu tim Server).
+   - Dat mang Windows la "Private" (Settings -> Network -> Properties).
+
+3. Chay Server
+   - Bam dup start_server.bat. Lan dau script tu tao file .env tu .env.example.
+   - Nen sua trong .env:
+       AGENT_HANDSHAKE_SECRET = chuoi bi mat, PHAI TRUNG "SecretToken" trong appsettings.json cua Agent
+       JWT_SECRET             = chuoi Base64 dai >= 32 byte
+       DB_PASSWORD            = mat khau tai khoan labmaster (mac dinh labmaster_secret)
+   - Giu cua so mo trong suot buoi hoc. Dong cua so = tat Server
+     (may tram tu mo khoa sau 15 giay - Fail-safe).
+   - Du lieu (bai tap, bai nop, anh bang chung, file da gui) nam trong thu muc data\ canh file jar.
+
+Cap nhat phien ban moi: tat Server, chep de labmaster-server.jar moi, chay lai start_server.bat.
+Neu co file trong thu muc db\migrations cua ban moi ma CSDL chua co -> chay bang psql truoc khi mo Server.

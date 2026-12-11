@@ -232,7 +232,8 @@ public sealed class InputSimulator
         string t = text.Replace("\r\n", "\n").Replace('\r', '\n');
         if (t.Length > MaxTextLength)
         {
-            t = t[..MaxTextLength];
+            // v1.19: never split a surrogate pair (a lone high surrogate would be typed as U+FFFD)
+            t = t[..(char.IsHighSurrogate(t[MaxTextLength - 1]) ? MaxTextLength - 1 : MaxTextLength)];
         }
 
         foreach (char c in t)

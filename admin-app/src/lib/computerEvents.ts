@@ -31,7 +31,7 @@ export interface MessageReadEvent extends EventBase {
 /** Lệnh khởi động lại / tắt máy có hẹn giờ đã được gửi hoặc đã hủy (v1.7). */
 export interface PowerEvent extends EventBase {
   type: 'POWER_SCHEDULED' | 'POWER_CANCELLED';
-  action: 'REBOOT' | 'SHUTDOWN';
+  action: 'REBOOT' | 'SHUTDOWN' | 'LOGOFF';
   /** Thời điểm máy sẽ tắt / khởi động lại (POWER_SCHEDULED). */
   executeAt?: string | null;
   delaySeconds?: number;
@@ -48,7 +48,24 @@ export interface UsbEvent extends Omit<EventBase, 'timestamp'> {
   timestamp?: string;
 }
 
-export type ComputerEvent = FailSafeEvent | MessageReadEvent | PowerEvent | UsbEvent;
+/** v1.19: kết quả mở chương trình / trang web trên 1 máy. */
+export interface LaunchResultEvent extends EventBase {
+  type: 'LAUNCH_RESULT';
+  launchId: string;
+  ok: boolean;
+  error: string | null;
+}
+
+/** v1.19: máy đã lưu (SAVED) / không nhận được (FAILED) file giảng viên gửi. */
+export interface FileStatusEvent extends EventBase {
+  type: 'FILE_STATUS';
+  transferId: string;
+  fileName: string;
+  state: 'SAVED' | 'FAILED';
+  detail: string | null;
+}
+
+export type ComputerEvent = FailSafeEvent | MessageReadEvent | PowerEvent | UsbEvent | LaunchResultEvent | FileStatusEvent;
 
 const STATE_TEXT: Record<FailSafeState, string> = {
   EXAM: 'đang thi',
@@ -87,7 +104,21 @@ export function onComputerEvent(fn: Listener): () => void {
   return () => void listeners.delete(fn);
 }
 
-export function emitComputerEvent(e: ComputerEvent): void {
+/**
+ * v1.19: giữ sự kiện vừa nhận (60 s, tối đa 500) để màn hình đăng ký SAU khi gửi lệnh vẫn thấy kết quả đến sớm
+ * (Agent trên LAN trả LAUNCH_RESULT / FILE_STATUS trước cả khi REST trả về).
+ */
+const RECENT_MS = 60_000;
+const RECENT_MAX = 500;
+const recent: { at: number; e: ComputerEvent }[] = [];
+
+export function recentComputerEvents(pred: (e: ComputerEvent) => boolean, now = Date.now()): ComputerEvent[] {
+  return recent.filter((r) => now - r.at <= RECENT_MS && pred(r.e)).map((r) => r.e);
+}
+
+export function emitComputerEvent(e: ComputerEvent, now = Date.now()): void {
+  recent.push({ at: now, e });
+  while (recent.length > RECENT_MAX || (recent.length && now - recent[0].at > RECENT_MS)) recent.shift();
   for (const fn of [...listeners]) {
     try {
       fn(e);

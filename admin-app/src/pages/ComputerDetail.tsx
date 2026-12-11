@@ -2,16 +2,19 @@
 // cảnh báo tài nguyên và lịch sử lệnh của 1 máy.
 import {
   AlertTriangle,
+  AppWindow,
   ArrowLeft,
   Bell,
   Clock3,
   Cpu,
+  FileUp,
   HardDrive,
   History,
   Info,
   LineChart,
   ListTree,
   Lock,
+  LogOut,
   MemoryStick,
   MessageSquareText,
   MonitorOff,
@@ -39,6 +42,7 @@ import type {
   StatusEvent,
 } from '../api/types';
 import { AlertTable } from '../components/AlertTable';
+import { openLaunch, openSendFile } from '../components/ClassroomActionDialogs';
 import { CommandDialog, MessageDialog, wakeComputers } from '../components/CommandDialogs';
 import { CommandHistoryTable } from '../components/CommandHistoryTable';
 import { ComputerTimelineTab } from '../components/ComputerTimeline';
@@ -373,6 +377,21 @@ function ComputerDetail({ id }: { id: number }) {
             </Button>
             <Button icon={<ListTree className="h-4 w-4" />} disabled={offline} title={offline ? 'Máy đang ngoại tuyến' : 'Xem và tắt tiến trình'} onClick={() => setProcs(true)}>
               Tiến trình
+            </Button>
+            {/* v1.19 */}
+            <Button icon={<AppWindow className="h-4 w-4" />} disabled={offline || inExam} title={offline ? 'Máy đang ngoại tuyến' : inExam ? `Máy đang trong ${tm.exam}` : 'Mở trang web hoặc chạy chương trình trên máy này'} onClick={() => openLaunch([comp])}>
+              Mở web / CT
+            </Button>
+            <Button icon={<FileUp className="h-4 w-4" />} disabled={offline || inExam} title={offline ? 'Máy đang ngoại tuyến' : inExam ? `Máy đang trong ${tm.exam}` : 'Gửi file, lưu vào Desktop\\TaiLieu'} onClick={() => openSendFile([comp])}>
+              Gửi file
+            </Button>
+            <Button
+              icon={<LogOut className="h-4 w-4" />}
+              disabled={offline || inExam || (!admin && !!comp.pendingPower && comp.pendingPower.action !== 'LOGOFF')}
+              title={offline ? 'Máy đang ngoại tuyến' : inExam ? `Máy đang trong ${tm.exam}` : 'Đăng xuất phiên Windows (máy vẫn bật)'}
+              onClick={() => setCmd('LOGOFF')}
+            >
+              Đăng xuất
             </Button>
             {admin && (
               <>

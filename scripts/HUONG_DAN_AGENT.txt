@@ -1,0 +1,25 @@
+HYBRID LABMASTER - CAI DAT MAY TRAM (LabAgent) TRONG PHONG LAB
+===============================================================
+
+Khong can cai .NET (LabAgent.exe da kem san).
+
+1. (Neu can) Sua appsettings.json TRUOC khi cai:
+     "RoomId"      : ma phong may cua may nay (xem trong Admin App -> Phong may)
+     "SecretToken" : PHAI TRUNG AGENT_HANDSHAKE_SECRET trong file .env cua Server
+     "ServerHost"  : de "auto" - may tram tu tim Server trong mang LAN.
+                     Chi ghi IP may chu khi khac subnet / VLAN (mang chan broadcast).
+
+2. Chuot phai install_agent.bat -> Run as administrator. Script se:
+     - chep Agent vao C:\Program Files\HybridLabMaster\Agent
+     - mo tuong lua UDP 5005 (xem bai giang) va UDP cho LabAgent
+     - cho Agent tu chay voi MOI tai khoan dang nhap (ke ca tai khoan sinh vien)
+     - tat Fast User Switching
+
+3. Dang xuat roi dang nhap lai (tai khoan nao cung duoc) -> Agent tu chay,
+   may hien "Truc tuyen" tren Admin App.
+
+Kiem tra duong mang toi may chu: check_connection.bat <IP may chu>
+Cai de len ban cu: chay lai install_agent.bat (giu nguyen appsettings.json da sua).
+Go cai dat: chuot phai uninstall_agent.bat -> Run as administrator.
+
+An toan: mat ket noi may chu qua 15 giay, Agent tu mo khoa man hinh va tra lai ban phim / chuot.

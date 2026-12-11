@@ -34,12 +34,18 @@ public sealed class DiscoveryOptions
     public TimeSpan BackoffJitter { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// A valid reply from a loopback address (server on this PC, answering the 127.0.0.1 request) is only used if no
-    /// LAN-address reply arrives within this grace time. Connecting via 127.0.0.1 would make the agent report
-    /// 127.0.0.1 as its IP (lock screen, admin app) and join multicast on the default interface.
+    /// Grace time for a BETTER reply after a less-preferred one (see <see cref="DiscoveryProtocol.ReplyRank"/>):
+    /// a reply from a virtual host-only adapter (VMware / VirtualBox / Hyper-V – server on this PC answering the
+    /// broadcast of that adapter) or from loopback is only used if no reply from a physical NIC's subnet arrives within
+    /// this time. Connecting via such an address would make the agent report that IP + the virtual NIC's MAC
+    /// (wrong IP in the admin app, Wake-on-LAN to a MAC that does not exist on the wire). A rank-0 reply ends the
+    /// round at once, so a normal lab PC (one NIC) is never slowed down.
     /// </summary>
     public TimeSpan LoopbackGrace { get; init; } = TimeSpan.FromMilliseconds(300);
 }
+
+/// <summary>An IPv4 subnet of a local, Up NIC; <see cref="IsVirtual"/> = VMware / VirtualBox / Hyper-V / VPN… adapter.</summary>
+public readonly record struct LocalSubnet(IPAddress Address, IPAddress Mask, bool IsVirtual);
 
 /// <summary>Valid, proof-verified fields of an <c>LM_SERVER</c> reply.</summary>
 public readonly record struct DiscoveryReply(int TcpPort, int? HttpPort, string? ServerName);
@@ -221,10 +227,66 @@ public static class DiscoveryProtocol
         return list.Select(a => new IPEndPoint(a, port)).ToList();
     }
 
-    /// <summary>IPv4 address/mask pairs of every Up, non-loopback, non-tunnel interface (errors → empty).</summary>
-    public static IEnumerable<(IPAddress Address, IPAddress Mask)> LocalIPv4Interfaces()
+    /// <summary>
+    /// Preference of a verified reply from <paramref name="host"/> (lower = better):
+    /// 0 = on the subnet of a physical NIC, or not on any local subnet (a routed / remote server);
+    /// 1 = only on the subnet of a virtual adapter (VMware VMnet, VirtualBox host-only, Hyper-V, VPN…);
+    /// 2 = loopback (server on this PC answering 127.0.0.1).
+    /// Pure – O(number of local subnets).
+    /// </summary>
+    public static int ReplyRank(IPAddress host, IReadOnlyList<LocalSubnet> subnets)
     {
-        var result = new List<(IPAddress, IPAddress)>();
+        if (IPAddress.IsLoopback(host))
+        {
+            return 2;
+        }
+
+        bool onVirtual = false;
+        foreach (LocalSubnet sn in subnets)
+        {
+            if (SameSubnet(host, sn.Address, sn.Mask))
+            {
+                if (!sn.IsVirtual)
+                {
+                    return 0;
+                }
+
+                onVirtual = true;
+            }
+        }
+
+        return onVirtual ? 1 : 0;
+    }
+
+    /// <summary>(a AND mask) == (b AND mask) for IPv4; false for other families / malformed masks.</summary>
+    public static bool SameSubnet(IPAddress a, IPAddress b, IPAddress mask)
+    {
+        if (a.AddressFamily != AddressFamily.InterNetwork || b.AddressFamily != AddressFamily.InterNetwork
+            || mask.AddressFamily != AddressFamily.InterNetwork)
+        {
+            return false;
+        }
+
+        byte[] x = a.GetAddressBytes(), y = b.GetAddressBytes(), m = mask.GetAddressBytes();
+        for (int i = 0; i < 4; i++)
+        {
+            if ((x[i] & m[i]) != (y[i] & m[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>IPv4 address/mask pairs of every Up, non-loopback, non-tunnel interface (errors → empty).</summary>
+    public static IEnumerable<(IPAddress Address, IPAddress Mask)> LocalIPv4Interfaces() =>
+        LocalSubnets().Select(s => (s.Address, s.Mask));
+
+    /// <summary>Like <see cref="LocalIPv4Interfaces"/> plus whether each NIC is virtual (<see cref="MacAddressResolver.IsVirtual"/>).</summary>
+    public static IReadOnlyList<LocalSubnet> LocalSubnets()
+    {
+        var result = new List<LocalSubnet>();
         NetworkInterface[] nics;
         try
         {
@@ -250,12 +312,13 @@ public static class DiscoveryProtocol
                     continue;
                 }
 
+                bool isVirtual = MacAddressResolver.IsVirtual(nic.Description, nic.Name);
                 foreach (UnicastIPAddressInformation u in nic.GetIPProperties().UnicastAddresses)
                 {
                     if (u.Address.AddressFamily == AddressFamily.InterNetwork && u.IPv4Mask is { } mask
                         && !mask.Equals(IPAddress.Any))
                     {
-                        result.Add((u.Address, mask));
+                        result.Add(new LocalSubnet(u.Address, mask, isVirtual));
                     }
                 }
             }
@@ -357,8 +420,10 @@ public sealed class UdpDiscoveryTransport : IDiscoveryTransport
 
 /// <summary>
 /// Finds the Central Server on the LAN (docs/04 §1a). A round sends <c>LM_DISCOVER</c> every
-/// <see cref="DiscoveryOptions.SendInterval"/> to all targets with a fresh nonce and accepts the first reply whose
-/// proof verifies (a LAN-address reply is preferred over a loopback one, see <see cref="DiscoveryOptions.LoopbackGrace"/>);
+/// <see cref="DiscoveryOptions.SendInterval"/> to all targets with a fresh nonce and accepts the BEST reply whose proof
+/// verifies: a rank-0 reply (<see cref="DiscoveryProtocol.ReplyRank"/>: physical NIC subnet / remote) is taken at once;
+/// a rank-1 (virtual adapter) or rank-2 (loopback) reply opens a <see cref="DiscoveryOptions.LoopbackGrace"/> window
+/// in which a better one may still win;
 /// it gives up after <see cref="DiscoveryOptions.RoundTimeout"/>. <see cref="DiscoverAsync"/> repeats rounds forever
 /// with back-off + jitter. Runs on the ThreadPool only — it never touches the UI thread or the watchdog.
 /// Repetitive log lines (ignored replies, socket errors) are rate-limited: rounds repeat forever.
@@ -371,16 +436,19 @@ public sealed class ServerDiscovery
     private readonly DiscoveryOptions _options;
     private readonly Func<IDiscoveryTransport> _transportFactory;
     private readonly Func<IReadOnlyList<IPEndPoint>> _targets;
+    private readonly Func<IReadOnlyList<LocalSubnet>> _subnets;
     private readonly LogThrottle _logThrottle = new(RepeatLogInterval);
 
     public ServerDiscovery(string secret, DiscoveryOptions? options = null,
-        Func<IDiscoveryTransport>? transportFactory = null, Func<IReadOnlyList<IPEndPoint>>? targets = null)
+        Func<IDiscoveryTransport>? transportFactory = null, Func<IReadOnlyList<IPEndPoint>>? targets = null,
+        Func<IReadOnlyList<LocalSubnet>>? subnets = null)
     {
         _secret = secret ?? string.Empty;
         _options = options ?? new DiscoveryOptions();
         _transportFactory = transportFactory ?? (static () => new UdpDiscoveryTransport());
         int port = _options.Port;
         _targets = targets ?? (() => DiscoveryProtocol.BuildTargets(DiscoveryProtocol.LocalIPv4Interfaces(), port));
+        _subnets = subnets ?? DiscoveryProtocol.LocalSubnets;
     }
 
     public DiscoveryOptions Options => _options;
@@ -452,7 +520,18 @@ public sealed class ServerDiscovery
             return null;
         }
 
-        DiscoveredServer? loopbackFallback = null;
+        IReadOnlyList<LocalSubnet> subnets;
+        try
+        {
+            subnets = _subnets();
+        }
+        catch (Exception)
+        {
+            subnets = Array.Empty<LocalSubnet>(); // every non-loopback reply then ranks 0 (old behaviour)
+        }
+
+        DiscoveredServer? best = null;
+        int bestRank = int.MaxValue;
         using (transport)
         using (var roundCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
         using (var receiveCts = CancellationTokenSource.CreateLinkedTokenSource(roundCts.Token))
@@ -483,25 +562,30 @@ public sealed class ServerDiscovery
                     }
 
                     var server = new DiscoveredServer(host, reply.TcpPort, reply.HttpPort, reply.ServerName);
-                    if (IPAddress.IsLoopback(host) && _options.LoopbackGrace > TimeSpan.Zero)
+                    int rank = DiscoveryProtocol.ReplyRank(host, subnets);
+                    if (rank == 0 || _options.LoopbackGrace <= TimeSpan.Zero)
                     {
-                        // Server on this PC: wait briefly for its reply to a broadcast (source = LAN IP) instead.
-                        if (loopbackFallback == null)
+                        return Found(server);
+                    }
+
+                    // Virtual-adapter / loopback reply: keep the best so far, give a better one a short grace window
+                    // (opened once, by the first such reply).
+                    if (rank < bestRank)
+                    {
+                        if (best == null)
                         {
-                            loopbackFallback = server;
                             receiveCts.CancelAfter(_options.LoopbackGrace);
                         }
 
-                        continue;
+                        best = server;
+                        bestRank = rank;
                     }
-
-                    return Found(server);
                 }
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                // round timeout or loopback grace elapsed
-                return loopbackFallback == null ? null : Found(loopbackFallback);
+                // round timeout or grace elapsed
+                return best == null ? null : Found(best);
             }
             catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
             {
@@ -510,7 +594,7 @@ public sealed class ServerDiscovery
                     Log.Warn("Discovery: UDP receive failed", ex);
                 }
 
-                return loopbackFallback == null ? null : Found(loopbackFallback);
+                return best == null ? null : Found(best);
             }
             finally
             {

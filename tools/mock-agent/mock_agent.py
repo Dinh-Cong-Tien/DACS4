@@ -68,6 +68,11 @@ OP_SHUTDOWN = 0x0033
 OP_SHOW_MESSAGE = 0x0034
 OP_CANCEL_POWER = 0x0035  # v1.7 S->A abort a pending reboot / shutdown
 OP_MESSAGE_ACK = 0x0036   # v1.7 A->S the student pressed "Da hieu"
+OP_LAUNCH = 0x003A         # v1.19 S->A open a program / web page
+OP_LAUNCH_RESULT = 0x003B  # v1.19 A->S result of LAUNCH
+OP_FILE_PUSH = 0x003C      # v1.19 S->A a file from the teacher (download over HTTP)
+OP_FILE_STATUS = 0x003D    # v1.19 A->S SAVED / FAILED
+OP_LOGOFF = 0x003E         # v1.19 S->A log off the Windows session after a countdown
 OP_GET_PROCESSES = 0x0040
 OP_PROCESS_LIST = 0x0041
 OP_KILL_PROCESS = 0x0042
@@ -202,6 +207,7 @@ class MockAgent:
         self.agent_id = agent_id
         self.locked = False
         self.remote = False
+        self.computer_id = None  # v1.19: from HANDSHAKE_RESP (FILE_PUSH download URL)
         self.thumb = None  # {"interval": s, "width": px} while the monitoring grid is open (v1.2)
         self.last_frame = self.last_thumb = 0.0
         self.conn_id = 0  # increments on every accepted handshake (resend SUBMIT at most once per connection)
@@ -289,6 +295,7 @@ class MockAgent:
             self.log(f"Handshake rejected: {resp.get('reason')}. Retry in {REJECTED_DELAY:.0f}s")
             return REJECTED_DELAY
         self.log(f"Connected, computerId={resp.get('computerId')}")
+        self.computer_id = resp.get("computerId")  # v1.19: FILE_PUSH download URL
         if resp.get("terms"):  # v1.7
             t = resp["terms"]
             self.log(f"TERMS {t.get('preset')}: {t.get('manager')} / {t.get('user')}")
@@ -347,6 +354,29 @@ class MockAgent:
             if not self.stop_event.is_set():
                 self.log(f"Reader stopped: {e}")
 
+    def receive_file(self, d):
+        """v1.19 FILE_PUSH: really download over HTTP, check sha256 (file content is discarded)."""
+        import urllib.request
+        import urllib.parse
+        tid = d.get("transferId")
+        dl = d.get("download") or {}
+        try:
+            url = (f"http://{self.args.server}:{dl.get('httpPort')}{dl.get('path')}?"
+                   + urllib.parse.urlencode({"computerId": self.computer_id, "token": dl.get("token")}))
+            with urllib.request.urlopen(url, timeout=30) as r:
+                body = r.read()
+            if d.get("sha256") and hashlib.sha256(body).hexdigest() != d["sha256"]:
+                raise ValueError("sha256 mismatch")
+            self.log(f"FILE_PUSH {d.get('fileName')} ({len(body)} B) tu {d.get('from')} -> SAVED")
+            self.send(OP_FILE_STATUS, {"transferId": tid, "state": "SAVED", "detail": None,
+                                       "path": "C:\\Users\\sv\\Desktop\\TaiLieu\\" + str(d.get("fileName"))})
+        except Exception as e:  # noqa: BLE001
+            self.log(f"FILE_PUSH {d.get('fileName')} -> FAILED {e}")
+            try:
+                self.send(OP_FILE_STATUS, {"transferId": tid, "state": "FAILED", "detail": str(e)[:200], "path": None})
+            except OSError:
+                pass
+
     # ---------- handlers ----------
     def handle(self, opcode: int, payload: bytes):
         if opcode == OP_PONG:
@@ -383,6 +413,17 @@ class MockAgent:
             self.log(f"{what} countdown {data or '(5 s default)'} (ignored by mock)")
         elif opcode == OP_CANCEL_POWER:
             self.log("CANCEL_POWER (shutdown /a)")
+        elif opcode == OP_LOGOFF:
+            self.log(f"LOGOFF countdown {data or ''} (ignored by mock)")
+        elif opcode == OP_LAUNCH:
+            # v1.19: "fail:" anywhere in the target -> simulate "program not found"
+            d = data or {}
+            ok = "fail:" not in str(d.get("target", ""))
+            self.log(f"LAUNCH {d.get('kind')} {d.get('target')} {d.get('arguments') or ''} tu {d.get('from')} -> {'OK' if ok else 'FAIL'}")
+            self.send(OP_LAUNCH_RESULT, {"launchId": d.get("launchId"), "ok": ok,
+                                         "error": None if ok else "Không tìm thấy chương trình / đường dẫn trên máy này"})
+        elif opcode == OP_FILE_PUSH:
+            threading.Thread(target=self.receive_file, args=(data or {},), daemon=True).start()
         elif opcode == OP_START_REMOTE:
             # v1.6: optional {"showcase": bool}; empty/invalid payload = normal label. Repeated START_REMOTE only updates the label.
             showcase = isinstance(data, dict) and data.get("showcase") is True

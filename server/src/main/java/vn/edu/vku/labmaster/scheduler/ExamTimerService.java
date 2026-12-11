@@ -21,13 +21,20 @@ public class ExamTimerService {
         this.scheduler = scheduler;
     }
 
+    /**
+     * v1.19: tác vụ chỉ gỡ ĐÚNG hẹn giờ của nó ({@code remove(examId, f)}) – trước đây {@code remove(examId)} vô điều kiện:
+     * mốc đã qua (chạy ngay) → gỡ trước khi {@code put} → để lại future đã xong trong map; hoặc gỡ nhầm hẹn giờ MỚI hơn.
+     */
     public void schedule(Integer examId, Instant at, Runnable task) {
+        java.util.concurrent.CompletableFuture<ScheduledFuture<?>> self = new java.util.concurrent.CompletableFuture<>();
         ScheduledFuture<?> f = scheduler.schedule(() -> {
-            timers.remove(examId);
+            ScheduledFuture<?> mine = self.join(); // chờ put xong (rất ngắn) rồi mới gỡ đúng mục của mình
+            timers.remove(examId, mine);
             task.run();
         }, at);
         ScheduledFuture<?> old = timers.put(examId, f);
-        if (old != null) old.cancel(false);
+        self.complete(f);
+        if (old != null && old != f) old.cancel(false);
     }
 
     public void cancel(Integer examId) {

@@ -109,7 +109,11 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   APP_POLICY: 'Kiểm soát ứng dụng',
   // v1.7
   FAILSAFE_UNLOCK: 'Fail-safe tự mở khóa',
-  CANCEL_POWER: 'Hủy lệnh tắt / khởi động lại',
+  CANCEL_POWER: 'Hủy lệnh tắt / khởi động lại / đăng xuất',
+  // v1.19
+  LOGOFF: 'Đăng xuất Windows',
+  LAUNCH: 'Chạy chương trình / mở web',
+  SEND_FILE: 'Gửi file',
   EDIT_ATTENDANCE: 'Sửa điểm danh',
   // v1.8 – danh sách lớp, mã phòng, phòng chờ
   CLASS_CREATE: 'Tạo lớp',
@@ -165,6 +169,9 @@ export const AUDIT_ACTION_TONE: Record<string, 'ok' | 'warn' | 'crit' | 'info' |
   SCHEDULE_RUN: 'info',
   FAILSAFE_UNLOCK: 'warn',
   CANCEL_POWER: 'ok',
+  LOGOFF: 'crit',
+  LAUNCH: 'accent',
+  SEND_FILE: 'info',
   EDIT_ATTENDANCE: 'info',
   CLASS_CREATE: 'info',
   CLASS_UPDATE: 'info',
@@ -203,7 +210,20 @@ export const COMMAND_ACTIONS = [
   'END_EXAM',
   'CANCEL_POWER',
   'FAILSAFE_UNLOCK',
+  'LOGOFF',
+  'LAUNCH',
+  'SEND_FILE',
 ] as const;
+
+/**
+ * v1.19: chữ cho lệnh nguồn đang đếm ngược. `short` cho chip thẻ máy ("Tắt 09:31"), `verb` trong câu
+ * ("sẽ đăng xuất lúc…"), `noun` cho nút hủy ("Hủy lệnh đăng xuất").
+ */
+export function powerText(action: string | null | undefined): { short: string; verb: string; noun: string } {
+  if (action === 'REBOOT') return { short: 'Khởi động lại', verb: 'khởi động lại', noun: 'khởi động lại' };
+  if (action === 'LOGOFF') return { short: 'Đăng xuất', verb: 'đăng xuất', noun: 'đăng xuất' };
+  return { short: 'Tắt', verb: 'tắt', noun: 'tắt máy' };
+}
 
 export const METRIC_LABEL: Record<'CPU' | 'RAM' | 'DISK', string> = { CPU: 'CPU', RAM: 'RAM', DISK: 'Ổ đĩa' };
 

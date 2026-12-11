@@ -1,0 +1,11 @@
+HYBRID LABMASTER - HUONG DAN CAI DAT (MAY O MANG KHAC)
+
+1. Cai Tailscale (tailscale.com/download) va dang nhap. Chap nhan loi moi / link chia se cua nguoi quan ly.
+2. Bam dup install_agent_app.bat (khong can quyen Administrator).
+3. Tu nay: bam bieu tuong 'Hybrid LabMaster' tren Desktop de ket noi.
+   Muon tat: chuot phai bieu tuong o khay he thong (goc phai duoi) -> Thoat.
+   Khi dang bi khoa / dang thi / dang xem trinh chieu thi khong Thoat duoc.
+
+Doi may chu: sua ServerHost trong appsettings.json truoc khi cai,
+hoac chay: install_agent_app.bat <IP may chu>
+Go cai dat: chay uninstall_agent_app.bat

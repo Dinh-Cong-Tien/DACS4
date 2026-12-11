@@ -433,7 +433,7 @@ public class GradingService {
                 default -> { }
             }
             if (r.finalScore() != null) {
-                sum = sum.add(r.finalScore());
+                sum = sum.add(normalised(r.finalScore(), r.maxScore(), cfg));
                 counted++;
                 if (r.maxScore() != null && r.finalScore().compareTo(r.maxScore()) >= 0) full++;
             }
@@ -442,6 +442,15 @@ public class GradingService {
         BigDecimal avg = counted == 0 ? null : sum.divide(BigDecimal.valueOf(counted), 2, RoundingMode.HALF_UP);
         return new GradesOverview(cfg == null ? null : cfg.maxScore(), new GradeSummary(graded, queued, compileErrors, avg, full),
                 rows);
+    }
+
+    /**
+     * v1.19: quy điểm về thang maxScore HIỆN TẠI trước khi lấy trung bình. Trước đây đổi maxScore 10 → 100 mà chưa chấm
+     * lại → dòng cũ 10/10 và dòng mới 50/100 cho trung bình 30 "trên 100".
+     */
+    static BigDecimal normalised(BigDecimal score, BigDecimal rowMax, GradingConfig cfg) {
+        if (cfg == null || rowMax == null || rowMax.signum() <= 0 || rowMax.compareTo(cfg.maxScore()) == 0) return score;
+        return score.multiply(cfg.maxScore()).divide(rowMax, 4, RoundingMode.HALF_UP);
     }
 
     public GradeDetail detail(Workspace w, Integer computerId) {

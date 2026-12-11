@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { useAuth } from './authStore';
 import { applyRead, markRead, receiptSummary, trackMessage, useMessageReceipts, type TrackedMessage } from './messageReceiptStore';
 
 const msg = (): TrackedMessage => ({ id: 'm-1', text: 'Lưu bài', level: 'WARNING', sentAt: 0, recipients: { 1: 'PC01', 2: 'PC02', 10: 'PC10' }, read: {} });
@@ -22,5 +23,12 @@ describe('theo dõi đã xem tin nhắn (v1.7)', () => {
     expect(useMessageReceipts.getState().open).toBe(true);
     markRead('m-9', 5);
     expect(receiptSummary(useMessageReceipts.getState().current!).read).toBe(1);
+  });
+  it('v1.19: đăng xuất xóa bảng theo dõi của phiên trước', () => {
+    useAuth.getState().setSession('t', { id: 1, username: 'gv', role: 'ROLE_TEACHER' } as never, 3600);
+    trackMessage('m-9', 'Nộp bài', 'INFO', { 1: 'PC01' });
+    expect(useMessageReceipts.getState().open).toBe(true);
+    useAuth.getState().logout('manual');
+    expect(useMessageReceipts.getState()).toMatchObject({ current: null, open: false });
   });
 });

@@ -132,13 +132,15 @@ public class CommandService {
             case "UNLOCK_SCREEN" -> Opcode.UNLOCK_MACHINE;
             case "REBOOT" -> Opcode.REBOOT;
             case "SHUTDOWN" -> Opcode.SHUTDOWN;
+            case "LOGOFF" -> Opcode.LOGOFF; // v1.19 – đăng xuất phiên Windows, đếm ngược + hủy như REBOOT / SHUTDOWN
             case "SEND_MESSAGE" -> Opcode.SHOW_MESSAGE;
             default -> throw ApiException.badRequest("command không hợp lệ: " + req.command());
         };
         boolean isLockCmd = opcode == Opcode.LOCK_MACHINE || opcode == Opcode.UNLOCK_MACHINE;
         boolean isMessage = opcode == Opcode.SHOW_MESSAGE;
-        boolean isPower = opcode == Opcode.REBOOT || opcode == Opcode.SHUTDOWN;
-        if (isPower && !user.isAdmin()) {
+        boolean isPower = opcode == Opcode.REBOOT || opcode == Opcode.SHUTDOWN || opcode == Opcode.LOGOFF;
+        // v1.19+: giảng viên được ĐĂNG XUẤT máy trong phòng mình (cuối buổi); khởi động lại / tắt máy vẫn chỉ ADMIN
+        if (isPower && opcode != Opcode.LOGOFF && !user.isAdmin()) {
             throw ApiException.forbidden("Chỉ quản trị viên được khởi động lại / tắt máy");
         }
         String message = req.message() == null || req.message().isBlank() ? null : req.message().trim();
@@ -187,6 +189,7 @@ public class CommandService {
         }
         // v1.5: MỌI máy đích phải thuộc phòng được phân công; 1 máy sai → 403 cả yêu cầu, chưa gửi/ghi gì
         access.requireComputers(user, targets);
+        if (opcode == Opcode.LOGOFF && !user.isAdmin()) requireNoAdminPower(targets);
 
         // Ý định khóa luôn được lưu cho MỌI máy (kể cả offline / đang thi) → áp dụng khi kết nối lại / hết thi
         if (isLockCmd) {
@@ -318,6 +321,20 @@ public class CommandService {
         return p;
     }
 
+    /**
+     * v1.19+: giảng viên không được ghi đè / hủy lệnh khởi động lại / tắt máy của quản trị viên – nếu máy nào đang chờ
+     * REBOOT / SHUTDOWN thì 403 cả yêu cầu (chưa gửi gì).
+     */
+    private void requireNoAdminPower(List<Computer> targets) {
+        for (Computer c : targets) {
+            String a = power.get(c.getId()).map(PowerTracker.Pending::action).orElse(null);
+            if (a != null && !"LOGOFF".equals(a)) {
+                throw ApiException.forbidden("Máy " + c.getComputerName() + " đang chờ "
+                        + ("REBOOT".equals(a) ? "khởi động lại" : "tắt máy") + " do quản trị viên đặt – chỉ quản trị viên được đổi / hủy");
+            }
+        }
+    }
+
     /** "a, b" bỏ phần null. */
     static String joinDetail(String a, String b) {
         if (a == null) return b;
@@ -334,13 +351,22 @@ public class CommandService {
     }
 
     /**
-     * v1.7 CANCEL_POWER (chỉ ADMIN): hủy REBOOT / SHUTDOWN đang đếm ngược – gửi 0x0035 tới máy còn online (Agent chạy
+     * v1.7 CANCEL_POWER (ADMIN; v1.19+: giảng viên hủy được lệnh LOGOFF): hủy REBOOT / SHUTDOWN (v1.19: cả LOGOFF) đang đếm ngược – gửi 0x0035 tới máy còn online (Agent chạy
      * {@code shutdown /a}). Máy đã offline (có thể đã tắt) → skippedOffline.
      */
     private CommandResult cancelPower(CommandRequest req, AuthUser user, String auditTag) {
-        if (!user.isAdmin()) throw ApiException.forbidden("Chỉ quản trị viên được hủy lệnh khởi động lại / tắt máy");
         List<Computer> targets = requireTargets(req.targetComputerIds());
         access.requireComputers(user, targets);
+        // v1.19+: giảng viên chỉ hủy được lệnh ĐĂNG XUẤT đang chờ; máy đang chờ khởi động lại / tắt (ADMIN đặt) hoặc
+        // không có lệnh nào đang chờ → 403 cả yêu cầu (CANCEL_POWER chạy shutdown /a – không cho giảng viên gửi tùy ý)
+        if (!user.isAdmin()) {
+            requireNoAdminPower(targets);
+            for (Computer c : targets) {
+                if (power.get(c.getId()).isEmpty()) {
+                    throw ApiException.forbidden("Máy " + c.getComputerName() + " không có lệnh đăng xuất nào đang chờ để hủy");
+                }
+            }
+        }
         List<Integer> dispatched = new ArrayList<>();
         List<Integer> offline = new ArrayList<>();
         for (Computer c : targets) {

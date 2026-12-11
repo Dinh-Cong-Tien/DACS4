@@ -1,4 +1,4 @@
-import { Ban, Info, ListTree, Lock, MessageSquareText, MessagesSquare, MonitorPlay, MoreHorizontal, Power, Presentation, RotateCcw, ShieldCheck, Unlock, Usb, WifiOff, XCircle, Zap } from 'lucide-react';
+import { AppWindow, Ban, FileUp, Info, ListTree, Lock, LogOut, MessageSquareText, MessagesSquare, MonitorPlay, MoreHorizontal, Power, Presentation, RotateCcw, ShieldCheck, Unlock, Usb, WifiOff, XCircle, Zap } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { memo, useCallback, useRef, useState } from 'react';
 import { api } from '../api/endpoints';
@@ -6,7 +6,8 @@ import { errorMessage } from '../api/http';
 import type { CommandType, Computer } from '../api/types';
 import { fmtClock } from '../lib/commandSummary';
 import { activeAppLine, friendlyAppName, idleMinutes } from '../lib/appNames';
-import { fmtAgo, fmtTime } from '../lib/format';
+import { fmtAgo, fmtTime, powerText } from '../lib/format';
+import { openLaunch, openSendFile } from './ClassroomActionDialogs';
 import type { UsbMark } from '../lib/usb';
 import { useAnySeated, useAppExceptionOf, usePersonAt } from '../store/roomExtrasStore';
 import { exceptionLabel } from '../lib/appPolicy';
@@ -177,11 +178,11 @@ export function HandBadge({ position, note }: { position: number; note?: string 
   );
 }
 
-/** v1.7: hủy lệnh khởi động lại / tắt máy đang đếm ngược (ADMIN). */
+/** v1.7: hủy lệnh khởi động lại / tắt máy đang đếm ngược (ADMIN; v1.19+: giảng viên hủy được lệnh đăng xuất). */
 async function cancelPowerOf(c: Computer) {
   try {
     const r = await api.cancelPower([c.id]);
-    if (r.dispatched.length) toast('success', 'Đã hủy lệnh', `${c.computerName} sẽ không ${c.pendingPower?.action === 'REBOOT' ? 'khởi động lại' : 'tắt'}.`);
+    if (r.dispatched.length) toast('success', 'Đã hủy lệnh', `${c.computerName} sẽ không ${powerText(c.pendingPower?.action).verb}.`);
     else toast('error', 'Không hủy được lệnh', `${c.computerName} đã ngoại tuyến (có thể đã tắt).`);
   } catch (e) {
     toast('error', 'Không hủy được lệnh', errorMessage(e));
@@ -202,10 +203,10 @@ export function isLockOn(c: Computer): boolean {
 
 function TimerChip({ c }: { c: Computer }) {
   if (c.pendingPower) {
-    const reboot = c.pendingPower.action === 'REBOOT';
+    const pw = powerText(c.pendingPower.action);
     return (
-      <span className="num text-[10px] font-medium leading-3 text-crit" title={`Máy sẽ ${reboot ? 'khởi động lại' : 'tắt'} lúc ${fmtClock(c.pendingPower.executeAt, true)} – quản trị viên có thể hủy trong menu …`}>
-        {reboot ? 'Khởi động lại' : 'Tắt'} {fmtClock(c.pendingPower.executeAt)}
+      <span className="num text-[10px] font-medium leading-3 text-crit" title={`Máy sẽ ${pw.verb} lúc ${fmtClock(c.pendingPower.executeAt, true)} – ${c.pendingPower.action === 'LOGOFF' ? 'có thể' : 'quản trị viên có thể'} hủy trong menu …`}>
+        {pw.short} {fmtClock(c.pendingPower.executeAt)}
       </span>
     );
   }
@@ -299,6 +300,13 @@ export function ComputerMenuItems({
       <MenuItem icon={<MessageSquareText />} onClick={pick(() => handlers.onMessage(c))} disabled={offline} title={offline ? 'Máy đang ngoại tuyến' : undefined}>
         Gửi tin nhắn
       </MenuItem>
+      {/* v1.19 */}
+      <MenuItem icon={<AppWindow />} onClick={pick(() => openLaunch([c]))} disabled={offline || inExam} title={offline ? 'Máy đang ngoại tuyến' : inExam ? `Máy đang trong ${t.exam}` : 'Mở trang web hoặc chạy chương trình trên máy này'}>
+        Mở web / chương trình
+      </MenuItem>
+      <MenuItem icon={<FileUp />} onClick={pick(() => openSendFile([c]))} disabled={offline || inExam} title={offline ? 'Máy đang ngoại tuyến' : inExam ? `Máy đang trong ${t.exam}` : 'Gửi 1 file, lưu vào Desktop\\TaiLieu'}>
+        Gửi file
+      </MenuItem>
       {/* Hội thoại 2 chiều = thao tác giảng dạy → ẩn với ADMIN (Server 403 khi trả lời / đánh dấu đã đọc). */}
       {!admin && (
         <MenuItem icon={<MessagesSquare />} onClick={pick(() => openConversation(c.id))} title="Xem hội thoại 2 chiều với máy này và trả lời">
@@ -310,21 +318,36 @@ export function ComputerMenuItems({
           Trình chiếu màn hình máy này
         </MenuItem>
       )}
+      <div className="my-1 h-px bg-line" />
       {admin && (
-        <>
-          <div className="my-1 h-px bg-line" />
-          <MenuItem icon={<RotateCcw />} onClick={pick(() => handlers.onCommand(c, 'REBOOT'))} disabled={offline || inExam} title={powerTitle}>
-            Khởi động lại
-          </MenuItem>
-          <MenuItem danger icon={<Power />} onClick={pick(() => handlers.onCommand(c, 'SHUTDOWN'))} disabled={offline || inExam} title={powerTitle}>
-            Tắt máy
-          </MenuItem>
-          {c.pendingPower && (
-            <MenuItem icon={<XCircle />} onClick={pick(() => void cancelPowerOf(c))} title="Gửi lệnh hủy tới máy (shutdown /a)">
-              Hủy lệnh {c.pendingPower.action === 'REBOOT' ? 'khởi động lại' : 'tắt máy'}
-            </MenuItem>
-          )}
-        </>
+        <MenuItem icon={<RotateCcw />} onClick={pick(() => handlers.onCommand(c, 'REBOOT'))} disabled={offline || inExam} title={powerTitle}>
+          Khởi động lại
+        </MenuItem>
+      )}
+      {/* v1.19+: giảng viên cũng đăng xuất được máy trong phòng mình (cuối buổi); khởi động lại / tắt máy vẫn chỉ ADMIN */}
+      <MenuItem
+        icon={<LogOut />}
+        onClick={pick(() => handlers.onCommand(c, 'LOGOFF'))}
+        disabled={offline || inExam || (!admin && !!c.pendingPower && c.pendingPower.action !== 'LOGOFF')}
+        title={
+          offline || inExam
+            ? powerTitle
+            : !admin && c.pendingPower && c.pendingPower.action !== 'LOGOFF'
+              ? `Máy đang chờ ${powerText(c.pendingPower.action).noun} do quản trị viên đặt`
+              : 'Đăng xuất phiên Windows (máy vẫn bật)'
+        }
+      >
+        Đăng xuất Windows
+      </MenuItem>
+      {admin && (
+        <MenuItem danger icon={<Power />} onClick={pick(() => handlers.onCommand(c, 'SHUTDOWN'))} disabled={offline || inExam} title={powerTitle}>
+          Tắt máy
+        </MenuItem>
+      )}
+      {c.pendingPower && (admin || c.pendingPower.action === 'LOGOFF') && (
+        <MenuItem icon={<XCircle />} onClick={pick(() => void cancelPowerOf(c))} title="Gửi lệnh hủy tới máy">
+          Hủy lệnh {powerText(c.pendingPower.action).noun}
+        </MenuItem>
       )}
     </>
   );

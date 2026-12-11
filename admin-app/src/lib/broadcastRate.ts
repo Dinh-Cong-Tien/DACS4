@@ -56,3 +56,15 @@ export function nextRate(st: RateState, max: number, samples: RxSample[], sentFp
 export function frameSizeFor(budget: number): { w: number; h: number } {
   return budget < HD_MIN_BUDGET ? { w: 1280, h: 720 } : { w: 1920, h: 1080 };
 }
+
+/**
+ * v1.19 – cổng ngân sách 1 s của vòng chụp trình chiếu. Cho đi khi tổng (đã gửi trong 1 s + đang nén + khung dự kiến)
+ * ≤ ngân sách; NGOÀI RA luôn cho 1 khung khi cửa sổ 1 s trống và không có khung nào đang nén – trước đây 1 khung lớn hơn
+ * cả ngân sách/giây (ảnh/video ở 150 KB/s sau vài lần giảm AIMD) thì không bao giờ được nén/gửi nữa → chất lượng không
+ * bao giờ giảm được, máy nhận báo NO_SIGNAL (bị loại khỏi AIMD) → trình chiếu đứng VĨNH VIỄN. Giờ: tối thiểu ~1 khung/s
+ * và khung đó vẫn làm giảm chất lượng JPEG → khung sau nhỏ lại.
+ */
+export function admitFrame(sentBytes: number, inflightBytes: number, expectedBytes: number, budget: number): boolean {
+  if (sentBytes <= 0 && inflightBytes <= 0) return true;
+  return sentBytes + inflightBytes + expectedBytes <= budget;
+}

@@ -121,4 +121,32 @@ class ThumbnailServiceTest {
         assertThat(count(pc1, Opcode.START_THUMBNAILS)).isEqualTo(2);
         assertThat(count(extra, Opcode.START_THUMBNAILS)).isEqualTo(1);
     }
+
+    @Test
+    void computerOffline_stepsTierBackDown_whenRoomShrinks() {
+        // v1.19: phòng 11 máy (bậc 2 s) → 1 máy rời còn 10 → phải về bậc 1,5 s / 360 px
+        java.util.List<RecordingSession> extras = new java.util.ArrayList<>();
+        for (int i = 10; i < 20; i++) {
+            RecordingSession s = new RecordingSession(i, String.format("00:00:00:00:01:%02d", i), 1, "PC" + i);
+            registry.register(s);
+            extras.add(s);
+        }
+        svc.start(1, "admin-A", 1);
+        assertThat(pc1.last(Opcode.START_THUMBNAILS).json().path("intervalMs").asInt()).isEqualTo(2000);
+
+        RecordingSession leaving = extras.get(0);
+        registry.unregister(leaving);
+        leaving.close();
+        svc.onComputerOffline(1);
+        assertThat(count(pc1, Opcode.START_THUMBNAILS)).isEqualTo(2);
+        assertThat(pc1.last(Opcode.START_THUMBNAILS).json().path("intervalMs").asInt()).isEqualTo(1500);
+        assertThat(pc1.last(Opcode.START_THUMBNAILS).json().path("width").asInt()).isEqualTo(360);
+
+        // cùng bậc → không gửi lại; phòng không ai xem → không gửi
+        registry.unregister(extras.get(1));
+        svc.onComputerOffline(1);
+        assertThat(count(pc1, Opcode.START_THUMBNAILS)).isEqualTo(2);
+        svc.onComputerOffline(2);
+        assertThat(count(pc2, Opcode.START_THUMBNAILS)).isZero();
+    }
 }

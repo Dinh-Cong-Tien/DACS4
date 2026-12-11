@@ -9,6 +9,7 @@ import { fmtAuditDetails } from '../lib/auditDetails';
 import { AUDIT_ACTION_LABEL, AUDIT_ACTION_TONE, fmtAgo, fmtDateTime } from '../lib/format';
 import { useRoomNameOf } from '../store/computerStore';
 import { useTerms } from '../store/termsStore';
+import { matchesText } from '../lib/textSearch';
 
 export default function AuditLog() {
   const t = useTerms();
@@ -41,11 +42,10 @@ export default function AuditLog() {
     [rows],
   );
   const visible = useMemo(() => {
-    const s = q.trim().toLowerCase();
     return (rows ?? []).filter(
       (r) =>
         (!action || r.action === action) &&
-        (!s || [r.username, r.targetComputerName, r.details, fmtAuditDetails(r.action, r.details, roomNameOf)].some((v) => v?.toLowerCase().includes(s))),
+        matchesText(q, [r.username, r.targetComputerName, r.details, fmtAuditDetails(r.action, r.details, roomNameOf)]),
     );
   }, [rows, q, action]);
   const filtered = !!action || !!q.trim();

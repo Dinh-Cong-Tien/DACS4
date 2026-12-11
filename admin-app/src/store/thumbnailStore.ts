@@ -120,15 +120,23 @@ export function queueThumb(roomId: number, e: ThumbnailEvent) {
   if (!rafId) rafId = requestAnimationFrame(flush);
 }
 
-/** Ảnh mới nhất Server đang giữ (GET .../thumbnails) – chỉ ghi khi mới hơn ảnh đang có. */
-export function applyThumbSnapshot(roomId: number, list: ThumbnailEvent[]) {
+/**
+ * Ảnh mới nhất Server đang giữ (GET .../thumbnails) – chỉ ghi khi mới hơn ảnh đang có.
+ * v1.19: `requestedAt` = lúc gửi GET (đồng hồ máy giáo viên). Ảnh STOMP nhận SAU lúc đó chắc chắn không cũ hơn
+ * snapshot → giữ, không so giờ Server (lệch đồng hồ: Server nhanh hơn vài giây là snapshot cũ "thắng" ảnh STOMP mới).
+ */
+export function applyThumbSnapshot(roomId: number, list: ThumbnailEvent[], requestedAt?: number) {
   const st = useThumbs.getState();
   if (st.roomId !== roomId) return;
   const now = Date.now();
   const items = { ...st.items };
   for (const e of list) {
     if (!e?.jpegBase64) continue;
-    items[e.computerId] = newerThumb(items[e.computerId], { src: toDataUrl(e.jpegBase64), at: parseThumbTime(e.timestamp, now) });
+    const prev = items[e.computerId];
+    const next = { src: toDataUrl(e.jpegBase64), at: parseThumbTime(e.timestamp, now) };
+    if (requestedAt == null) items[e.computerId] = newerThumb(prev, next);
+    // ảnh nhận trước lúc gửi GET (vd. trước khi mất kết nối) không mới hơn ảnh Server đang giữ → thay
+    else if (!prev || prev.at < requestedAt) items[e.computerId] = next;
   }
   useThumbs.setState({ items });
 }

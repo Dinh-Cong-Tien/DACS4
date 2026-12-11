@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HD_MIN_BUDGET, RATE_MIN, frameSizeFor, initialRate, nextRate } from './broadcastRate';
+import { HD_MIN_BUDGET, RATE_MIN, admitFrame, frameSizeFor, initialRate, nextRate } from './broadcastRate';
 
 const MAX = 1024 * 1024;
 const s = (fps: number, lossPercent: number, at = 10_000) => ({ fps, lossPercent, at });
@@ -39,5 +39,17 @@ describe('frameSizeFor', () => {
   it('ngân sách thấp → 720p, đủ rộng → 1080p', () => {
     expect(frameSizeFor(HD_MIN_BUDGET - 1)).toEqual({ w: 1280, h: 720 });
     expect(frameSizeFor(HD_MIN_BUDGET)).toEqual({ w: 1920, h: 1080 });
+  });
+});
+
+describe('admitFrame (v1.19 – cổng ngân sách không kẹt)', () => {
+  it('trong ngân sách → cho đi; vượt → bỏ', () => {
+    expect(admitFrame(100_000, 0, 50_000, 200_000)).toBe(true);
+    expect(admitFrame(100_000, 60_000, 50_000, 200_000)).toBe(false);
+  });
+  it('khung lớn hơn cả ngân sách/giây vẫn đi khi cửa sổ trống → trình chiếu không đứng vĩnh viễn', () => {
+    expect(admitFrame(0, 0, 226 * 1024, 150 * 1024)).toBe(true);
+    expect(admitFrame(1, 0, 226 * 1024, 150 * 1024)).toBe(false);
+    expect(admitFrame(0, 10, 226 * 1024, 150 * 1024)).toBe(false); // đang nén 1 khung → chờ
   });
 });

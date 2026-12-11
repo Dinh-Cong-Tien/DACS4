@@ -444,8 +444,9 @@ public sealed class AgentClient : IDisposable
     {
         while (!ct.IsCancellationRequested)
         {
-            TcpPacket packet = await TcpPacket.ReadAsync(stream, ct).ConfigureAwait(false);
-            Interlocked.Exchange(ref _lastServerPacketMs, Environment.TickCount64); // any valid frame = alive
+            // v1.19: progress inside a long frame also counts as alive (dead-connection 9 s + fail-safe 15 s)
+            TcpPacket packet = await TcpPacket.ReadAsync(stream, _markAlive ??= MarkServerAlive, ct).ConfigureAwait(false);
+            MarkServerAlive(); // any valid frame = alive
             if (packet.Opcode == Opcodes.Pong)
             {
                 continue;
@@ -454,6 +455,10 @@ public sealed class AgentClient : IDisposable
             SafeInvoke(() => PacketReceived?.Invoke(packet), Opcodes.Name(packet.Opcode));
         }
     }
+
+    private Action? _markAlive;
+
+    private void MarkServerAlive() => Interlocked.Exchange(ref _lastServerPacketMs, Environment.TickCount64);
 
     private async Task HeartbeatLoopAsync(CancellationToken ct)
     {

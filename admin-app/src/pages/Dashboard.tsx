@@ -1,9 +1,10 @@
-import { ClipboardList, Gauge, LayoutGrid, Lock, Map as MapIcon, MessageSquareText, Monitor, Power, RotateCcw, Search, Unlock, X, Zap } from 'lucide-react';
+import { AppWindow, ClipboardList, FileUp, Gauge, LayoutGrid, Lock, LogOut, Map as MapIcon, MessageSquareText, Monitor, Power, RotateCcw, Search, Unlock, X, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { CommandType, Computer, ComputerStatus } from '../api/types';
 import { BroadcastButton, BroadcastSelectedButton, ShowcaseDialog } from '../components/BroadcastControl';
 import { CommandDialog, MessageDialog, wakeComputers } from '../components/CommandDialogs';
+import { openLaunch, openSendFile } from '../components/ClassroomActionDialogs';
 import { HandsPanel } from '../components/Conversation';
 import { EmptyRoomGuide } from '../components/EmptyRoomGuide';
 import { ComputerCard, isLockOn } from '../components/ComputerCard';
@@ -469,6 +470,13 @@ export default function Dashboard() {
             <Button size="sm" variant="soft" icon={<MessageSquareText className="h-3.5 w-3.5" />} onClick={() => setMsgTargets(selectedList)}>
               Gửi tin nhắn
             </Button>
+            {/* v1.19 */}
+            <Button size="sm" variant="soft" icon={<AppWindow className="h-3.5 w-3.5" />} title="Mở trang web hoặc chạy chương trình trên các máy đã chọn" onClick={() => openLaunch(selectedList)}>
+              Mở web / chương trình
+            </Button>
+            <Button size="sm" variant="soft" icon={<FileUp className="h-3.5 w-3.5" />} title="Gửi 1 file tới các máy đã chọn (lưu vào Desktop\TaiLieu)" onClick={() => openSendFile(selectedList)}>
+              Gửi file
+            </Button>
             <Button
               size="sm"
               variant="soft"
@@ -485,12 +493,18 @@ export default function Dashboard() {
             >
               Bật máy{selectedOffline.length ? ` · ${selectedOffline.length}` : ''}
             </Button>
+            <span className="mx-1 h-5 w-px bg-line" />
+            {admin && (
+              <Button size="sm" icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={() => setCmd({ command: 'REBOOT', targets: selectedList })}>
+                Khởi động lại
+              </Button>
+            )}
+            {/* v1.19+: giảng viên cũng đăng xuất được */}
+            <Button size="sm" icon={<LogOut className="h-3.5 w-3.5" />} title="Đăng xuất phiên Windows (máy vẫn bật)" onClick={() => setCmd({ command: 'LOGOFF', targets: selectedList })}>
+              Đăng xuất
+            </Button>
             {admin && (
               <>
-                <span className="mx-1 h-5 w-px bg-line" />
-                <Button size="sm" icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={() => setCmd({ command: 'REBOOT', targets: selectedList })}>
-                  Khởi động lại
-                </Button>
                 <Button size="sm" variant="danger-outline" icon={<Power className="h-3.5 w-3.5" />} onClick={() => setCmd({ command: 'SHUTDOWN', targets: selectedList })}>
                   Tắt máy
                 </Button>

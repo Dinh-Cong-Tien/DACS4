@@ -50,6 +50,9 @@ describe('matchesComputerQuery', () => {
     expect(matchesComputerQuery(c, 'zalo')).toBe(false);
     expect(matchesComputerQuery({ ...c, activeApp: null }, 'vs code')).toBe(false);
     expect(matchesComputerQuery(c, '  ')).toBe(true);
+    // v1.19: bỏ dấu tiếng Việt
+    expect(matchesComputerQuery({ ...c, activeApp: { process: 'browser.exe', title: 'Bài tập tuần 3' } }, 'coc coc')).toBe(true);
+    expect(matchesComputerQuery({ ...c, activeApp: { process: 'winword.exe', title: 'Bài tập tuần 3' } }, 'bai tap')).toBe(true);
   });
 });
 

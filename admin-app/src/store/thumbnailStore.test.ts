@@ -69,4 +69,19 @@ describe('store', () => {
     expect(useThumbs.getState().items).toEqual({});
     expect(useThumbs.getState().roomId).toBe(2);
   });
+
+  it('v1.19: Server nhanh giờ hơn – ảnh STOMP nhận sau lúc gửi GET không bị snapshot cũ ghi đè; ảnh STOMP nhận trước GET thì bị thay', () => {
+    resetThumbs(1);
+    const requestedAt = Date.now() - 2000;
+    // ảnh 9: nhận trước lúc gửi GET (cũ) → snapshot thay; ảnh 5: nhận sau lúc gửi GET → giữ
+    useThumbs.setState({ items: { 5: { src: 'live', at: requestedAt + 500 }, 9: { src: 'old9', at: requestedAt - 60_000 } } });
+    const ahead = new Date(Date.now() + 30_000).toISOString(); // giờ Server nhanh 30 s → kẹp về now
+    applyThumbSnapshot(1, [
+      { computerId: 5, jpegBase64: 'SNAP5', timestamp: ahead },
+      { computerId: 9, jpegBase64: 'SNAP9', timestamp: new Date(Date.now() - 90_000).toISOString() },
+    ], requestedAt);
+    const items = useThumbs.getState().items;
+    expect(items[5].src).toBe('live');
+    expect(items[9].src).toBe('data:image/jpeg;base64,SNAP9');
+  });
 });

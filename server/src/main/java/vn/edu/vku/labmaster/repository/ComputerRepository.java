@@ -17,6 +17,9 @@ public interface ComputerRepository extends JpaRepository<Computer, Integer> {
 
     Optional<Computer> findByMacAddress(String macAddress);
 
+    /** v1.19: máy cùng tên (không phân biệt hoa thường) – nhận lại máy cũ khi Agent đổi từ MAC card ảo sang card thật. */
+    List<Computer> findByComputerNameIgnoreCaseOrderByIdAsc(String computerName);
+
     List<Computer> findByRoomIdOrderByComputerNameAsc(Integer roomId);
 
     long countByRoomId(Integer roomId);

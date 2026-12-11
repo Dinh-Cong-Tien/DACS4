@@ -84,8 +84,14 @@ public final class ExamScoring {
         return value.equals(q.path("correctAnswer").asText()); // MULTIPLE: cả hai đã sắp xếp → đúng và đủ
     }
 
-    /** Chuẩn hóa câu điền: bỏ khoảng trắng đầu/cuối, gộp khoảng trắng, chữ thường (giữ dấu tiếng Việt). */
+    /**
+     * Chuẩn hóa câu điền: bỏ khoảng trắng đầu/cuối, gộp khoảng trắng, chữ thường (giữ dấu tiếng Việt).
+     * v1.19: đưa về Unicode NFC trước – bộ gõ tiếng Việt ở chế độ "Unicode tổ hợp" gửi "Hà Nội" dạng dấu rời (NFD),
+     * nhìn giống hệt đáp án nhưng trước đây bị chấm sai.
+     */
     public static String normalize(String s) {
-        return s == null ? "" : s.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        if (s == null) return "";
+        return java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC).trim().replaceAll("\\s+", " ")
+                .toLowerCase(Locale.ROOT);
     }
 }

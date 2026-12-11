@@ -26,16 +26,16 @@
 </head>
 <body>
 <h1>Hybrid LabMaster – Tổng hợp tính năng</h1>
-<p>Cập nhật 06/12/2026 · v1.18</p>
+<p>Cập nhật 08/12/2026 · v1.19 · đóng gói</p>
 
 <h2>Thống kê</h2>
 <table class="sum">
   <tr>
-    <td><span class="st ok">Đã làm</span> <b>54</b></td>
-    <td><span class="st wip">Đang làm</span> <b>1</b></td>
+    <td><span class="st ok">Đã làm</span> <b>58</b></td>
+    <td><span class="st wip">Đang làm</span> <b>0</b></td>
     <td><span class="st no">Chưa làm</span> <b>4</b></td>
     <td><span class="st plan">Dự định</span> <b>1</b></td>
-    <td><span class="st fut">Tương lai</span> <b>6</b></td>
+    <td><span class="st fut">Tương lai</span> <b>5</b></td>
   </tr>
 </table>
 <p style="margin-top:8px"><span class="st real">Chờ máy thật</span> = đã làm và chạy thử đạt, chỉ còn thử trên máy Windows thật ở phòng lab (vẫn tính vào "Đã làm").</p>
@@ -69,6 +69,7 @@
   <tr><td class="c">15</td><td>Gửi tin nhắn</td><td>Hiện thông báo trên máy sinh viên, biết ai đã bấm "Đã hiểu".</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
   <tr><td class="c">16</td><td>Bật máy từ xa (Wake-on-LAN)</td><td>Bật máy đang tắt qua mạng LAN, theo dõi máy nào đã lên.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
   <tr><td class="c">17</td><td>Khởi động lại / Tắt máy</td><td>Tắt hoặc khởi động lại có đếm ngược, hủy được giữa chừng.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
+  <tr><td class="c">17b</td><td>Đăng xuất Windows</td><td>Đăng xuất phiên Windows của sinh viên (cuối buổi, máy dùng chung) có đếm ngược báo "lưu bài ngay", hủy được giữa chừng; quản trị viên và giảng viên (phòng mình) – giảng viên không đè được lệnh khởi động lại / tắt máy của quản trị viên.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
   <tr><td class="c">18</td><td>Task Manager từ xa</td><td>Xem các chương trình đang chạy trên máy và tắt chương trình.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
   <tr><td class="c">19</td><td>Lịch sử lệnh</td><td>Ghi lại ai ra lệnh gì, lúc nào, cho máy nào, kết quả ra sao.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
 
@@ -100,6 +101,8 @@
   <tr><td class="c">31c</td><td>Tin nhắn 2 chiều &amp; giơ tay</td><td>Sinh viên nhắn / trả lời giảng viên, giơ tay xếp hàng chờ hỗ trợ; lưu lịch sử hội thoại theo buổi; bảng "Cần hỗ trợ" trên Admin.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
   <tr><td class="c">31d</td><td>Trình chiếu 1 cửa sổ &amp; bút vẽ</td><td>Chọn màn hình hoặc một cửa sổ để trình chiếu; vẽ chú thích trực tiếp lên màn hình đang chiếu.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
   <tr><td class="c">31b</td><td>Phát &amp; thu bài tập thực hành</td><td>Phát thư mục / file zip đề kèm thời gian tới mọi máy (Desktop\BaiTap); hết giờ chỉ báo, giảng viên tự bấm Thu bài; tự đặt tên [MaSV]_[HoTen]_[TenBai].zip, tải tất cả về 1 thư mục.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
+  <tr><td class="c">31h</td><td>Mở web / chương trình trên cả phòng</td><td>Mở cùng lúc một trang web (http/https) hoặc chương trình (notepad, VS Code, thư mục…) trên các máy đã chọn; bảng kết quả từng máy: đã mở / lỗi / chưa phản hồi; tự nhớ lệnh dùng gần đây, ghim lệnh hay dùng. Máy đang thi bị bỏ qua.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
+  <tr><td class="c">31i</td><td>Gửi file tới máy sinh viên</td><td>Gửi tối đa 10 file một lần (mỗi file tối đa 50 MB) tới các máy đã chọn, lưu vào Desktop\TaiLieu (không ghi đè, kiểm tra toàn vẹn SHA-256); thanh tải lên + bảng đã nhận đủ / lỗi từng máy; sinh viên thấy 1 thông báo gộp "Đã nhận 3 file: …".</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
   <tr><td class="c">31h</td><td>Chấm bài Java tự động &amp; độ giống</td><td>Tự biên dịch và chạy test khi thu bài, bảng điểm từng test; gợi ý bài giống nhau có so với mức giống chung của lớp (không tự trừ điểm).</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
   <tr><td class="c">32</td><td>Danh sách lớp, mã phòng &amp; phòng chờ</td><td>Sinh viên vào buổi bằng mã + PIN hoặc mã phòng; giảng viên duyệt ở phòng chờ.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
 
@@ -112,7 +115,7 @@
   <tr><td class="c">37</td><td>Môi trường sử dụng</td><td>Cách gọi cố định "Chung" (người quản lý · người dùng · phiên làm việc · bài kiểm tra). Đã bỏ mục chọn trong Cài đặt vì chỉ đổi chữ.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
 
   <tr class="g"><td colspan="4">9. Triển khai</td></tr>
-  <tr><td class="c">38</td><td>Đóng gói &amp; cài đặt</td><td>Script chạy và cài đặt; gói phát hành mới có phần Agent.</td><td class="c"><span class="st wip">Đang làm</span></td></tr>
+  <tr><td class="c">38</td><td>Đóng gói &amp; cài đặt</td><td>1 lệnh <code>build_release.bat</code> tạo đủ gói: Server tự chạy (start_server.bat, tạo CSDL, tường lửa), Agent 1 file không cần .NET + cài 1 click, Admin App bộ cài .exe; mỗi gói có hướng dẫn.</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
   <tr><td class="c">39</td><td>Chạy khác mạng (Tailscale)</td><td>Nối máy ở hai nơi khác nhau qua Tailscale; trình chiếu dùng gửi thẳng (chờ thử với máy Vũ).</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
   <tr><td class="c">40</td><td>Chế độ ứng dụng (máy mạng khác)</td><td>Cài 1 lần không cần quyền quản trị; bấm biểu tượng thì kết nối, chuột phải khay → Thoát (bị khóa khi đang khóa / thi / trình chiếu).</td><td class="c"><span class="st real">Chờ máy thật</span></td></tr>
   <tr><td class="c">41</td><td>Máy trạm giả lập (test)</td><td>Giả lập nhiều máy sinh viên để kiểm thử.</td><td class="c"><span class="st ok">Đã làm</span></td></tr>
@@ -128,7 +131,6 @@
     
   <tr><td><span class="st plan">Dự định</span></td><td>Thử trình chiếu với máy Vũ qua Tailscale (sau khi Vũ cập nhật Agent)</td></tr>
   <tr><td><span class="st fut">Tương lai</span></td><td>Camera AI nhận diện khuôn mặt</td></tr>
-  <tr><td><span class="st fut">Tương lai</span></td><td>Gửi file giữa các máy</td></tr>
   <tr><td><span class="st fut">Tương lai</span></td><td>Quản lý nhiều phòng lab qua Cloud</td></tr>
   <tr><td><span class="st fut">Tương lai</span></td><td>Chặn Ctrl+Alt+Del</td></tr>
   <tr><td><span class="st fut">Tương lai</span></td><td>Vào lớp bằng mã qua Internet, không cần cài mạng ảo</td></tr>

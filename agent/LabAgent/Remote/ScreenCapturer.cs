@@ -36,8 +36,16 @@ public sealed class ScreenCapturer : IDisposable
     /// <summary>v1.8.5: byte budget per second (≈ 20 Mbps, was 12) – over it the loop waits for the next second.</summary>
     public const int MaxBytesPerSecond = 2560 * 1024;
 
-    /// <summary>v1.8.5: the capture already has the output size → encode it directly (no resampling blur).</summary>
-    public static bool IsNativeSize(Size output, Size screen) => output.Width == screen.Width && output.Height == screen.Height;
+    /// <summary>
+    /// v1.8.5: the capture already has the output size → encode it directly (no resampling blur). Also true when the
+    /// output is the screen trimmed to even sizes by <see cref="FitSize(Size, Size)"/> (e.g. 1365×767 → 1364×766):
+    /// the capture then takes the top-left output-sized area (drops ≤ 1 px row/column) instead of a blurry
+    /// bilinear redraw of an almost identical size.
+    /// </summary>
+    public static bool IsNativeSize(Size output, Size screen)
+        => output.Width > 0 && output.Height > 0
+           && output.Width <= screen.Width && screen.Width - output.Width <= 1
+           && output.Height <= screen.Height && screen.Height - output.Height <= 1;
 
     /// <summary>
     /// v1.8.3: how long to wait before the next capture so the last second stays under <see cref="MaxBytesPerSecond"/>.
@@ -324,7 +332,11 @@ public sealed class ScreenCapturer : IDisposable
                         infoThrottle.MarkChanged(); // v1.18: REMOTE_INFO.quality carries the frame size
                     }
 
-                    if (full == null || full.Width != bounds.Width || full.Height != bounds.Height)
+                    // v1.8.5: màn hình ≤ 1920×1080 (đa số laptop) → nén thẳng ảnh chụp, không vẽ lại qua bộ lọc bilinear
+                    // (vẽ cùng kích thước vẫn làm chữ nhòe nửa điểm ảnh). Màn hình lớn hơn mới thu nhỏ. Màn hình lẻ
+                    // (1365×767) → chụp thẳng vùng 1364×766 vào khung ra (bỏ ≤ 1 hàng/cột điểm ảnh ở mép).
+                    bool native = IsNativeSize(scaled.Size, bounds.Size);
+                    if (!native && (full == null || full.Width != bounds.Width || full.Height != bounds.Height))
                     {
                         fullGraphics?.Dispose();
                         full?.Dispose();
@@ -336,19 +348,20 @@ public sealed class ScreenCapturer : IDisposable
                     // docs/04 §5: secure desktop / black screen → "unavailable" placeholder instead of black/frozen video.
                     byte[]? luma = null;
                     bool captureFailed = false;
-                    // v1.8.5: màn hình ≤ 1920×1080 (đa số laptop) → nén thẳng ảnh chụp, không vẽ lại qua bộ lọc bilinear
-                    // (vẽ cùng kích thước vẫn làm chữ nhòe nửa điểm ảnh). Màn hình lớn hơn mới thu nhỏ.
-                    bool native = IsNativeSize(scaled.Size, bounds.Size);
-                    Bitmap frame = native ? full! : scaled;
+                    Bitmap frame = scaled;
                     InputDesktopKind desktop = ScreenAvailability.ProbeInputDesktop();
                     if (desktop != InputDesktopKind.Secure)
                     {
                         try
                         {
-                            fullGraphics!.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bounds.Size, CopyPixelOperation.SourceCopy);
-                            if (!native)
+                            if (native)
                             {
-                                scaledGraphics.DrawImage(full, new Rectangle(0, 0, scaled.Width, scaled.Height));
+                                scaledGraphics.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, scaled.Size, CopyPixelOperation.SourceCopy);
+                            }
+                            else
+                            {
+                                fullGraphics!.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bounds.Size, CopyPixelOperation.SourceCopy);
+                                scaledGraphics.DrawImage(full!, new Rectangle(0, 0, scaled.Width, scaled.Height));
                             }
 
                             luma = FrameChangeDetector.SampleLuma(frame);

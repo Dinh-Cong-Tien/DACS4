@@ -124,7 +124,7 @@ Xem DDL đầy đủ trong `db/init.sql`.
   - `SINGLE` – chọn 1 (như cũ). `correctAnswer` = 1 chữ cái trong phạm vi `options`.
   - `MULTIPLE` – chọn nhiều. `options` 2–6 như `SINGLE`; `correctAnswer` = chuỗi ≥ 1 chữ cái KHÔNG trùng trong phạm vi (thứ tự tùy ý, Server lưu đã sắp xếp: `"CA"` → `"AC"`). Đúng khi chọn **đúng và đủ** tập đáp án (không có điểm từng phần).
   - `TRUE_FALSE` – Đúng/Sai. `options` bỏ qua, Server tự đặt `["A. Đúng", "B. Sai"]` (không xáo); `correctAnswer` ∈ `A` (Đúng) / `B` (Sai).
-  - `SHORT` – điền đáp án ngắn. Không có `options`. `correctAnswer` = chuỗi hoặc mảng 1–10 chuỗi (mỗi chuỗi 1–200 ký tự) – các cách viết được chấp nhận. So khớp sau khi **chuẩn hóa**: bỏ khoảng trắng đầu/cuối, gộp khoảng trắng liên tiếp, chữ thường (giữ dấu tiếng Việt). Server lưu dạng mảng.
+  - `SHORT` – điền đáp án ngắn. Không có `options`. `correctAnswer` = chuỗi hoặc mảng 1–10 chuỗi (mỗi chuỗi 1–200 ký tự) – các cách viết được chấp nhận. So khớp sau khi **chuẩn hóa**: (v1.19) Unicode NFC – Unikey chế độ "Unicode tổ hợp" gửi dấu tách rời, trước đây bị chấm sai –, bỏ khoảng trắng đầu/cuối, gộp khoảng trắng liên tiếp, chữ thường (giữ dấu tiếng Việt). Server lưu dạng mảng.
 - **`points`** (tùy chọn, mặc định 1): số thực 0.25–100 – trọng số của câu.
 - **`image`** (tùy chọn): `data:image/png;base64,…` hoặc `data:image/jpeg;base64,…`, ảnh sau giải mã ≤ 512 KB. Gửi kèm đề xuống máy (`START_EXAM`) và hiện dưới câu hỏi.
 - **`pickCount`** (tùy chọn, cấp đề): 1 ≤ `pickCount` ≤ số câu – **ngân hàng câu hỏi**: mỗi máy nhận ngẫu nhiên `pickCount` câu. Tập câu TẤT ĐỊNH theo (`examId`, `computerId`) (cùng cơ chế seed với xáo đề – `docs/05` Mục 5) nên máy kết nối lại vẫn nhận đúng các câu cũ và Server chấm đúng tập đó. Thiếu = mọi máy làm toàn bộ đề.

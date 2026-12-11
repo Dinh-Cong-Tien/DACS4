@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Runtime.InteropServices;
 using LabAgent.Logging;
 
@@ -18,6 +18,7 @@ public sealed class KeyboardHookManager : Core.IKeyboardHook, IDisposable
     private const int WH_MOUSE_LL = 14;
     private const int LLKHF_ALTDOWN = 0x20;
     private const int LLKHF_INJECTED = 0x10;
+    private const int LLKHF_UP = 0x80;
     private const int LLMHF_INJECTED = 0x01;
     private const int VK_TAB = 0x09;
     private const int VK_ESCAPE = 0x1B;
@@ -75,9 +76,27 @@ public sealed class KeyboardHookManager : Core.IKeyboardHook, IDisposable
         set => _blockAllKeys = value;
     }
 
+    /// <summary>
+    /// Pure: a key RELEASE that must pass even while keys are blocked. A key held when the lock / question screen
+    /// started (Shift, Ctrl, Alt…) had its key-down delivered; swallowing its key-up left Windows believing it is still
+    /// held after the unlock (stuck modifier: every click became Shift+click, typing came out in capitals). A key-up
+    /// cannot type or trigger a shortcut, except Win (Start menu opens on release), Print Screen and Esc (Ctrl+Esc), which
+    /// stay blocked as before.
+    /// </summary>
+    public static bool IsPassThroughKeyUp(int vk, int flags)
+        => (flags & LLKHF_UP) != 0 && vk is not (VK_LWIN or VK_RWIN or VK_SNAPSHOT or VK_ESCAPE);
+
+    /// <summary>v1.8.4 (pure): screen-lock decision for one key event (physical swallowed, releases / injected pass).</summary>
+    public static bool ShouldBlockFrozenKey(int vk, int flags) => !IsPassThroughKeyUp(vk, flags) && ShouldBlockFrozenKey(flags);
+
     /// <summary>v1.8.9 (pure): quyết định cho 1 sự kiện phím khi đang thi.</summary>
     public static bool ShouldBlockExamKey(int vk, int flags, bool ctrlDown, bool blockInjected, bool blockAllKeys)
     {
+        if (IsPassThroughKeyUp(vk, flags))
+        {
+            return false;
+        }
+
         if (blockInjected && (flags & LLKHF_INJECTED) != 0)
         {
             return true;
@@ -227,7 +246,7 @@ public sealed class KeyboardHookManager : Core.IKeyboardHook, IDisposable
         if (_freezeAll)
         {
             // v1.8.4 screen lock: every physical key swallowed, injected keys (remote control) pass
-            return ShouldBlockFrozenKey(flags) ? (IntPtr)1 : CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+            return ShouldBlockFrozenKey(vk, flags) ? (IntPtr)1 : CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
         }
 
         bool ctrl = vk == VK_ESCAPE && GetAsyncKeyState(VK_CONTROL) < 0;

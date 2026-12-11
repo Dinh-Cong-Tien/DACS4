@@ -77,12 +77,33 @@ export interface ActiveApp {
   title: string | null;
 }
 
+/** v1.19: thêm LOGOFF (đăng xuất phiên Windows). */
+export type PowerAction = 'REBOOT' | 'SHUTDOWN' | 'LOGOFF';
 export interface PendingPower {
-  action: 'REBOOT' | 'SHUTDOWN';
+  action: PowerAction;
   executeAt: string;
 }
 
-export type CommandType = 'LOCK_SCREEN' | 'UNLOCK_SCREEN' | 'REBOOT' | 'SHUTDOWN';
+export type CommandType = 'LOCK_SCREEN' | 'UNLOCK_SCREEN' | 'REBOOT' | 'SHUTDOWN' | 'LOGOFF';
+
+/** v1.19 – docs/03 Mục 22: chạy chương trình / mở trang web, gửi file. */
+export type LaunchKind = 'URL' | 'PROGRAM';
+export interface LaunchResult {
+  id: string;
+  dispatched: number[];
+  skippedOffline: number[];
+  skippedInExam: number[];
+}
+export interface FileSendResult {
+  transferId: string;
+  fileName: string;
+  sizeBytes: number;
+  dispatched: number[];
+  skippedOffline: number[];
+  skippedInExam: number[];
+}
+/** Giới hạn của Server (docs/03 Mục 22.2). */
+export const SEND_FILE_MAX_BYTES = 50 * 1024 * 1024;
 export const MESSAGE_MAX = 500;
 export const MESSAGE_DURATIONS = [10, 15, 30, 60] as const;
 export interface CommandResult {

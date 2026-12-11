@@ -222,3 +222,28 @@ public class GapFixRuleTests
         Assert.True(MulticastReceiver.IsSameMembership(g, 5005, null, g, 5005, null));
     }
 }
+
+/// <summary>docs/04 §1: exam / evidence / viewer timers default to the monotonic clock, not DateTime.UtcNow.</summary>
+public class MonotonicClockTests
+{
+    [Fact]
+    public void FromTickCount_DifferencesAreElapsedMilliseconds()
+    {
+        DateTime a = LabAgent.Core.MonotonicClock.FromTickCount(1_000);
+        DateTime b = LabAgent.Core.MonotonicClock.FromTickCount(11_500);
+        Assert.Equal(TimeSpan.FromMilliseconds(10_500), b - a);
+    }
+
+    [Fact]
+    public void Now_FollowsTickCount64_NotTheWallClock()
+    {
+        long before = Environment.TickCount64;
+        DateTime now = LabAgent.Core.MonotonicClock.Now;
+        long after = Environment.TickCount64;
+        Assert.InRange(now, LabAgent.Core.MonotonicClock.FromTickCount(before), LabAgent.Core.MonotonicClock.FromTickCount(after));
+    }
+
+    [Fact]
+    public void NeverFields_CompareAsLongAgo()
+        => Assert.True(LabAgent.Core.MonotonicClock.Now - DateTime.MinValue > TimeSpan.FromDays(365));
+}

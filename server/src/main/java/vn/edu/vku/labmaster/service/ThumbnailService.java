@@ -218,6 +218,23 @@ public class ThumbnailService {
         }
     }
 
+    /**
+     * v1.19: máy của phòng vừa mất kết nối (ComputerService.onDisconnect, sau khi đã gỡ khỏi registry). Trước đây bậc
+     * tham số chỉ được xét lại khi có máy VÀO → phòng 31 máy rơi về 5 máy vẫn chụp 3 s / 288 px mãi. Số máy online
+     * đổi bậc → gửi lại START (idempotent, chỉ đổi tham số) cho các máy còn lại.
+     */
+    public void onComputerOffline(Integer roomId) {
+        if (!isWatched(roomId)) return;
+        synchronized (lock) {
+            if (!isWatched(roomId)) return;
+            Map<String, Object> p = paramsForRoom(roomId);
+            if (!p.equals(sentParams.get(roomId))) {
+                int n = sendToRoom(roomId, true);
+                log.info("Lưới giám sát phòng {}: máy rời phòng, số máy đổi bậc → gửi lại START_THUMBNAILS {} máy ({})", roomId, n, p);
+            }
+        }
+    }
+
     private void stopRoom(Integer roomId) {
         sentParams.remove(roomId);
         int n = sendToRoom(roomId, false);

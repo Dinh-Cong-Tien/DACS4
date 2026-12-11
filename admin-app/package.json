@@ -57,7 +57,8 @@
     ],
     "win": {
       "target": "nsis",
-      "artifactName": "AdminApp-Setup.${ext}"
+      "artifactName": "AdminApp-Setup.${ext}",
+      "signAndEditExecutable": false
     },
     "nsis": {
       "oneClick": false,

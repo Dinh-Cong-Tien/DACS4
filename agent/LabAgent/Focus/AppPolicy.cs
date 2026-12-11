@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using LabAgent.Logging;
@@ -194,6 +194,10 @@ public static class ProtectedProcesses
         "runtimebroker", "taskhostw", "searchhost", "searchapp", "searchui", "startmenuexperiencehost",
         "shellexperiencehost", "textinputhost", "applicationframehost", "securityhealthsystray", "dllhost",
         "audiodg", "smartscreen", "lockapp", "logonui", "userinit", "consent", "labagent",
+        // Windows helpers of the user's session that Windows itself (re)starts on demand: killing them during the exam
+        // lockdown only made them respawn and be reported again and again as TOOL_BLOCKED ("Mở X trong giờ thi").
+        "backgroundtaskhost", "shellhost", "systemsettingsbroker", "useroobebroker", "credentialuibroker", "pickerhost",
+        "comppkgsrv", "searchprotocolhost", "searchfilterhost", "werfault", "wermgr", "widgets", "widgetservice",
     };
 
     /// <summary>

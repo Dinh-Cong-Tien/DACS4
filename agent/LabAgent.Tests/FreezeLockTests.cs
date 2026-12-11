@@ -1,4 +1,4 @@
-using LabAgent.Core;
+﻿using LabAgent.Core;
 using LabAgent.Security;
 using Xunit;
 
@@ -99,5 +99,31 @@ public class FreezeLockTests
         Assert.Contains("Tự mở khóa lúc", t);
         Assert.Contains("bởi giảng viên", LockNotice.LockedText(null, null, "giảng viên"));
         Assert.True(LockNotice.LockedText(new string('x', 600), null, null).Length <= LockNotice.MaxLength);
+    }
+
+    private const int LLKHF_UP = 0x80;
+
+    [Theory]
+    [InlineData(0x10)] // Shift giữ từ trước khi khóa / vào màn hình câu hỏi
+    [InlineData(0xA2)] // LCtrl
+    [InlineData(0xA4)] // LAlt
+    [InlineData(0x41)] // 'A'
+    public void KeyUp_OfHeldKey_PassesSoNoModifierStaysStuck(int vk)
+    {
+        Assert.False(KeyboardHookManager.ShouldBlockFrozenKey(vk, LLKHF_UP));
+        Assert.False(KeyboardHookManager.ShouldBlockExamKey(vk, LLKHF_UP, false, blockInjected: true, blockAllKeys: true));
+        Assert.True(KeyboardHookManager.ShouldBlockFrozenKey(vk, 0));                                              // nhấn vẫn bị chặn
+        Assert.True(KeyboardHookManager.ShouldBlockExamKey(vk, 0, false, blockInjected: false, blockAllKeys: true));
+    }
+
+    [Theory]
+    [InlineData(0x5B)] // LWin: Start mở khi NHẢ phím
+    [InlineData(0x5C)]
+    [InlineData(0x2C)] // Print Screen
+    [InlineData(0x1B)] // Esc (Ctrl+Esc)
+    public void KeyUp_OfShortcutKeys_StillBlocked(int vk)
+    {
+        Assert.True(KeyboardHookManager.ShouldBlockFrozenKey(vk, LLKHF_UP));
+        Assert.True(KeyboardHookManager.ShouldBlockExamKey(vk, LLKHF_UP | (vk == 0x1B ? LLKHF_ALTDOWN : 0), false, blockInjected: false, blockAllKeys: true));
     }
 }

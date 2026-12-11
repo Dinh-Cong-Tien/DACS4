@@ -1,4 +1,5 @@
 // v1.12 (docs/06 Mục 10): tên thân thiện của ứng dụng đang dùng + rút gọn tiêu đề cửa sổ (hàm thuần, có test).
+import { fold } from './roomSearch';
 
 /** Tên tiến trình (chữ thường) → tên hiển thị. Ứng dụng không có trong bảng: bỏ đuôi `.exe`. */
 const FRIENDLY: Record<string, string> = {
@@ -85,21 +86,20 @@ export function activeAppLine(app: { process: string; title?: string | null } | 
   return t && t.toLowerCase() !== name.toLowerCase() ? `${name} · ${t}` : name;
 }
 
-/** Ô tìm kiếm lưới máy: khớp tên máy, IP, tên ứng dụng (cả tên tiến trình) và tiêu đề cửa sổ. */
+/**
+ * Ô tìm kiếm lưới máy: khớp tên máy, IP, tên ứng dụng (cả tên tiến trình) và tiêu đề cửa sổ.
+ * v1.19: không phân biệt dấu tiếng Việt – "coc coc" ra Cốc Cốc, "bai tap" ra cửa sổ "Bài tập.docx".
+ */
 export function matchesComputerQuery(
   c: { computerName: string; ipAddress: string; activeApp?: { process: string; title?: string | null } | null },
   query: string,
 ): boolean {
-  const q = query.trim().toLowerCase();
+  const q = fold(query.trim());
   if (!q) return true;
-  if (c.computerName.toLowerCase().includes(q) || c.ipAddress.includes(q)) return true;
+  if (fold(c.computerName).includes(q) || c.ipAddress.includes(q)) return true;
   const a = c.activeApp;
   if (!a) return false;
-  return (
-    friendlyAppName(a.process).toLowerCase().includes(q) ||
-    a.process.toLowerCase().includes(q) ||
-    (a.title ?? '').toLowerCase().includes(q)
-  );
+  return fold(friendlyAppName(a.process)).includes(q) || fold(a.process).includes(q) || fold(a.title ?? '').includes(q);
 }
 
 /** Ngưỡng "đang rảnh" (giây) – thẻ máy hiện "Rảnh N phút", bộ lọc "Đang rảnh". */

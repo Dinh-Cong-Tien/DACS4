@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { onBeforeLogout } from './authStore';
 
 // v1.7 – theo dõi Wake-on-LAN: gói magic là UDP không có xác nhận, nên sau khi gửi Admin App tự theo dõi máy nào
 // thật sự trực tuyến trở lại (sự kiện /topic/computers/status) trong WAKE_WATCH_MS, rồi báo máy nào chưa lên.
@@ -63,3 +64,9 @@ export const closeWakeTracker = () => {
   clearInterval(timer);
   useWakeTracker.setState({ open: false });
 };
+
+// v1.19: đăng xuất → dừng theo dõi bật máy của phiên trước (bộ đếm 1 s cũng dừng), người đăng nhập sau không thấy bảng cũ.
+onBeforeLogout(() => {
+  clearInterval(timer);
+  useWakeTracker.setState({ watch: null, open: false });
+});

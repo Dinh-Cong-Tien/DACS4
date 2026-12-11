@@ -215,7 +215,7 @@ internal sealed class BroadcastViewerForm : Form
             // Announce the live lecture.
             _badge.Opacity = 1f;
             _badge.Visible = true;
-            _badgeShownUtc = DateTime.UtcNow;
+            _badgeShownUtc = Core.MonotonicClock.Now;
             _badgeTimer.Start();
         }
         else
@@ -362,7 +362,7 @@ internal sealed class BroadcastViewerForm : Form
             return;
         }
 
-        double elapsed = (DateTime.UtcNow - _badgeShownUtc).TotalMilliseconds;
+        double elapsed = (Core.MonotonicClock.Now - _badgeShownUtc).TotalMilliseconds;
         if (elapsed < BadgeVisibleMs)
         {
             return;

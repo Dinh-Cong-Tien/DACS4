@@ -112,4 +112,14 @@ class ExamLogicTest {
             assertThatThrownBy(() -> ExamValidator.validateExamData(json(b))).as(b).isInstanceOf(ApiException.class);
         }
     }
+
+    @Test
+    void shortAnswer_decomposedVietnamese_matchesComposedKey() {
+        // v1.19: đáp án "Hà Nội" (NFC); thí sinh gõ bằng bộ gõ "Unicode tổ hợp" → dấu rời (NFD), nhìn giống hệt
+        JsonNode q = json("{\"id\":1,\"type\":\"SHORT\",\"question\":\"Thủ đô?\",\"correctAnswer\":[\"Hà Nội\"]}");
+        String typed = "Hà  Nội ";
+        var ans = Json.MAPPER.createObjectNode().put("questionId", 1).put("text", typed);
+        assertThat(ExamScoring.isCorrect(q, ans)).isTrue();
+        assertThat(ExamScoring.normalize(typed)).isEqualTo(ExamScoring.normalize("Hà Nội"));
+    }
 }

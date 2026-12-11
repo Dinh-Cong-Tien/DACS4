@@ -1,4 +1,4 @@
-using System.Drawing;
+﻿using System.Drawing;
 using LabAgent.Remote;
 
 namespace LabAgent.Tests;
@@ -30,6 +30,10 @@ public class RemoteV17Tests
     [Theory]
     [InlineData(1920, 1080, 1920, 1080, true)]   // laptop Full HD: nén thẳng, không vẽ lại
     [InlineData(1728, 1080, 1920, 1200, false)]  // phải thu nhỏ
+    [InlineData(1364, 766, 1365, 767, true)]     // màn hình lẻ: FitSize làm chẵn → vẫn chụp thẳng, không vẽ lại mờ
+    [InlineData(1364, 768, 1365, 768, true)]
+    [InlineData(1362, 766, 1365, 767, false)]    // nhỏ hơn > 1 px → thật sự thu nhỏ
+    [InlineData(1366, 768, 1365, 767, false)]    // khung ra lớn hơn màn hình → không thể chụp thẳng
     public void IsNativeSize(int ow, int oh, int sw, int sh, bool expected)
         => Assert.Equal(expected, ScreenCapturer.IsNativeSize(new System.Drawing.Size(ow, oh), new System.Drawing.Size(sw, sh)));
 

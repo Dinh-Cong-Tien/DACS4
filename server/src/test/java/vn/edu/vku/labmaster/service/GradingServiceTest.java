@@ -238,4 +238,29 @@ class GradingServiceTest {
                 List.of(new SolutionFile("src\\vn\\Main.java", "class Main{}")), null, null)))
                 .extracting(SourceFiles.Source::path).containsExactly("src/vn/Main.java");
     }
+
+    @Test
+    void overviewAverage_normalisedToCurrentMaxScore() throws Exception {
+        // v1.19: chấm với maxScore 10 (được 10/10), sau đó đổi maxScore = 100 mà chưa chấm lại máy này;
+        // máy 13 chấm theo cấu hình mới được 50/100 → trung bình phải là (100 + 50) / 2 = 75, không phải 30
+        ws.setGradingConfig(new ObjectMapper().readTree("{\"maxScore\":100,\"tests\":[{\"name\":\"a\",\"expected\":\"1\"}]}"));
+        WorkspaceGrade old = new WorkspaceGrade(5, 12);
+        old.setStatus(GradeStatus.DONE);
+        old.setScore(new BigDecimal("10.00"));
+        old.setMaxScore(BigDecimal.TEN);
+        table.put("5:12", old);
+        WorkspaceGrade fresh = new WorkspaceGrade(5, 13);
+        fresh.setStatus(GradeStatus.DONE);
+        fresh.setScore(new BigDecimal("50.00"));
+        fresh.setMaxScore(new BigDecimal("100"));
+        table.put("5:13", fresh);
+        WorkspaceSubmission s12 = submissions.findByWorkspaceId(5).get(0);
+        WorkspaceSubmission s13 = new WorkspaceSubmission(5, 13);
+        s13.setSubmittedAt(LocalDateTime.of(2026, 12, 5, 9, 5));
+        when(submissions.findByWorkspaceId(5)).thenReturn(List.of(s12, s13));
+
+        GradesOverview ov = service.overview(ws);
+        assertThat(ov.summary().avgScore()).isEqualByComparingTo("75");
+        assertThat(ov.summary().fullScore()).isEqualTo(1); // 10/10 vẫn là điểm tối đa của dòng đó
+    }
 }

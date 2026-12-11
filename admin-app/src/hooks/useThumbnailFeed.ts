@@ -48,8 +48,9 @@ export function useThumbnailFeed(roomId: number | null, enabled: boolean) {
       }
       if (disposed) return;
       try {
+        const requestedAt = Date.now();
         const list = await api.thumbnails(roomId);
-        if (!disposed) applyThumbSnapshot(roomId, list);
+        if (!disposed) applyThumbSnapshot(roomId, list, requestedAt);
       } catch {
         /* không có snapshot thì chờ ảnh qua STOMP */
       }

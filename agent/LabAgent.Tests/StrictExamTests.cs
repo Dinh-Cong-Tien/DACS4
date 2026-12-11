@@ -1,4 +1,4 @@
-using LabAgent.Core;
+﻿using LabAgent.Core;
 using LabAgent.Focus;
 using LabAgent.Remote;
 using LabAgent.Security;
@@ -107,6 +107,17 @@ public class StrictExamTests
     [InlineData("cmd.exe", false)]
     public void Lockdown_KillsBackgroundTools_EvenWithoutWindow(string exe, bool kill)
         => Assert.Equal(kill, AppPolicyEnforcer.DecideLockdown(exe, pid: 7000, ownPid: 4242, ownName: "LabAgent"));
+
+    [Theory]
+    [InlineData("backgroundTaskHost.exe")] // Windows tự khởi động lại theo nhu cầu → trước đây bị tắt + báo TOOL_BLOCKED lặp lại
+    [InlineData("ShellHost.exe")]
+    [InlineData("SystemSettingsBroker.exe")]
+    [InlineData("UserOOBEBroker.exe")]
+    [InlineData("WerFault.exe")]
+    [InlineData("Widgets.exe")]
+    [InlineData("WidgetService.exe")]
+    public void Lockdown_SparesSelfRespawningWindowsHelpers(string exe)
+        => Assert.False(AppPolicyEnforcer.DecideLockdown(exe, pid: 7000, ownPid: 4242, ownName: "LabAgent"));
 
     [Fact]
     public void Lockdown_NeverAgentOrIdle()

@@ -254,6 +254,7 @@ public class AdminService {
                 if (broadcast.isActiveForRoom(from)) s.send(Opcode.BROADCAST_STOP);
                 // Lưới giám sát: phòng cũ có người xem mà phòng mới không → thôi gửi ảnh (phòng mới có → restore gửi START)
                 if (thumbnails.isWatched(from) && !thumbnails.isWatched(targetRoom)) s.send(Opcode.STOP_THUMBNAILS);
+                thumbnails.onComputerOffline(from); // v1.19: phòng cũ bớt 1 máy → có thể hạ bậc nhịp chụp
                 // v1.10: phòng cũ có bài tập đang chạy → máy đóng đồng hồ (phòng mới có bài → restore gửi START)
                 if (workspaces != null) workspaces.onComputerLeftRoom(s, from);
             }

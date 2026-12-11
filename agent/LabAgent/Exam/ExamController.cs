@@ -421,7 +421,7 @@ internal sealed class ExamController : IDisposable
             _kiosk.ResultDisplayFinished += () => CloseKiosk("result shown");
             _kiosk.NoAckDisplayFinished += () => CloseKiosk("no EXAM_RESULT acknowledgement");
             _kiosk.Show();
-            _kioskOpenedAt = DateTime.UtcNow; // v1.8.9: mốc gộp các chương trình bị tắt lúc phát đề
+            _kioskOpenedAt = Core.MonotonicClock.Now; // v1.8.9: mốc gộp các chương trình bị tắt lúc phát đề
             // khôi phục bài đang làm → vào thẳng màn hình câu hỏi (v1.9: không khóa khi đề có câu SHORT)
             _state.ExamKeyboardLocked = session.ShouldLockKeyboard(_kiosk.IsPastStudentInfo);
             Log.Info($"Kiosk opened for exam {session.ExamId} (state {session.State})");
@@ -721,7 +721,7 @@ internal sealed class ExamController : IDisposable
             return;
         }
 
-        if (DateTime.UtcNow - _kioskOpenedAt <= ToolSweepWindow)
+        if (Core.MonotonicClock.Now - _kioskOpenedAt <= ToolSweepWindow)
         {
             if (!_sweptTools.Contains(processName, StringComparer.OrdinalIgnoreCase))
             {

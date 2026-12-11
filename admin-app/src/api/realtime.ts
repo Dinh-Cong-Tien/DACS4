@@ -161,9 +161,10 @@ class Realtime {
   private ackUnsupported = false;
 
   /** v1.8.7: báo Server đã nhận 1 khung hình của máy (luồng Điều khiển độ trễ thấp). Server cũ → bỏ qua. */
-  ackFrame(computerId: number) {
+  ackFrame(computerId: number, seq?: number) {
     if (this.ackUnsupported) return;
-    this.publish(`/app/remote/${computerId}/ack`, {});
+    // v1.19: kèm seq → Server khớp ĐÚNG khung (ack trễ / 2 người xem cùng máy không làm sai RTT, cửa sổ)
+    this.publish(`/app/remote/${computerId}/ack`, typeof seq === 'number' && seq >= 0 ? { seq } : {});
   }
 
   /** v1.12: Server cũ từ chối chọn màn hình / clipboard → bỏ mọi subscription /info, ghi nhớ tới khi đăng nhập lại. */

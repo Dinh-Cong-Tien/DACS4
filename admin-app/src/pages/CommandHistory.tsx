@@ -13,6 +13,7 @@ import { createLatest } from '../lib/latest';
 import { isAdmin, useAuth } from '../store/authStore';
 import { useComputers } from '../store/computerStore';
 import { useTerms } from '../store/termsStore';
+import { matchesText } from '../lib/textSearch';
 
 const AUTO_MS = 15_000;
 
@@ -79,12 +80,11 @@ export default function CommandHistory() {
   }, [admin, rows]);
 
   const visible = useMemo(() => {
-    const s = q.trim().toLowerCase();
     return (rows ?? []).filter(
       (r) =>
         (!action || r.action === action) &&
         (!operator || r.username === operator) &&
-        (!s || [r.username, r.targetComputerName, r.details].some((v) => v?.toLowerCase().includes(s))),
+        matchesText(q, [r.username, r.targetComputerName, r.details]),
     );
   }, [rows, action, operator, q]);
 

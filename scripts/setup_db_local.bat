@@ -3,7 +3,8 @@ REM Khoi tao CSDL tren PostgreSQL CAI TRUC TIEP (khong dung Docker).
 REM Can mat khau tai khoan "postgres" (superuser) - psql se hoi.
 REM Tao role labmaster + database hybrid_labmaster, roi chay db\init.sql.
 setlocal
-pushd "%~dp0.."
+REM Chay duoc o 2 noi: scripts\ cua ma nguon (db\init.sql o thu muc cha) hoac goi phat hanh release\Server (db\init.sql canh script)
+if exist "%~dp0db\init.sql" (pushd "%~dp0") else (pushd "%~dp0..")
 if not exist ".env" copy ".env.example" ".env" >nul
 
 set "PSQL=psql"

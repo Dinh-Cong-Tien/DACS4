@@ -42,6 +42,11 @@ public final class Opcode {
     public static final int STUDENT_MESSAGE = 0x0037; // v1.11 – người dùng trên máy nhắn giảng viên (A→S)
     public static final int HAND_RAISE = 0x0038;      // v1.11 – giơ tay / hạ tay (A→S)
     public static final int HAND_STATE = 0x0039;      // v1.11 – trạng thái giơ tay + thứ tự hàng chờ (S→A)
+    public static final int LAUNCH = 0x003A;          // v1.19 – mở chương trình / trang web trên máy trạm (S→A)
+    public static final int LAUNCH_RESULT = 0x003B;   // v1.19 – kết quả LAUNCH (A→S)
+    public static final int FILE_PUSH = 0x003C;       // v1.19 – gửi 1 file tới máy trạm, Agent tải qua HTTP (S→A)
+    public static final int FILE_STATUS = 0x003D;     // v1.19 – Agent báo đã lưu / lỗi nhận file (A→S)
+    public static final int LOGOFF = 0x003E;          // v1.19 – đăng xuất phiên Windows có đếm ngược (S→A)
 
     public static final int GET_PROCESSES = 0x0040;
     public static final int PROCESS_LIST = 0x0041;
@@ -104,6 +109,11 @@ public final class Opcode {
             case STUDENT_MESSAGE -> "STUDENT_MESSAGE";
             case HAND_RAISE -> "HAND_RAISE";
             case HAND_STATE -> "HAND_STATE";
+            case LAUNCH -> "LAUNCH";
+            case LAUNCH_RESULT -> "LAUNCH_RESULT";
+            case FILE_PUSH -> "FILE_PUSH";
+            case FILE_STATUS -> "FILE_STATUS";
+            case LOGOFF -> "LOGOFF";
             case GET_PROCESSES -> "GET_PROCESSES";
             case PROCESS_LIST -> "PROCESS_LIST";
             case KILL_PROCESS -> "KILL_PROCESS";

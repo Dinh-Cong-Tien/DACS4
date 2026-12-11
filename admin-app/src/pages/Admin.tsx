@@ -36,6 +36,7 @@ import { useAuth } from '../store/authStore';
 import { useComputers } from '../store/computerStore';
 import { validSubnet } from '../lib/subnet';
 import { getTerms, useTerms } from '../store/termsStore';
+import { matchesText } from '../lib/textSearch';
 
 type Tab = 'users' | 'rooms' | 'computers' | 'matrix';
 const TABS: Tab[] = ['users', 'rooms', 'computers', 'matrix'];
@@ -167,12 +168,11 @@ function UsersTab() {
   }, [data]);
 
   const visible = useMemo(() => {
-    const s = q.trim().toLowerCase();
     return (data ?? []).filter((u) => {
       if (roleFilter === 'ROLE_ADMIN' && u.role !== 'ROLE_ADMIN') return false;
       if (roleFilter === 'ROLE_TEACHER' && u.role !== 'ROLE_TEACHER') return false;
       if (roleFilter === 'UNASSIGNED' && (u.role !== 'ROLE_TEACHER' || (u.roomIds && u.roomIds.length > 0))) return false;
-      return !s || [u.username, u.fullName].some((v) => v?.toLowerCase().includes(s));
+      return matchesText(q, [u.username, u.fullName]);
     });
   }, [data, q, roleFilter]);
 
@@ -1163,12 +1163,11 @@ function ComputersTab() {
   }, [load]);
 
   const visible = useMemo(() => {
-    const s = q.trim().toLowerCase();
     return (list ?? [])
       .filter((c) => {
         if (statusFilter !== 'ALL' && c.status !== statusFilter) return false;
         const rn = c.roomId != null ? roomMap.get(c.roomId)?.roomName : undefined;
-        return !s || [c.computerName, c.ipAddress, c.macAddress, c.windowsUser, c.agentVersion, rn].some((v) => v?.toLowerCase().includes(s));
+        return matchesText(q, [c.computerName, c.ipAddress, c.macAddress, c.windowsUser, c.agentVersion, rn]);
       })
       .sort((a, b) => a.computerName.localeCompare(b.computerName, 'vi', { numeric: true }));
   }, [list, q, statusFilter, roomMap]);

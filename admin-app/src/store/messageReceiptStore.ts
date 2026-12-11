@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { onBeforeLogout } from './authStore';
 
 // v1.7 – "đã xem" tin nhắn: sau khi gửi SEND_MESSAGE, Server trả messageId; sinh viên bấm "Đã hiểu" → MESSAGE_READ trên
 // /topic/computers/events. Giữ tin gần nhất (đủ cho thao tác lớp học, không phình bộ nhớ) để hiện bảng theo dõi.
@@ -51,3 +52,6 @@ export function receiptSummary(m: TrackedMessage): { read: number; total: number
 
 export const closeReceipts = () => useMessageReceipts.setState({ open: false });
 export const reopenReceipts = () => useMessageReceipts.setState((s) => ({ open: !!s.current }));
+
+// v1.19: đăng xuất → bỏ bảng "đã xem" của phiên trước (tài khoản đăng nhập sau không thấy tin / tên máy của người khác).
+onBeforeLogout(() => useMessageReceipts.setState({ current: null, open: false }));

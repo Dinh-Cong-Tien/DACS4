@@ -42,6 +42,8 @@ public class SecurityConfig {
                         // v1.10: Agent tải đề / nộp bài thực hành – không JWT, xác thực bằng token HMAC (WorkspaceService)
                         .requestMatchers(HttpMethod.GET, "/api/v1/agent/workspaces/*/starter").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/agent/workspaces/*/submission").permitAll()
+                        // v1.19: Agent tải file giảng viên gửi – token HMAC riêng từng máy (ClassroomActionService)
+                        .requestMatchers(HttpMethod.GET, "/api/v1/agent/files/*").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((req, res, ex) -> write(res, mapper, 401, "UNAUTHORIZED",

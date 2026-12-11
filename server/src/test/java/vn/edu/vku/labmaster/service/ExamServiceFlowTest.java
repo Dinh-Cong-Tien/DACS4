@@ -331,4 +331,26 @@ class ExamServiceFlowTest {
         assertThat(service.list(1, null, null).get(0).createdByUsername()).isNull();
         assertThat(service.detail(7).createdByUsername()).isNull();
     }
+
+    @Test
+    void examOver_timedLockSetDuringExam_relocksWithRemainingCountdown() {
+        // v1.19: giáo viên khóa phòng 10 phút khi máy đang thi → hết thi máy khóa lại PHẢI kèm số giây còn lại
+        LockTimers lockTimers = new LockTimers();
+        service.setV119(lockTimers);
+        lockTimers.schedule(List.of(1), 10, ids -> { });
+        vn.edu.vku.labmaster.entity.Computer c = new vn.edu.vku.labmaster.entity.Computer();
+        ReflectionTestUtils.setField(c, "id", 1);
+        ReflectionTestUtils.setField(c, "lockRequested", true);
+        ReflectionTestUtils.setField(c, "lockMessage", "Nghỉ giải lao");
+        c.setRoomId(1);
+        c.setComputerName("LAB01-PC01");
+        service.returnToNormal(c, pc1);
+        JsonNode lock = pc1.last(Opcode.LOCK_MACHINE).json();
+        assertThat(lock.path("message").asText()).isEqualTo("Nghỉ giải lao");
+        assertThat(lock.path("autoUnlockSeconds").asInt()).isBetween(590, 600);
+        verify(computers).setStatus(1, vn.edu.vku.labmaster.entity.ComputerStatus.LOCKED);
+        verify(publisher).publishStatus(eq(c), eq(vn.edu.vku.labmaster.entity.ComputerStatus.LOCKED), eq(1),
+                argThat(m -> m != null && m.containsKey("autoUnlockAt")));
+        lockTimers.cancel(List.of(1));
+    }
 }

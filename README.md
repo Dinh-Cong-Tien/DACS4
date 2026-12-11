@@ -87,7 +87,7 @@ scripts\run_agent.bat
 Xem `docs/07_FAILSAFE_AND_SECURITY.md` Mục 5: mở TCP 8888/8080 và UDP 8889 (dò tìm Server) trên máy chủ, UDP 5005 trên máy trạm, mạng đặt **Private**, dùng **mạng dây** khi demo Multicast.
 
 ### 5b. Chạy khi hai máy KHÁC MẠNG (v1.4 – `docs/09`)
-- **Khác subnet trong cùng hệ thống mạng:** chạy `scriptsun_agent.bat --server <IP Server>`.
+- **Khác subnet trong cùng hệ thống mạng:** chạy `scripts\run_agent.bat --server <IP Server>`.
 - **Qua Internet (2 nhà khác nhau):**
   1. Cả 2 máy cài **ZeroTier** và join cùng một Network ID. Chủ mạng tick **Auth** cho cả hai.
   2. Card ZeroTier đặt profile **Private**.
@@ -98,19 +98,30 @@ Xem `docs/07_FAILSAFE_AND_SECURITY.md` Mục 5: mở TCP 8888/8080 và UDP 8889 
 - Không tự tìm Server, phát bài giảng và Wake-on-LAN khi khác mạng: xem ma trận ở `docs/09` §3.
 
 ### 6. Đóng gói & cài đặt phòng lab (Task 6.1)
-- `scripts\build_release.bat` sinh thư mục `release\`, gồm:
-  - `Agent\LabAgent.exe` (self-contained, không cần cài .NET)
-  - `Server\labmaster-server.jar`
-  - `AdminApp\AdminApp-Setup.exe`
-- **Máy chủ:** chạy `scripts\setup_server_firewall.bat` (Run as administrator). Sau đó chạy `scripts\run_server.bat --no-build`, hoặc đứng trong thư mục `server\` rồi chạy `java -jar target\labmaster-server.jar`; file `.env` phải nằm ở thư mục gốc.
-- **Máy trạm:** chép thư mục `release\Agent\` sang máy rồi chạy `install_agent.bat` (Run as administrator). Script sẽ:
+`scripts\build_release.bat` (cần .NET 8 SDK, JDK 17+, Node.js 18+) sinh thư mục `release\`; mỗi thư mục con có `HUONG_DAN.txt`. Đóng gói riêng 1 phần: `build_release.bat agent | server | admin`.
+
+| Thư mục | Nội dung | Cài ở |
+| :--- | :--- | :--- |
+| `release\Server\` | `labmaster-server.jar`, `start_server.bat`, `.env.example`, `setup_db_local.bat`, `db\init.sql` + `db\migrations\`, `setup_server_firewall.bat` | Máy chủ (cần Java 17+, PostgreSQL 15+) |
+| `release\Agent\` | `LabAgent.exe` (self-contained, không cần .NET), `appsettings.json`, `install_agent.bat`, `uninstall_agent.bat`, `check_connection.bat` | Mọi máy trạm trong phòng lab |
+| `release\AgentApp\` | Agent "chế độ ứng dụng" cho máy ở mạng khác (không cần Administrator) | Máy ở nhà / khác mạng |
+| `release\AdminApp\` | `AdminApp-Setup.exe` (NSIS, kèm âm thanh cảnh báo và đề mẫu) | Máy giảng viên / quản trị |
+
+- **Máy chủ** (chép cả thư mục `release\Server\`, không cần mã nguồn):
+  1. `setup_db_local.bat` – tạo user `labmaster` + database `hybrid_labmaster` rồi chạy `db\init.sql` (hỏi mật khẩu `postgres`). Dùng Docker thì `docker compose up -d postgres` như Mục 1.
+  2. `setup_server_firewall.bat` (Run as administrator) – mở TCP 8888, 8080, UDP 8889.
+  3. `start_server.bat` – lần đầu tự tạo `.env` từ `.env.example` (nên đổi `JWT_SECRET`, `AGENT_HANDSHAKE_SECRET`). `.env` được đọc **cạnh file jar**; dữ liệu lưu ở `data\` cạnh jar. File `.env` thật không bao giờ được chép vào gói.
+- **Máy trạm:** chép `release\Agent\`, sửa `appsettings.json` nếu cần (`RoomId`; `SecretToken` trùng `AGENT_HANDSHAKE_SECRET`; `ServerHost` để `"auto"`), rồi chạy `install_agent.bat` (Run as administrator). Script sẽ:
   - copy Agent vào `C:\Program Files\HybridLabMaster\Agent`;
-  - mở UDP 5005;
+  - mở UDP 5005 và UDP cho `LabAgent.exe` (dò tìm Server);
   - cho Agent tự chạy với mọi tài khoản (HKLM Run);
   - tắt Fast User Switching.
 
-  Sau đó sửa `appsettings.json` trong thư mục cài: `ServerHost` và `RoomId`. Gỡ cài đặt bằng `uninstall_agent.bat`.
-- **Máy giáo viên:** cài `AdminApp-Setup.exe`, vào *Cài đặt* nhập địa chỉ Server và chọn card mạng LAN để phát bài giảng.
+  Đăng xuất rồi đăng nhập lại là Agent tự chạy. Gỡ bằng `uninstall_agent.bat`.
+- **Máy giảng viên:** cài `AdminApp-Setup.exe` (chưa ký số → "More info → Run anyway"). Ở màn đăng nhập bấm **Thay đổi** để nhập địa chỉ Server (vd `http://192.168.1.10:8080`), rồi vào *Cài đặt* chọn card mạng LAN để phát bài giảng.
+- Ghi chú đóng gói:
+  - `admin-app/package.json` đặt `win.signAndEditExecutable = false`: trên Windows chưa bật Developer Mode, công cụ ký của electron-builder (winCodeSign) không giải nén được. Ký số nằm ngoài phạm vi Task 6.1.
+  - Bước Server dùng `mvnw package` (không `clean`) để không lỗi khi file jar đang bị Server giữ; vẫn nên tắt Server trước khi đóng gói.
 
 ---
 
