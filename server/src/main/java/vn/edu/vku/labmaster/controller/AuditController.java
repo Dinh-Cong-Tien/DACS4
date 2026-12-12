@@ -37,9 +37,10 @@ public class AuditController {
 
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
-    public List<AuditLogDto> list(@RequestParam(defaultValue = "100") int limit) {
+    public List<AuditLogDto> list(@RequestParam(defaultValue = "100") int limit,
+                                  @RequestParam(defaultValue = "0") int page) { // FT-12: trang (0 = mới nhất)
         int n = Math.max(1, Math.min(limit, 1000));
-        return toDtos(logs.findAllByOrderByCreatedAtDescIdDesc(PageRequest.of(0, n)), users, computers);
+        return toDtos(logs.findAllByOrderByCreatedAtDescIdDesc(PageRequest.of(Math.max(0, page), n)), users, computers);
     }
 
     /** Dùng chung với lịch sử lệnh (CommandHistoryController). user_id NULL → "system" (vd. hẹn giờ tự kết thúc ca thi). */

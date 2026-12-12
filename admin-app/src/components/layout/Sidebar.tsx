@@ -41,13 +41,13 @@ function RoomSelect({ collapsed, onExpand }: { collapsed: boolean; onExpand: () 
     );
   }
   return (
-    <div>
+    <div data-tour="room">
       <div className="mb-1.5 flex items-center justify-between px-0.5">
         <label className="text-xs font-medium text-muted" htmlFor={none ? undefined : 'room-select'}>
           {admin ? 'Phòng đang giám sát' : 'Phòng máy'}
         </label>
         {admin && (
-          <span className="rounded bg-accent/[0.12] px-1.5 py-0.5 text-[10px] font-semibold text-accent" title="Quản trị viên xem và thao tác được tất cả phòng máy">
+          <span className="rounded bg-accent/[0.12] px-1.5 py-0.5 text-[11px] font-semibold text-accent" title="Quản trị viên xem và thao tác được tất cả phòng máy">
             Tất cả ({rooms.length})
           </span>
         )}

@@ -10,6 +10,7 @@ import { AUDIT_ACTION_LABEL, AUDIT_ACTION_TONE, fmtAgo, fmtDateTime } from '../l
 import { useRoomNameOf } from '../store/computerStore';
 import { useTerms } from '../store/termsStore';
 import { matchesText } from '../lib/textSearch';
+import { appendPage, nextPage } from '../lib/paging';
 
 export default function AuditLog() {
   const t = useTerms();
@@ -20,11 +21,15 @@ export default function AuditLog() {
   const [q, setQ] = useState('');
   const [action, setAction] = useState('');
   const [limit, setLimit] = useState(100);
+  const [lastSize, setLastSize] = useState(0);
+  const [moreBusy, setMoreBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setRows(await api.auditLogs(limit));
+      const l = await api.auditLogs(limit);
+      setRows(l);
+      setLastSize(l.length);
       setError(null);
     } catch (e) {
       setError(errorMessage(e));
@@ -49,6 +54,21 @@ export default function AuditLog() {
     );
   }, [rows, q, action]);
   const filtered = !!action || !!q.trim();
+  // FT-12: tải trang cũ hơn
+  const more = rows ? nextPage(rows.length, limit, lastSize) : null;
+  const loadMore = async () => {
+    if (more == null) return;
+    setMoreBusy(true);
+    try {
+      const l = await api.auditLogs(limit, more);
+      setRows((p) => appendPage(p ?? [], l));
+      setLastSize(l.length);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setMoreBusy(false);
+    }
+  };
   const clearFilters = () => {
     setAction('');
     setQ('');
@@ -58,7 +78,7 @@ export default function AuditLog() {
     <Page>
       <PageHeader
         title="Nhật ký hoạt động"
-        subtitle={`Thao tác của mọi tài khoản: đăng nhập, điều khiển máy trạm, ${t.exam}, ${t.session} và quản trị. Dùng để đối chiếu khi cần.`}
+        subtitle="Thao tác của mọi tài khoản"
         actions={
           <Button icon={<RefreshCw className={cx('h-4 w-4', loading && 'animate-spin')} />} onClick={() => void load()} disabled={loading}>
             Làm mới
@@ -191,6 +211,14 @@ export default function AuditLog() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {more != null && (
+          <div className="flex items-center justify-center gap-3 border-t border-line p-3 text-xs text-muted">
+            Đang hiện <span className="num">{rows!.length}</span> bản ghi gần nhất
+            <Button size="sm" loading={moreBusy} onClick={() => void loadMore()}>
+              Tải thêm {limit}
+            </Button>
           </div>
         )}
       </div>

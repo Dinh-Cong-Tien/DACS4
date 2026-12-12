@@ -52,6 +52,8 @@ import { isAdmin, useAuth } from '../store/authStore';
 import { useBroadcast } from '../store/broadcastStore';
 import { useComputers, useRoomNameOf } from '../store/computerStore';
 import { useTerms } from '../store/termsStore';
+import { useConversation } from '../store/conversationStore';
+import { TodoPanel } from '../components/TodoPanel';
 import AdminOverview from './AdminOverview';
 
 /** Độ rộng thanh (chính xác) và nhãn phần trăm (làm tròn, không hiện "0.0%"). */
@@ -96,6 +98,9 @@ function TeacherOverview() {
   const avgRam = avg(withMetrics, (x) => x.latestMetrics!.ramPercent);
   const avgDisk = avg(withMetrics, (x) => x.latestMetrics!.diskPercent);
   const hot = withMetrics.filter((x) => x.latestMetrics!.cpuPercent > 85).length;
+  const handCount = useConversation((s) => s.hands.length);
+  const openResource = useAlerts((s) => s.resource.filter((r) => r.alert.status === 'OPEN').length);
+  const unreadTotal = useConversation((s) => s.unreadTotal);
 
   // Danh sách phòng (số máy online) & nhật ký gần đây – tải lại khi STOMP kết nối lại.
   const refresh = useCallback(async () => {
@@ -138,7 +143,7 @@ function TeacherOverview() {
     <Page>
       <PageHeader
         title="Tổng quan"
-        subtitle="Tình trạng máy trạm, tài nguyên và hoạt động gần đây của phòng máy."
+        subtitle={room?.roomName}
         meta={
           <>
             <Badge tone="accent" size="sm" icon={<Building2 className="h-3 w-3" />}>
@@ -159,17 +164,36 @@ function TeacherOverview() {
         }
       />
 
-      {/* Thẻ số liệu */}
-      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-        <StatCard
-          label="Tổng số máy"
-          value={loaded ? c.total : '—'}
-          icon={<Monitor />}
-          tone="accent"
-          hint={c.total ? `${online}/${c.total} máy đang kết nối` : 'Phòng chưa có máy nào'}
-          onClick={() => navigate('/monitor?status=ALL')}
-          actionLabel="Xem tất cả máy"
+      {/* Việc cần xử lý trước – đọc đầu tiên, trước các thẻ số liệu */}
+      {loaded && (
+        <TodoPanel
+          items={[
+            {
+              key: 'violation',
+              tone: 'crit',
+              count: history.length,
+              text: <><b className="num">{history.length}</b> vi phạm trên <b className="num">{new Set(history.map((h) => h.computerId)).size}</b> máy (từ lúc đăng nhập)</>,
+              to: history.length ? `/exams/${history[0].examId}` : '/exams',
+              action: `Xem ${tm.exam}`,
+            },
+            {
+              key: 'exam-offline',
+              tone: 'crit',
+              count: exam && exam.status === 'ACTIVE' ? c.OFFLINE : 0,
+              text: <><b className="num">{c.OFFLINE}</b> máy mất kết nối trong lúc {tm.exam} đang diễn ra</>,
+              to: '/monitor?status=OFFLINE',
+              action: 'Xem máy',
+            },
+            { key: 'hands', tone: 'warn', count: handCount, text: <><b className="num">{handCount}</b> máy đang giơ tay chờ hỗ trợ</>, to: '/monitor', action: 'Mở giám sát' },
+            { key: 'resource', tone: 'warn', count: openResource, text: <><b className="num">{openResource}</b> cảnh báo tài nguyên đang mở</>, to: '/alerts', action: 'Xem cảnh báo' },
+            { key: 'hot', tone: 'warn', count: hot, text: <><b className="num">{hot}</b> máy CPU trên 85%</>, to: '/monitor?status=ONLINE', action: 'Xem máy' },
+            { key: 'unread', tone: 'info', count: unreadTotal, text: <><b className="num">{unreadTotal}</b> tin nhắn chưa đọc từ sinh viên</>, to: '/monitor', action: 'Mở giám sát' },
+          ]}
         />
+      )}
+
+      {/* UX-11: 4 chỉ số chính (cần hành động); số liệu còn lại gom vào "Chi tiết" */}
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard
           label="Trực tuyến"
           value={loaded ? c.ONLINE : '—'}
@@ -178,15 +202,6 @@ function TeacherOverview() {
           hint={c.ONLINE && avgCpu != null ? `Trung bình CPU ${Math.round(avgCpu)}% · RAM ${Math.round(avgRam ?? 0)}%` : c.total ? 'Không có máy nào sẵn sàng' : 'Phòng chưa có máy nào'}
           onClick={() => navigate('/monitor?status=ONLINE')}
           actionLabel="Lọc máy trực tuyến"
-        />
-        <StatCard
-          label="Ngoại tuyến"
-          value={loaded ? c.OFFLINE : '—'}
-          icon={<WifiOff />}
-          tone="muted"
-          hint={c.OFFLINE ? 'Máy đang tắt hoặc mất kết nối' : 'Tất cả máy đều đang kết nối'}
-          onClick={() => navigate('/monitor?status=OFFLINE')}
-          actionLabel="Lọc máy ngoại tuyến"
         />
         <StatCard
           label="Đang khóa"
@@ -198,31 +213,6 @@ function TeacherOverview() {
           actionLabel="Lọc máy đang khóa"
         />
         <StatCard
-          label="Đang thi"
-          value={loaded ? c.IN_EXAM : '—'}
-          icon={<ClipboardList />}
-          tone={c.IN_EXAM ? 'info' : 'muted'}
-          hint={c.IN_EXAM ? 'Máy đang ở chế độ thi (Kiosk)' : 'Không có máy nào đang thi'}
-          onClick={() => navigate('/monitor?status=IN_EXAM')}
-          actionLabel="Lọc máy đang thi"
-        />
-        <StatCard
-          label={tm.Exam}
-          value={exam ? EXAM_STATUS_LABEL[exam.status] : 'Không có'}
-          icon={<Activity />}
-          tone={exam ? 'ok' : 'muted'}
-          hint={exam ? exam.title : `Tạo hoặc bắt đầu ${tm.exam} mới`}
-          onClick={() => navigate(exam ? `/exams/${exam.id}` : '/exams')}
-          actionLabel={exam ? 'Mở bảng theo dõi' : `Quản lý ${tm.exam}`}
-        />
-        <StatCard
-          label="Trình chiếu"
-          value={broadcasting ? 'Đang trình chiếu' : 'Chưa trình chiếu'}
-          icon={<Radio />}
-          tone={broadcasting ? 'crit' : 'muted'}
-          hint={broadcastHint}
-        />
-        <StatCard
           label="Vi phạm"
           value={history.length}
           icon={<ShieldAlert />}
@@ -231,7 +221,66 @@ function TeacherOverview() {
           onClick={history.length ? () => navigate(`/exams/${history[0].examId}`) : undefined}
           actionLabel={`Xem ${tm.exam} có vi phạm`}
         />
+        <StatCard
+          label="Cảnh báo tài nguyên"
+          value={openResource}
+          icon={<Gauge />}
+          tone={openResource ? 'warn' : 'muted'}
+          hint={openResource ? 'Máy vượt ngưỡng CPU / RAM / ổ đĩa' : 'Không có máy vượt ngưỡng'}
+          onClick={() => navigate('/alerts')}
+          actionLabel="Xem cảnh báo"
+        />
       </div>
+      <details className="group mt-3">
+        <summary className="inline-flex cursor-pointer select-none items-center gap-1 text-xs font-medium text-muted hover:text-ink">
+          <ChevronRight className="h-3.5 w-3.5 transition-transform group-open:rotate-90" /> Chi tiết
+        </summary>
+        <div className="mt-3 grid grid-cols-2 gap-4 xl:grid-cols-5">
+          <StatCard
+            label="Tổng số máy"
+            value={loaded ? c.total : '—'}
+            icon={<Monitor />}
+            tone="accent"
+            hint={c.total ? `${online}/${c.total} máy đang kết nối` : 'Phòng chưa có máy nào'}
+            onClick={() => navigate('/monitor?status=ALL')}
+            actionLabel="Xem tất cả máy"
+          />
+            <StatCard
+            label="Ngoại tuyến"
+            value={loaded ? c.OFFLINE : '—'}
+            icon={<WifiOff />}
+            tone="muted"
+            hint={c.OFFLINE ? 'Máy đang tắt hoặc mất kết nối' : 'Tất cả máy đều đang kết nối'}
+            onClick={() => navigate('/monitor?status=OFFLINE')}
+            actionLabel="Lọc máy ngoại tuyến"
+          />
+            <StatCard
+            label="Đang thi"
+            value={loaded ? c.IN_EXAM : '—'}
+            icon={<ClipboardList />}
+            tone={c.IN_EXAM ? 'info' : 'muted'}
+            hint={c.IN_EXAM ? 'Máy đang ở chế độ thi (Kiosk)' : 'Không có máy nào đang thi'}
+            onClick={() => navigate('/monitor?status=IN_EXAM')}
+            actionLabel="Lọc máy đang thi"
+          />
+            <StatCard
+            label={tm.Exam}
+            value={exam ? EXAM_STATUS_LABEL[exam.status] : 'Không có'}
+            icon={<Activity />}
+            tone={exam ? 'ok' : 'muted'}
+            hint={exam ? exam.title : `Tạo hoặc bắt đầu ${tm.exam} mới`}
+            onClick={() => navigate(exam ? `/exams/${exam.id}` : '/exams')}
+            actionLabel={exam ? 'Mở bảng theo dõi' : `Quản lý ${tm.exam}`}
+          />
+            <StatCard
+            label="Trình chiếu"
+            value={broadcasting ? 'Đang trình chiếu' : 'Chưa trình chiếu'}
+            icon={<Radio />}
+            tone={broadcasting ? 'crit' : 'muted'}
+            hint={broadcastHint}
+          />
+          </div>
+      </details>
 
       {/* Trạng thái phòng máy */}
       <SectionTitle className="mt-8">Trạng thái phòng máy</SectionTitle>
@@ -239,7 +288,7 @@ function TeacherOverview() {
         <Card
           className="lg:col-span-2"
           title="Trạng thái máy trạm"
-          subtitle={`${c.ONLINE}/${c.total} máy trực tuyến${room ? ` · ${room.roomName}` : ''} · bấm vào từng trạng thái để lọc`}
+          subtitle={`${c.ONLINE}/${c.total} trực tuyến`}
           icon={<Monitor className="h-4 w-4" />}
           actions={
             <Button size="sm" variant="ghost" onClick={() => navigate('/monitor')}>
@@ -291,7 +340,7 @@ function TeacherOverview() {
 
         <Card
           title="Vi phạm theo loại"
-          subtitle="Ghi nhận từ lúc đăng nhập"
+          subtitle="Trong phiên đăng nhập này"
           icon={<ShieldAlert className="h-4 w-4" />}
           tone="crit"
           actions={<span className={cx('num text-xl font-semibold', history.length ? 'text-crit' : 'text-muted')}>{history.length}</span>}
@@ -365,7 +414,7 @@ function TeacherOverview() {
           <Card
             className="lg:col-span-2"
             title="Hoạt động gần đây"
-            subtitle="Nhật ký thao tác của mọi tài khoản"
+            subtitle="Mọi tài khoản"
             icon={<Activity className="h-4 w-4" />}
             bodyClassName="p-0"
             actions={
@@ -408,7 +457,7 @@ function TeacherOverview() {
             )}
           </Card>
         ) : (
-          <Card className="lg:col-span-2" title="Các phòng máy" subtitle="Bấm vào một phòng để chuyển sang giám sát" icon={<Building2 className="h-4 w-4" />} bodyClassName="p-0">
+          <Card className="lg:col-span-2" title="Các phòng máy"  icon={<Building2 className="h-4 w-4" />} bodyClassName="p-0">
             <ul className="divide-y divide-line">
               {rooms.map((r) => (
                 <li key={r.id}>
@@ -475,7 +524,7 @@ const RANK = ['text-crit', 'text-warn', 'text-warn'];
 function TopList({ title, icon, list, pick, warnAt = 70, critAt = 85 }: { title: string; icon: ReactNode; list: Computer[]; pick: (c: Computer) => number; warnAt?: number; critAt?: number }) {
   const rows = [...list].sort((a, b) => pick(b) - pick(a)).slice(0, 5);
   return (
-    <Card title={title} subtitle="5 máy cao nhất trong phòng" icon={icon}>
+    <Card title={title} subtitle="Top 5" icon={icon}>
       {!rows.length ? (
         <Empty compact icon={<Monitor />} title="Chưa có máy trực tuyến" />
       ) : (

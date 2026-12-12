@@ -11,52 +11,57 @@ export interface NavItem {
   adminOnly?: boolean;
 }
 
-/** Điều hướng Giảng viên (theo phòng được phân công). */
+/**
+ * Điều hướng Giảng viên – nhóm theo VÒNG ĐỜI BUỔI DẠY (UX-12): việc làm trong buổi → chuẩn bị trước buổi → xem lại sau
+ * buổi → lớp & hệ thống. Trước đây "Điều hành" dồn 6 mục khác giai đoạn vào một nhóm.
+ */
 export const NAV: NavItem[] = [
-  { to: '/overview', label: 'Tổng quan', icon: <LayoutDashboard />, group: 'Giám sát' },
-  { to: '/monitor', label: 'Giám sát phòng máy', icon: <LayoutGrid />, group: 'Giám sát' },
-  { to: '/alerts', label: 'Cảnh báo', icon: <BellRing />, group: 'Giám sát' },
+  { to: '/overview', label: 'Tổng quan', icon: <LayoutDashboard />, group: 'Trong buổi' },
+  { to: '/monitor', label: 'Giám sát phòng máy', icon: <LayoutGrid />, group: 'Trong buổi' },
+  { to: '/alerts', label: 'Cảnh báo', icon: <BellRing />, group: 'Trong buổi' },
   {
     to: '/exams',
     get label() {
       return getTerms().Exam;
     },
     icon: <ClipboardList />,
-    group: 'Điều hành',
+    group: 'Chuẩn bị',
   },
   // v1.17 – ngân hàng câu hỏi (kho riêng + dùng chung), cạnh "Bài kiểm tra".
-  { to: '/question-bank', label: 'Ngân hàng câu hỏi', icon: <Library />, group: 'Điều hành' },
-  { to: '/workspaces', label: 'Bài tập', icon: <FolderKanban />, group: 'Điều hành' },
+  { to: '/question-bank', label: 'Ngân hàng câu hỏi', icon: <Library />, group: 'Chuẩn bị' },
+  { to: '/workspaces', label: 'Bài tập', icon: <FolderKanban />, group: 'Chuẩn bị' },
+  { to: '/schedules', label: 'Hẹn giờ', icon: <AlarmClock />, group: 'Chuẩn bị' },
   {
     to: '/sessions',
     get label() {
       return getTerms().Session;
     },
     icon: <CalendarCheck />,
-    group: 'Điều hành',
+    group: 'Sau buổi',
   },
-  { to: '/schedules', label: 'Hẹn giờ', icon: <AlarmClock />, group: 'Điều hành' },
-  { to: '/history', label: 'Lịch sử lệnh', icon: <ScrollText />, group: 'Điều hành' },
-  { to: '/classes', label: 'Lớp học', icon: <GraduationCap />, group: 'Quản lý' },
-  { to: '/admin', label: 'Quản trị', icon: <UserCog />, group: 'Quản lý', adminOnly: true },
-  { to: '/audit', label: 'Nhật ký hoạt động', icon: <History />, group: 'Hệ thống', adminOnly: true },
-  { to: '/settings', label: 'Cài đặt', icon: <Settings />, group: 'Hệ thống' },
+  { to: '/history', label: 'Lịch sử lệnh', icon: <ScrollText />, group: 'Sau buổi' },
+  { to: '/classes', label: 'Lớp học', icon: <GraduationCap />, group: 'Lớp & hệ thống' },
+  { to: '/admin', label: 'Quản trị', icon: <UserCog />, group: 'Lớp & hệ thống', adminOnly: true },
+  { to: '/audit', label: 'Nhật ký hoạt động', icon: <History />, group: 'Lớp & hệ thống', adminOnly: true },
+  { to: '/settings', label: 'Cài đặt', icon: <Settings />, group: 'Lớp & hệ thống' },
 ];
 
-/** Điều hướng Quản trị viên hệ thống (ROLE_ADMIN): tập trung quản trị hạ tầng, tài khoản, bảo mật & vận hành toàn hệ thống. */
+/**
+ * Điều hướng Quản trị viên (ROLE_ADMIN). UX-12: cùng trang → cùng nhãn ở 2 vai trò; "Lịch sử lệnh" nằm cạnh "Nhật ký hoạt động".
+ */
 export const ADMIN_NAV: NavItem[] = [
-  { to: '/overview', label: 'Tổng quan hệ thống', icon: <LayoutDashboard />, group: 'Toàn hệ thống' },
-  { to: '/admin', label: 'Quản trị hệ thống', icon: <UserCog />, group: 'Toàn hệ thống', adminOnly: true },
-  { to: '/alerts', label: 'Cảnh báo & Bảo mật', icon: <BellRing />, group: 'Toàn hệ thống' },
-  { to: '/audit', label: 'Nhật ký hoạt động', icon: <History />, group: 'Toàn hệ thống', adminOnly: true },
+  { to: '/overview', label: 'Tổng quan', icon: <LayoutDashboard />, group: 'Toàn hệ thống' },
+  { to: '/admin', label: 'Quản trị', icon: <UserCog />, group: 'Toàn hệ thống', adminOnly: true },
+  { to: '/alerts', label: 'Cảnh báo', icon: <BellRing />, group: 'Toàn hệ thống' },
   // Chỉ xem dữ liệu giảng dạy của mọi phòng (phiên, bài kiểm tra, bài tập, lớp) – thao tác do giảng viên thực hiện.
   { to: '/training', label: 'Giám sát đào tạo', icon: <GraduationCap />, group: 'Đào tạo', adminOnly: true },
   // v1.17: ADMIN xem mọi câu hỏi (chỉ đọc).
   { to: '/question-bank', label: 'Ngân hàng câu hỏi', icon: <Library />, group: 'Đào tạo' },
-  { to: '/monitor', label: 'Giám sát máy trạm', icon: <LayoutGrid />, group: 'Hạ tầng & Vận hành' },
-  { to: '/schedules', label: 'Hẹn giờ vận hành', icon: <AlarmClock />, group: 'Hạ tầng & Vận hành' },
-  { to: '/history', label: 'Lịch sử lệnh', icon: <ScrollText />, group: 'Hạ tầng & Vận hành' },
-  { to: '/settings', label: 'Cài đặt hệ thống', icon: <Settings />, group: 'Hệ thống' },
+  { to: '/monitor', label: 'Giám sát phòng máy', icon: <LayoutGrid />, group: 'Vận hành' },
+  { to: '/schedules', label: 'Hẹn giờ', icon: <AlarmClock />, group: 'Vận hành' },
+  { to: '/audit', label: 'Nhật ký hoạt động', icon: <History />, group: 'Nhật ký', adminOnly: true },
+  { to: '/history', label: 'Lịch sử lệnh', icon: <ScrollText />, group: 'Nhật ký' },
+  { to: '/settings', label: 'Cài đặt', icon: <Settings />, group: 'Cài đặt' },
 ];
 
 /** `qbank = false` (Server cũ, 404 /question-bank) → ẩn "Ngân hàng câu hỏi". */

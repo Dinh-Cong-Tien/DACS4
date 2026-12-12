@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type InputHTMLAttri
 import { api } from '../api/endpoints';
 import { apiError } from '../api/http';
 import { mapPasswordError, PASSWORD_MAX, PASSWORD_MIN, passwordStrength, validatePasswordChange, type PasswordErrors, type PasswordField } from '../lib/password';
+import { useAuth } from '../store/authStore';
 import { Button, Modal, cx, toast } from './ui';
 
 function PasswordInput({
@@ -76,7 +77,11 @@ const STRENGTH = [
   { label: 'Mạnh', bar: 'bg-ok' },
 ];
 
-export function ChangePasswordDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+/**
+ * `forced` (FT-01): lần đăng nhập đầu bằng mật khẩu mẫu / mật khẩu do quản trị viên đặt → không đóng được,
+ * chỉ có Đổi mật khẩu hoặc Đăng xuất.
+ */
+export function ChangePasswordDialog({ open, onClose, forced = false }: { open: boolean; onClose: () => void; forced?: boolean }) {
   const uid = useId();
   const formId = `${uid}-form`;
   const [current, setCurrent] = useState('');
@@ -129,7 +134,8 @@ export function ChangePasswordDialog({ open, onClose }: { open: boolean; onClose
     setBusy(true);
     try {
       await api.changePassword(current, next);
-      toast('success', 'Đã đổi mật khẩu', 'Dùng mật khẩu mới từ lần đăng nhập sau. Phiên đang mở vẫn tiếp tục hoạt động.');
+      useAuth.getState().setMustChangePassword(false);
+      toast('success', 'Đã đổi mật khẩu', forced ? 'Từ giờ đăng nhập bằng mật khẩu mới.' : 'Dùng mật khẩu mới từ lần đăng nhập sau. Phiên đang mở vẫn tiếp tục hoạt động.');
       onClose();
     } catch (err) {
       const a = apiError(err);
@@ -149,17 +155,27 @@ export function ChangePasswordDialog({ open, onClose }: { open: boolean; onClose
   return (
     <Modal
       open={open}
-      onClose={() => !busy && onClose()}
+      onClose={() => !busy && !forced && onClose()}
       icon={<KeyRound />}
-      title="Đổi mật khẩu"
-      subtitle="Áp dụng từ lần đăng nhập sau; phiên đang mở vẫn hoạt động tới khi hết hạn."
+      title={forced ? 'Đặt mật khẩu mới' : 'Đổi mật khẩu'}
+      subtitle={
+        forced
+          ? 'Tài khoản đang dùng mật khẩu mặc định hoặc mật khẩu do quản trị viên cấp. Đặt mật khẩu riêng để tiếp tục.'
+          : 'Áp dụng từ lần đăng nhập sau; phiên đang mở vẫn hoạt động tới khi hết hạn.'
+      }
       width="max-w-md"
-      dismissable={!busy}
+      dismissable={!busy && !forced}
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
-            Hủy
-          </Button>
+          {forced ? (
+            <Button onClick={() => useAuth.getState().logout('manual')} disabled={busy}>
+              Đăng xuất
+            </Button>
+          ) : (
+            <Button onClick={onClose} disabled={busy}>
+              Hủy
+            </Button>
+          )}
           <Button type="submit" form={formId} variant="primary" loading={busy} icon={<KeyRound className="h-4 w-4" />}>
             Đổi mật khẩu
           </Button>

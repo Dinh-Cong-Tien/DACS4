@@ -463,7 +463,7 @@ export function ClassAttendanceTab({
                     {shortDate(s.startedAt)}
                     {/* Nhiều buổi cùng ngày → thêm giờ bắt đầu để phân biệt cột */}
                     {sameDayCount(data.sessions, s.startedAt) > 1 && (
-                      <span className="block text-[10px] font-normal text-muted">{fmtTime(s.startedAt).slice(0, 5)}</span>
+                      <span className="block text-[11px] font-normal text-muted">{fmtTime(s.startedAt).slice(0, 5)}</span>
                     )}
                   </th>
                 ))}

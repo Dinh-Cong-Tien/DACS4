@@ -46,8 +46,8 @@
   --accent: 14 116 184;
   --accent-strong: 10 94 152;
   --accent-ink: 255 255 255;
-  --ok: 0 145 90;
-  --warn: 196 120 10;
+  --ok: 0 125 78; /* 5.2:1 trên trắng (trước 0 145 90 = 4.0:1 – trượt AA) */
+  --warn: 160 92 0; /* 5.2:1 trên trắng (trước 196 120 10 = 3.5:1 – trượt AA) */
   --crit: 214 40 70;
   --info: 80 90 220;
   --shadow: 17 24 39;
@@ -57,6 +57,24 @@
   --series-2: 235 104 52;
   --series-3: 0 160 100;
   color-scheme: light;
+}
+
+/* FT-10: tương phản cao – chữ phụ gần bằng chữ chính, viền rõ, vòng focus dày (WCAG 1.4.11 / 2.4.7). */
+[data-theme='dark'][data-contrast] {
+  --muted: 196 204 216;
+  --line: 92 104 122;
+  --line-strong: 140 152 170;
+  --ink: 248 250 252;
+}
+[data-theme='light'][data-contrast] {
+  --muted: 40 52 64;
+  --line: 120 134 148;
+  --line-strong: 70 84 98;
+  --ink: 0 0 0;
+}
+[data-contrast] :focus-visible {
+  outline-width: 3px;
+  outline-offset: 3px;
 }
 
 /* ===== Base ===== */

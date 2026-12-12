@@ -33,7 +33,7 @@ contextBridge.exposeInMainWorld('labmaster', {
   clipboardReadText: () => ipcRenderer.invoke('labmaster:clipboard-read-text'),
   clipboardWriteText: (text: string) => ipcRenderer.invoke('labmaster:clipboard-write-text', text),
   /** v1.6 F4: in trang hiện tại ra PDF (printToPDF) + hộp thoại lưu. */
-  saveReportPdf: (defaultFileName: string) => ipcRenderer.invoke('report:pdf', defaultFileName),
+  saveReportPdf: (defaultFileName: string, kind?: 'session' | 'exam') => ipcRenderer.invoke('report:pdf', defaultFileName, kind ?? 'session'),
   /** v1.10: bài tập thực hành – chọn thư mục / file zip đề, lưu toàn bộ bài nộp (giải nén submissions.zip ở main). */
   workspacePickFolder: () => ipcRenderer.invoke('workspace-pick-folder'),
   workspacePickZip: () => ipcRenderer.invoke('workspace-pick-zip'),

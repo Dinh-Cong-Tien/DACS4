@@ -307,13 +307,17 @@ ipcMain.handle('labmaster:clipboard-write-text', (_e, text: unknown) => {
 
 // v1.6 F4: xuất báo cáo buổi học ra PDF – in chính trang đang mở (CSS @media print chỉ giữ bản in A4 `.print-root`)
 // rồi hỏi nơi lưu. Trả { saved, path } cho renderer; hủy hộp thoại → saved=false.
-const PDF_FOOTER =
+// FT-08: dùng chung cho báo cáo bài kiểm tra (kind = 'exam').
+const PDF_KIND = { session: 'Báo cáo buổi học', exam: 'Báo cáo bài kiểm tra' } as const;
+const pdfFooter = (label: string) =>
   '<div style="width:100%;font-family:Segoe UI,Arial,sans-serif;font-size:8px;color:#666;padding:0 12mm;display:flex;justify-content:space-between">' +
-  '<span>Hybrid LabMaster – Báo cáo buổi học</span>' +
+  `<span>Hybrid LabMaster – ${label}</span>` +
   '<span>Trang <span class="pageNumber"></span>/<span class="totalPages"></span></span></div>';
 
-ipcMain.handle('report:pdf', async (e, defaultFileName: unknown) => {
-  const name = typeof defaultFileName === 'string' && /^[\w.\- ()]{1,120}\.pdf$/.test(defaultFileName) ? defaultFileName : 'BaoCao_BuoiHoc.pdf';
+ipcMain.handle('report:pdf', async (e, defaultFileName: unknown, kindArg: unknown) => {
+  const kind: keyof typeof PDF_KIND = kindArg === 'exam' ? 'exam' : 'session';
+  const fallback = kind === 'exam' ? 'BaoCao_BaiKiemTra.pdf' : 'BaoCao_BuoiHoc.pdf';
+  const name = typeof defaultFileName === 'string' && /^[\w.\- ()]{1,120}\.pdf$/.test(defaultFileName) ? defaultFileName : fallback;
   const data = await e.sender.printToPDF({
     pageSize: 'A4',
     printBackground: true,
@@ -322,11 +326,11 @@ ipcMain.handle('report:pdf', async (e, defaultFileName: unknown) => {
     // Chân trang "Trang x/y" (vẽ trong lề dưới của @page; template cần font-size tường minh, mặc định là 0).
     displayHeaderFooter: true,
     headerTemplate: '<span></span>',
-    footerTemplate: PDF_FOOTER,
+    footerTemplate: pdfFooter(PDF_KIND[kind]),
   });
   const owner = BrowserWindow.fromWebContents(e.sender) ?? win;
   const opts = {
-    title: 'Lưu báo cáo buổi học (PDF)',
+    title: `Lưu ${PDF_KIND[kind].toLowerCase()} (PDF)`,
     defaultPath: path.join(app.getPath('documents'), name),
     filters: [{ name: 'PDF', extensions: ['pdf'] }],
   };

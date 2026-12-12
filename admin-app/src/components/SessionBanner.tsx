@@ -14,7 +14,30 @@ import { useComputers } from '../store/computerStore';
 import { applySessionEvent, useRoomExtras } from '../store/roomExtrasStore';
 import { useTerms } from '../store/termsStore';
 import type { ClassGroup } from '../api/types';
-import { Button, ConfirmDialog, Modal, toast } from './ui';
+import { useAuth } from '../store/authStore';
+import { END_LOCK_MESSAGE, loadScript, runSteps, saveScript, summarizeSteps, type SessionScript } from '../lib/sessionScript';
+import { Button, Modal, cx, toast } from './ui';
+
+/** Lỗi API → Error có câu tiếng Việt (runSteps ghi lại message). */
+const viaApi = async <T,>(p: Promise<T>): Promise<T> => {
+  try {
+    return await p;
+  } catch (e) {
+    throw new Error(errorMessage(e));
+  }
+};
+
+function Check({ checked, onChange, children, hint, disabled }: { checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode; hint?: React.ReactNode; disabled?: boolean }) {
+  return (
+    <label className={cx('flex items-start gap-2.5 py-1 text-sm', disabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer')}>
+      <input type="checkbox" className="mt-[3px]" disabled={disabled} checked={checked && !disabled} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        {children}
+        {hint && <span className="block text-xs text-muted">{hint}</span>}
+      </span>
+    </label>
+  );
+}
 import { RoomCodeChip, WaitingRoomButton } from './WaitingRoom';
 
 export function StartSessionDialog({ open, onClose, roomId }: { open: boolean; onClose: () => void; roomId: number }) {
@@ -27,8 +50,12 @@ export function StartSessionDialog({ open, onClose, roomId }: { open: boolean; o
   /** v1.8: lớp của người đang đăng nhập; null = đang tải / Server chưa hỗ trợ (ẩn ô chọn lớp). */
   const [classes, setClasses] = useState<ClassGroup[] | null>(null);
   const [classId, setClassId] = useState<number | null>(null);
+  const userId = useAuth((s) => s.user?.id);
+  const [script, setScript] = useState<SessionScript>(() => loadScript(userId));
+  const setStart = (p: Partial<SessionScript['start']>) => setScript((s) => ({ ...s, start: { ...s.start, ...p } }));
   if (open && !seeded) {
     setSeeded(true);
+    setScript(loadScript(userId));
     setTitle(suggestSessionTitle(roomName));
     setErr(null);
     setClassId(null);
@@ -54,11 +81,20 @@ export function StartSessionDialog({ open, onClose, roomId }: { open: boolean; o
     try {
       const s = await api.startSession(roomId, t, classId);
       applySessionEvent(roomId, { active: true, session: s, presentCount: s.presentCount ?? 0, totalComputers: s.totalComputers ?? undefined });
-      toast(
-        'success',
-        `Đã bắt đầu ${tm.session}`,
-        s.roomCode ? `“${s.title}” – mã phòng ${formatRoomCode(s.roomCode)}. Các máy đang trực tuyến đã được điểm danh.` : `“${s.title}” – các máy đang trực tuyến đã được điểm danh.`,
-      );
+      saveScript(userId, script);
+      // FT-06: các bước tự động sau khi mở buổi
+      const ids = useComputers.getState().order;
+      const steps = await runSteps([
+        ...(script.start.unlockAll && ids.length
+          ? [{ label: 'Mở khóa cả phòng', run: async () => `${(await viaApi(api.command(ids, 'UNLOCK_SCREEN'))).dispatched.length} máy` }]
+          : []),
+        ...(script.start.blockApps && script.start.blockList.length
+          ? [{ label: 'Bật chặn ứng dụng', run: async () => void (await viaApi(api.saveAppPolicy(roomId, { mode: 'BLACKLIST', processes: script.start.blockList, message: null }))) }]
+          : []),
+      ]);
+      const sum = summarizeSteps(steps);
+      const base = s.roomCode ? `“${s.title}” – mã phòng ${formatRoomCode(s.roomCode)}. Các máy đang trực tuyến đã được điểm danh.` : `“${s.title}” – các máy đang trực tuyến đã được điểm danh.`;
+      toast(sum.ok ? 'success' : 'warning', `Đã bắt đầu ${tm.session}`, sum.body ? `${base} ${sum.body}.` : base);
       onClose();
     } catch (e) {
       setErr(errorMessage(e));
@@ -127,6 +163,20 @@ export function StartSessionDialog({ open, onClose, roomId }: { open: boolean; o
             </p>
           </>
         )}
+        <fieldset className="mt-4 rounded-xl border border-line px-3.5 py-2.5">
+          <legend className="px-1 text-xs font-semibold">Làm luôn khi bắt đầu</legend>
+          <Check checked={script.start.unlockAll} onChange={(v) => setStart({ unlockAll: v })}>
+            Mở khóa cả phòng
+          </Check>
+          <Check
+            checked={script.start.blockApps}
+            onChange={(v) => setStart({ blockApps: v })}
+            hint={script.start.blockList.length ? `Chặn: ${script.start.blockList.slice(0, 5).join(', ')}${script.start.blockList.length > 5 ? ` và ${script.start.blockList.length - 5} ứng dụng khác` : ''}` : 'Danh sách trống'}
+          >
+            Chặn mạng xã hội / game
+          </Check>
+          <p className="mt-1 text-xs text-muted">Lựa chọn được nhớ cho tài khoản của bạn.</p>
+        </fieldset>
         {err && <p className="mt-2 text-sm text-crit">{err}</p>}
         <p className="mt-3 text-xs leading-relaxed text-muted">
           Hệ thống tự điểm danh theo máy và tài khoản Windows đang đăng nhập: máy vào sau 15 phút tính là <b className="text-ink">Trễ</b>, máy không
@@ -152,6 +202,13 @@ export function SessionBanner() {
   const [starting, setStarting] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [ending, setEnding] = useState(false);
+  const userId = useAuth((s) => s.user?.id);
+  const policy = useRoomExtras((s) => s.policy);
+  const [script, setScript] = useState<SessionScript>(() => loadScript(userId));
+  const setEnd = (p: Partial<SessionScript['end']>) => setScript((s) => ({ ...s, end: { ...s.end, ...p } }));
+  useEffect(() => {
+    if (confirmEnd) setScript(loadScript(userId));
+  }, [confirmEnd, userId]);
 
   if (roomId == null || !loaded || unsupported) return null;
 
@@ -159,10 +216,34 @@ export function SessionBanner() {
     if (!session) return;
     setEnding(true);
     try {
+      saveScript(userId, script);
+      // FT-06: thu bài, khóa máy, tắt chặn ứng dụng TRƯỚC khi đóng buổi (lệnh khóa còn được ghi vào báo cáo buổi)
+      const ids = useComputers.getState().order;
+      const steps = await runSteps([
+        ...(script.end.collectWorkspaces
+          ? [
+              {
+                label: 'Thu bài tập',
+                run: async () => {
+                  const running = (await viaApi(api.workspaces(roomId))).filter((w) => w.status === 'RUNNING');
+                  for (const w of running) await viaApi(api.collectWorkspace(w.id));
+                  return running.length ? `${running.length} bài` : 'không có bài đang chạy';
+                },
+              },
+            ]
+          : []),
+        ...(script.end.lockAll && ids.length
+          ? [{ label: 'Khóa cả phòng', run: async () => `${(await viaApi(api.command(ids, 'LOCK_SCREEN', END_LOCK_MESSAGE))).dispatched.length} máy` }]
+          : []),
+        ...(script.end.policyOff && policy && policy.mode !== 'OFF'
+          ? [{ label: 'Tắt chặn ứng dụng', run: async () => void (await viaApi(api.saveAppPolicy(roomId, { mode: 'OFF', processes: policy.processes, message: policy.message }))) }]
+          : []),
+      ]);
       await api.endSession(session.id);
       applySessionEvent(roomId, { active: false, session: null, presentCount: 0 });
       setConfirmEnd(false);
-      toast('success', `Đã kết thúc ${tm.session}`, 'Đang mở báo cáo tổng kết.');
+      const sum = summarizeSteps(steps);
+      toast(sum.ok ? 'success' : 'warning', `Đã kết thúc ${tm.session}`, sum.body ? `${sum.body}. Đang mở báo cáo tổng kết.` : 'Đang mở báo cáo tổng kết.');
       navigate(`/sessions/${session.id}`);
     } catch (e) {
       toast('error', `Không kết thúc được ${tm.session}`, errorMessage(e));
@@ -183,7 +264,7 @@ export function SessionBanner() {
           <Link to="/sessions" className="link text-xs" title={`Xem danh sách và báo cáo các ${tm.session} đã kết thúc`}>
             Các {tm.session} trước
           </Link>
-          <Button size="sm" variant="soft" icon={<CirclePlay className="h-3.5 w-3.5" />} onClick={() => setStarting(true)}>
+          <Button size="sm" variant="soft" data-tour="session" icon={<CirclePlay className="h-3.5 w-3.5" />} onClick={() => setStarting(true)}>
             Bắt đầu {tm.session}
           </Button>
         </div>
@@ -225,17 +306,48 @@ export function SessionBanner() {
           Kết thúc {tm.session}
         </Button>
       </div>
-      <ConfirmDialog
+      <Modal
         open={confirmEnd}
+        onClose={() => !ending && setConfirmEnd(false)}
+        dismissable={!ending}
         title={`Kết thúc ${tm.session}?`}
-        confirmText="Kết thúc & xem báo cáo"
-        loading={ending}
-        onCancel={() => setConfirmEnd(false)}
-        onConfirm={() => void end()}
+        subtitle={`“${session.title}”`}
+        icon={<Square />}
+        tone="crit"
+        width="max-w-md"
+        footer={
+          <>
+            <Button onClick={() => setConfirmEnd(false)} disabled={ending}>
+              Hủy
+            </Button>
+            <Button variant="danger" loading={ending} onClick={() => void end()}>
+              Kết thúc & xem báo cáo
+            </Button>
+          </>
+        }
       >
-        {tm.Session} <b>“{session.title}”</b> sẽ được đóng và thời gian trực tuyến của các máy được chốt lại. Sau đó báo cáo tổng kết (điểm danh, cảnh báo,
-        vi phạm, ứng dụng bị chặn, lệnh đã gửi) sẽ mở để bạn xuất Excel / PDF.
-      </ConfirmDialog>
+        <p className="text-sm text-ink/90">
+          Thời gian trực tuyến của các máy được chốt lại, sau đó báo cáo tổng kết mở ra để xuất Excel / PDF.
+        </p>
+        <fieldset className="mt-4 rounded-xl border border-line px-3.5 py-2.5">
+          <legend className="px-1 text-xs font-semibold">Làm luôn trước khi kết thúc</legend>
+          <Check checked={script.end.collectWorkspaces} onChange={(v) => setEnd({ collectWorkspaces: v })}>
+            Thu các bài tập đang chạy
+          </Check>
+          <Check checked={script.end.lockAll} onChange={(v) => setEnd({ lockAll: v })} hint={`Màn hình hiện “${END_LOCK_MESSAGE}”`}>
+            Khóa cả phòng
+          </Check>
+          <Check
+            checked={script.end.policyOff}
+            disabled={!policy || policy.mode === 'OFF'}
+            onChange={(v) => setEnd({ policyOff: v })}
+            hint={policy && policy.mode !== 'OFF' ? undefined : 'Phòng đang không chặn ứng dụng'}
+          >
+            Tắt chặn ứng dụng
+          </Check>
+          <p className="mt-1 text-xs text-muted">Lựa chọn được nhớ cho tài khoản của bạn.</p>
+        </fieldset>
+      </Modal>
     </>
   );
 }

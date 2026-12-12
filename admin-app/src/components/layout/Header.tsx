@@ -128,7 +128,7 @@ function AlertBell() {
       >
         <Bell className="h-[17px] w-[17px]" />
         {unread > 0 && (
-          <span className="num absolute -right-0.5 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-crit px-1 text-[10px] font-semibold leading-none text-white ring-2 ring-surface">
+          <span className="num absolute -right-0.5 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-crit px-1 text-[11px] font-semibold leading-none text-white ring-2 ring-surface">
             {unread > 99 ? '99+' : unread}
           </span>
         )}
@@ -323,7 +323,7 @@ export function Header() {
     <header className="relative z-20 flex h-12 shrink-0 items-center gap-3 border-b border-line bg-surface px-5 lg:px-7">
       <nav className="flex min-w-0 items-center gap-2 text-sm" aria-label="Breadcrumb">
         {admin && (
-          <span className="hidden rounded-md border border-accent/30 bg-accent/[0.1] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent sm:inline-flex">
+          <span className="hidden rounded-md border border-accent/30 bg-accent/[0.1] px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-accent sm:inline-flex">
             Admin
           </span>
         )}
@@ -350,6 +350,15 @@ export function Header() {
       </nav>
 
       <div className="ml-auto flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))}
+          className="mr-1 hidden h-8 items-center gap-2 rounded-lg border border-line px-2.5 text-xs text-muted transition-colors hover:border-line-strong hover:text-ink md:inline-flex"
+          title="Bảng lệnh nhanh: chuyển trang, khóa / mở khóa máy… bằng bàn phím"
+        >
+          Lệnh nhanh
+          <kbd className="rounded border border-line px-1 font-mono text-[11px]">Ctrl K</kbd>
+        </button>
         <ConnectionPill />
         <ThemeMenu />
         {!admin && <MessagesButton />}

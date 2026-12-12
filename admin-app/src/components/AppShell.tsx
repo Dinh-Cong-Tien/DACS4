@@ -1,4 +1,4 @@
-import { WifiOff } from 'lucide-react';
+import { Database, RotateCw, WifiOff } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { api } from '../api/endpoints';
@@ -8,7 +8,8 @@ import { initRoomAccess, refreshAccess } from '../lib/accessSync';
 import { emitComputerEvent, failSafeNotice, type ComputerEvent } from '../lib/computerEvents';
 import { noRoomState } from '../lib/roomAccess';
 import { usbNotice } from '../lib/usb';
-import { loadSettings, saveSettings } from '../lib/settings';
+import { loadSettings, rememberPage, saveSettings } from '../lib/settings';
+import { navFor } from './layout/nav';
 import type { ResourceAlertEvent } from '../api/types';
 import { useAlerts } from '../store/alertStore';
 import { isAdmin, useAuth } from '../store/authStore';
@@ -28,6 +29,9 @@ import { Sidebar } from './layout/Sidebar';
 import { MessageReceipts } from './MessageReceipts';
 import { WakeTracker } from './WakeTracker';
 import { NoRoomAssigned } from './NoRoomAssigned';
+import { ChangePasswordDialog } from './ChangePasswordDialog';
+import { CommandPalette } from './CommandPalette';
+import { dbHealthNotice } from '../lib/connectionStatus';
 import { toast } from './ui';
 
 function ConnectionBanner() {
@@ -38,28 +42,71 @@ function ConnectionBanner() {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, [state]);
-  // Server tắt ngay từ lúc mở app: trạng thái kẹt ở "connecting" → sau 4 giây cũng báo mất kết nối.
-  const stuck = state === 'reconnecting' || (state === 'connecting' && now - since > 4000);
-  if (!stuck) return null;
+  // FT-13: CSDL (Neon ở xa) – hỏi 30 giây/lần khi realtime đang nối; Server cũ không có /system/health → bỏ qua.
+  const [db, setDb] = useState<{ db: string; dbLatencyMs?: number } | null>(null);
+  useEffect(() => {
+    if (state !== 'connected') return;
+    let alive = true;
+    let unsupported = false;
+    const poll = () => {
+      if (unsupported) return;
+      api
+        .health()
+        .then((h) => alive && setDb(h))
+        .catch((e) => {
+          if (e?.response?.status === 404) unsupported = true;
+          else if (alive) setDb({ db: 'DOWN' });
+        });
+    };
+    poll();
+    const t = setInterval(poll, 30_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [state]);
+  // Chập chờn < 5 giây (đổi Wi-Fi, Server khởi động lại nhanh) → không báo, tránh nhấp nháy.
+  const stuck = (state === 'reconnecting' || state === 'connecting') && now - since > 5000;
+  const dbNotice = state === 'connected' ? dbHealthNotice(db) : null;
+  if (!stuck && !dbNotice) return null;
+  if (!stuck && dbNotice) {
+    return (
+      <div className="flex h-8 shrink-0 items-center gap-2.5 border-b border-warn/30 bg-warn/[0.09] px-5 text-xs text-warn lg:px-7" role="status">
+        <Database className="h-3.5 w-3.5" />
+        <span className="font-medium">{dbNotice}</span>
+      </div>
+    );
+  }
   const secs = Math.max(0, Math.round((now - since) / 1000));
   return (
-    <div className="flex h-8 shrink-0 items-center gap-2.5 border-b border-warn/30 bg-warn/[0.09] px-5 text-xs text-warn lg:px-7" role="status">
+    <div className="flex h-9 shrink-0 items-center gap-2.5 border-b border-crit/30 bg-crit/[0.08] px-5 text-xs text-crit lg:px-7" role="alert">
       <WifiOff className="h-3.5 w-3.5" />
-      <span className="font-medium">Mất kết nối tới máy chủ, đang thử lại...</span>
+      <span className="font-medium">Mất kết nối tới máy chủ</span>
       <span className="text-ink/70">
-        (<span className="num">{secs}</span> giây) · Dữ liệu trên màn hình có thể chưa cập nhật.
+        <span className="num">{secs}</span> giây · tự thử lại mỗi 3 giây · số liệu trên màn hình đang dừng ở lúc mất kết nối
       </span>
+      <button
+        type="button"
+        onClick={() => realtime.retryNow()}
+        className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-crit/40 px-2 py-0.5 font-medium hover:bg-crit/10"
+      >
+        <RotateCw className="h-3 w-3" />
+        Thử lại ngay
+      </button>
     </div>
   );
 }
 
 export default function AppShell() {
   const token = useAuth((s) => s.token)!;
+  const mustChangePassword = useAuth((s) => s.mustChangePassword);
   const roomId = useComputers((s) => s.roomId);
   const roomsLoaded = useComputers((s) => s.roomsLoaded);
   const roomCount = useComputers((s) => s.rooms.length);
   const admin = isAdmin(useAuth((s) => s.user));
   const { pathname } = useLocation();
+  // FT-09: nhớ trang đang mở (chỉ trang trên thanh bên – trang chi tiết có thể không còn tồn tại lần sau)
+  useEffect(() => rememberPage(admin, pathname, navFor(admin).map((n) => n.to)), [admin, pathname]);
   const noRoom = noRoomState(pathname, admin, roomsLoaded, roomCount);
   const [collapsed, setCollapsed] = useState(() => loadSettings().sidebarCollapsed);
   const toggleCollapse = useCallback(() => {
@@ -181,6 +228,8 @@ export default function AppShell() {
       </div>
       <AlertStack />
       <ClassroomActionHost />
+      <ChangePasswordDialog open={mustChangePassword} forced onClose={() => {}} />
+      {!mustChangePassword && <CommandPalette />}
       {!admin && <MessagesDrawer />}
       {/* v1.7: bảng theo dõi góc dưới trái (bật máy, đã xem tin nhắn) */}
       <div className="pointer-events-none fixed bottom-5 left-5 z-[55] flex flex-col gap-2.5">

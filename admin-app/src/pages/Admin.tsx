@@ -58,7 +58,7 @@ export default function Admin() {
   const setTab = (next: Tab) => setParams(next === 'users' ? {} : { tab: next }, { replace: true });
   return (
     <Page wide>
-      <PageHeader title="Quản trị hệ thống" subtitle="Quản lý tập trung tài khoản, ma trận phân quyền, phòng máy và toàn bộ máy trạm. Mọi thay đổi đều được ghi nhật ký." />
+      <PageHeader title="Quản trị hệ thống" subtitle="Tài khoản, phân quyền, phòng máy và máy trạm." />
       <div className="card overflow-hidden">
         <Tabs
           className="px-3"
@@ -673,7 +673,7 @@ function AssignRoomsModal({ user, rooms, onClose, onSaved }: { user: AdminUser; 
       onClose={onClose}
       dismissable={!busy}
       title={`Phân công phòng cho ${user.username}`}
-      subtitle={`${user.fullName} chỉ thấy và điều khiển các phòng được chọn. Thu hồi có hiệu lực ngay: ngắt điều khiển từ xa và dừng xem màn hình của phòng bị thu hồi.`}
+      subtitle={`${user.fullName} chỉ truy cập được các phòng đã chọn. Thu hồi có hiệu lực ngay.`}
       icon={<Users />}
       width="max-w-lg"
       footer={
@@ -779,7 +779,7 @@ function AccessMatrixTab() {
                 {rooms.map((r) => (
                   <th key={r.id} className="min-w-[140px] text-center">
                     <div className="truncate font-semibold">{r.roomName}</div>
-                    <div className="num text-[10px] font-normal text-muted">{r.computerCount} máy</div>
+                    <div className="num text-[11px] font-normal text-muted">{r.computerCount} máy</div>
                   </th>
                 ))}
                 <th className="w-28 text-right">Tổng phòng</th>

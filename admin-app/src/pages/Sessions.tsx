@@ -72,7 +72,7 @@ export default function Sessions() {
     <Page>
       <PageHeader
         title={tm.Session}
-        subtitle={`${room?.roomName ?? '—'} · Điểm danh tự động theo máy và tài khoản Windows; báo cáo tổng kết xuất được Excel / PDF.`}
+        subtitle={room?.roomName ?? '—'}
         meta={
           list &&
           split && (
@@ -97,7 +97,7 @@ export default function Sessions() {
           Không làm mới được danh sách {tm.session}: {refreshError}
         </Callout>
       )}
-      <Card title={`Danh sách ${tm.session}`} subtitle="Mới nhất ở trên · bấm vào một dòng để mở báo cáo điểm danh" icon={<CalendarCheck className="h-4 w-4" />} bodyClassName="p-0"
+      <Card title={`Danh sách ${tm.session}`}  icon={<CalendarCheck className="h-4 w-4" />} bodyClassName="p-0"
         actions={split && <EmptySessionsToggle count={split.emptyCount} show={showEmpty} onChange={setShowEmpty} />}>
         {error && !list ? (
           <ErrorState title={`Không tải được danh sách ${tm.session}`} message={error} onRetry={() => void load()} />

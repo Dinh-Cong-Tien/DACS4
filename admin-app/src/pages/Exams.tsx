@@ -102,7 +102,7 @@ export default function Exams() {
     <Page>
       <PageHeader
         title={tm.Exam}
-        subtitle={`${room?.roomName ?? '—'} · Mỗi phòng chỉ diễn ra một ${tm.exam} tại một thời điểm. Đáp án không bao giờ gửi xuống máy ${tm.user}.`}
+        subtitle={room?.roomName ?? '—'}
         meta={
           list && (
             <>
@@ -135,7 +135,7 @@ export default function Exams() {
         }
       />
 
-      <Card title={`Danh sách ${tm.exam}`} subtitle="Bấm vào một dòng để mở bảng theo dõi và kết quả" icon={<ClipboardList className="h-4 w-4" />} bodyClassName="p-0">
+      <Card title={`Danh sách ${tm.exam}`}  icon={<ClipboardList className="h-4 w-4" />} bodyClassName="p-0">
         {error && !list ? (
           <ErrorState title={`Không tải được danh sách ${tm.exam}`} message={error} onRetry={() => void load()} />
         ) : !list ? (

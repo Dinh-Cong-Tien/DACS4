@@ -72,6 +72,8 @@ Không thuộc `TEACHING` (ADMIN vẫn gọi): `POST /computers/commands` với 
 ```
 JWT HS256, claims: `sub` = username, `uid`, `role`, `exp` (theo `JWT_EXPIRATION_HOURS`). Ghi `audit_logs` action `LOGIN`.
 
+**FT-01 (v1.20):** thêm `"mustChangePassword": true|false` (cũng có trong 1.2). `true` khi tài khoản còn dùng mật khẩu mẫu công khai `Password@123` hoặc vừa được quản trị viên tạo / đặt lại mật khẩu (danh sách id lưu ở `system_settings` key `password_change_required`, không thêm cột vào `users`). Admin App mở hộp "Đặt mật khẩu mới" không đóng được (chỉ Đổi mật khẩu / Đăng xuất); `POST /auth/change-password` thành công → xóa cờ. Server không chặn API khác dựa trên cờ này (app điện thoại và công cụ thử nghiệm vẫn đăng nhập được).
+
 ### 1.2 `GET /api/v1/auth/me` — ANY
 Trả về object `user` như trên (dùng để kiểm tra token còn hạn khi mở app), **v1.5** thêm:
 ```json
@@ -321,13 +323,14 @@ Bài nộp đến sau khi `FINISHED` → `EXAM_RESULT.status = EXAM_NOT_ACTIVE`.
 
 ## 5. NHẬT KÝ KIỂM TOÁN
 
-### 5.1 `GET /api/v1/audit-logs?limit=100` — ADMIN
+### 5.1 `GET /api/v1/audit-logs?limit=100&page=0` — ADMIN
+**FT-12 (v1.20):** `page` (mặc định 0 = mới nhất) để Admin App "Tải thêm" theo trang cùng `limit`; số âm → 0.
 ```json
 [ { "id": 51, "username": "teacher", "action": "LOCK_SCREEN", "targetComputerId": 5, "targetComputerName": "LAB01-PC05", "details": null, "createdAt": "2026-11-20T09:30:00" } ]
 ```
 `user_id` NULL (thao tác tự động, vd. hẹn giờ kết thúc ca thi) → `username = "system"`.
 
-### 5.2 `GET /api/v1/commands/history?computerId=&limit=100` — ANY (v1.3)
+### 5.2 `GET /api/v1/commands/history?computerId=&limit=100&page=0` — ANY (v1.3; `page` từ v1.20 – như 5.1)
 Lịch sử lệnh điều khiển, đọc từ `audit_logs`, **chỉ** các action: `LOCK_SCREEN`, `UNLOCK_SCREEN`, `REBOOT`, `SHUTDOWN`, `SEND_MESSAGE`, `WAKE_ON_LAN`, `KILL_PROCESS`, `REMOTE_START`, `REMOTE_STOP`, `BROADCAST_START`, `BROADCAST_STOP`, `START_EXAM`, `END_EXAM`.
 - `ROLE_TEACHER` chỉ thấy lệnh **của chính mình**; `ROLE_ADMIN` thấy tất cả (kể cả `END_EXAM` tự động – `username = "system"`).
 - `computerId` (tùy chọn) lọc theo `target_computer_id` (lệnh theo phòng như `START_EXAM`, `BROADCAST_*` có `targetComputerId = null` nên không xuất hiện khi lọc theo máy).
@@ -511,6 +514,9 @@ Hệ thống không cố định "giảng viên / sinh viên": cơ chế vận h
 
 ### 13.1 `GET /api/v1/system/terminology` — ANY
 → `{ "preset": "EDUCATION", "manager": "giảng viên", "user": "sinh viên", "session": "buổi học", "exam": "ca thi", "userCode": "mã sinh viên" }`. Admin App gọi khi đăng nhập và mỗi lần kết nối lại realtime.
+
+### 13.3 `GET /api/v1/system/health` — ANY (FT-13, v1.20)
+→ `{ "db": "UP" | "DOWN" | "UNKNOWN", "dbLatencyMs": 42 }` – chạy `SELECT 1` (hết giờ 5 s) và đo thời gian. Admin App hỏi 30 s/lần khi realtime đang nối; `DOWN` hoặc ≥ 1500 ms → dòng báo dưới thanh đầu trang. Server cũ (404) → app bỏ qua.
 
 ### 13.2 `PUT /api/v1/system/terminology` — ADMIN
 Body `{ "preset": "ENTERPRISE" }` (bộ có sẵn – các trường khác bị bỏ qua) hoặc `{ "preset": "CUSTOM", "manager": "…", "user": "…", "session": "…", "exam": "…", "userCode": "…" }`. Sai → 400; không phải ADMIN → 403. Thành công: lưu DB, audit `UPDATE_TERMINOLOGY`, gửi `0x0070 SET_TERMS` tới mọi máy đang kết nối (`docs/01`), trả bộ đã lưu. Thông báo lỗi / kết quả của Server (vd. "Phòng đang có buổi học khác", "Đã bắt đầu ca thi: gửi đề…") cũng dùng bộ từ hiện hành.

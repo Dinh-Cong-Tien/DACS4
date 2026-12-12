@@ -1,19 +1,21 @@
-import { AppWindow, ClipboardList, FileUp, Gauge, LayoutGrid, Lock, LogOut, Map as MapIcon, MessageSquareText, Monitor, Power, RotateCcw, Search, Unlock, X, Zap } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppWindow, Cast, ChevronUp, ClipboardList, FileUp, Gauge, LayoutGrid, Lock, LogOut, Map as MapIcon, MessageSquareText, Monitor, MoreHorizontal, Power, RotateCcw, Search, Unlock, X, Zap } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useBroadcast } from '../store/broadcastStore';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { CommandType, Computer, ComputerStatus } from '../api/types';
 import { BroadcastButton, BroadcastSelectedButton, ShowcaseDialog } from '../components/BroadcastControl';
 import { CommandDialog, MessageDialog, wakeComputers } from '../components/CommandDialogs';
 import { openLaunch, openSendFile } from '../components/ClassroomActionDialogs';
-import { HandsPanel } from '../components/Conversation';
+import { AttentionQueue } from '../components/AttentionQueue';
+import { OnboardingTour } from '../components/OnboardingTour';
 import { EmptyRoomGuide } from '../components/EmptyRoomGuide';
-import { ComputerCard, isLockOn } from '../components/ComputerCard';
+import { ComputerCard, MenuItem, isLockOn } from '../components/ComputerCard';
 import { AppBlocksButton, FocusModeButton } from '../components/FocusMode';
 import { ProcessModal } from '../components/ProcessModal';
 import { SeatMap } from '../components/SeatMap';
 import { SessionBanner } from '../components/SessionBanner';
 import { RemoteDesktopModal } from '../components/RemoteDesktopModal';
-import { Badge, Button, Callout, Empty, ErrorState, Page, PageHeader, Segmented, cx, type Tone } from '../components/ui';
+import { Badge, Button, Callout, Empty, ErrorState, Page, PageHeader, Segmented, cx, useDismiss, type Tone } from '../components/ui';
 import { useExamWatch } from '../hooks/useRoomFeed';
 import { useNow } from '../hooks/useNow';
 import { usePageVisible } from '../hooks/usePageVisible';
@@ -29,6 +31,9 @@ import { useComputers } from '../store/computerStore';
 import { useRoomExtras } from '../store/roomExtrasStore';
 import { useTerms } from '../store/termsStore';
 import { useThumbs } from '../store/thumbnailStore';
+import { useHotkeys } from '../hooks/useHotkeys';
+import { useRegisterCommands, type PaletteCommand } from '../store/commandRegistry';
+import { columnsOf, nextIndex } from '../lib/gridNav';
 
 /** v1.12: 'IDLE' = máy đang bật nhưng không thao tác ≥ 5 phút. */
 type Filter = 'ALL' | ComputerStatus | 'IDLE';
@@ -49,7 +54,15 @@ export default function Dashboard() {
   const usbMarks = useAlerts((s) => s.usbMarks);
   const exam = useExamWatch((s) => s.exam);
 
-  const [filter, setFilter] = useState<Filter>('ALL');
+  // FT-09: nhớ bộ lọc trạng thái giữa các lần mở app
+  const [filter, setFilterState] = useState<Filter>(() => {
+    const f = loadSettings().monitorFilter;
+    return FILTERS.some((x) => x.key === f) ? (f as Filter) : 'ALL';
+  });
+  const setFilter = useCallback((f: Filter) => {
+    setFilterState(f);
+    saveSettings({ monitorFilter: f });
+  }, []);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [remote, setRemote] = useState<Computer | null>(null);
@@ -57,6 +70,9 @@ export default function Dashboard() {
   const [cmd, setCmd] = useState<{ command: CommandType; targets: Computer[] } | null>(null);
   const [msgTargets, setMsgTargets] = useState<Computer[] | null>(null);
   const lastClicked = useRef<number | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  // FT-10: thẻ giữ điểm Tab của lưới
+  const [focusId, setFocusId] = useState<number | null>(null);
   // Lưới giám sát màn hình (v1.2): bật mặc định, nhớ lựa chọn trong localStorage.
   const [screens, setScreens] = useState(() => loadSettings().showThumbnails);
   const setScreensMode = (on: boolean) => {
@@ -162,6 +178,8 @@ export default function Dashboard() {
   const onCommand = useCallback((c: Computer, command: CommandType) => setCmd({ command, targets: [c] }), []);
   const onWake = useCallback((c: Computer) => void wakeComputers([c]), []);
   const [waking, setWaking] = useState(false);
+  const [pickSource, setPickSource] = useState(false);
+  const broadcastBusy = useBroadcast((s) => s.phase !== 'idle');
   const onShowcase = useCallback((c: Computer) => setShowcaseOf(c), []);
   const handlers = useMemo(
     () => ({ onRemote: setRemote, onLockToggle, onProcesses: setProcOf, onMessage, onCommand, onWake, onShowcase: admin ? undefined : onShowcase }),
@@ -186,6 +204,41 @@ export default function Dashboard() {
   const selectedOffline = selectedList.filter((c) => c.status === 'OFFLINE');
   const allVisibleSelected = visible.length > 0 && visible.every((c) => selected.has(c.id));
   const online = counts.ALL - counts.OFFLINE;
+  const tabId = focusId != null && visible.some((v) => v.id === focusId) ? focusId : (visible[0]?.id ?? null);
+
+  // FT-05: phím tắt + lệnh trong bảng Ctrl+K. L/U/M áp cho máy đang chọn; 1–6 đổi bộ lọc; / tìm máy.
+  const selectAllVisible = () => setSelected(new Set(visible.map((c) => c.id)));
+  const pickFilter = (f: Filter) => {
+    setView('grid');
+    setFilter(f);
+  };
+  const hotkeys: Record<string, () => void> = {
+    l: () => selectedList.length && setCmd({ command: 'LOCK_SCREEN', targets: selectedList }),
+    u: () => selectedList.length && setCmd({ command: 'UNLOCK_SCREEN', targets: selectedList }),
+    m: () => selectedList.length && setMsgTargets(selectedList),
+    a: selectAllVisible,
+    '/': () => {
+      setView('grid');
+      setTimeout(() => searchRef.current?.focus(), 0);
+    },
+  };
+  FILTERS.forEach((f, i) => (hotkeys[String(i + 1)] = () => pickFilter(f.key)));
+  useHotkeys(hotkeys, !anyDialog);
+  const none = !selectedList.length;
+  const paletteCmds: PaletteCommand[] = [
+    { id: 'pc:lock', label: `Khóa máy đang chọn${none ? '' : ` (${selectedList.length})`}`, group: 'Phòng máy', keys: 'L', disabled: none, run: hotkeys.l },
+    { id: 'pc:unlock', label: `Mở khóa máy đang chọn${none ? '' : ` (${selectedList.length})`}`, group: 'Phòng máy', keys: 'U', disabled: none, run: hotkeys.u },
+    { id: 'pc:msg', label: 'Gửi tin nhắn tới máy đang chọn', group: 'Phòng máy', keys: 'M', disabled: none, run: hotkeys.m },
+    { id: 'pc:all', label: 'Chọn tất cả máy đang hiển thị', group: 'Phòng máy', keys: 'A', run: selectAllVisible },
+    { id: 'pc:none', label: 'Bỏ chọn', group: 'Phòng máy', keys: 'Esc', disabled: none, run: () => setSelected(new Set()) },
+    { id: 'pc:lockall', label: 'Khóa cả phòng', group: 'Phòng máy', keywords: 'tat ca', disabled: !online, run: () => setCmd({ command: 'LOCK_SCREEN', targets: all }) },
+    { id: 'pc:unlockall', label: 'Mở khóa cả phòng', group: 'Phòng máy', keywords: 'tat ca', disabled: !counts.LOCKED, run: () => setCmd({ command: 'UNLOCK_SCREEN', targets: all }) },
+    { id: 'pc:search', label: 'Tìm máy', group: 'Phòng máy', keys: '/', run: hotkeys['/'] },
+    ...FILTERS.map((f, i) => ({ id: `pc:f:${f.key}`, label: `Lọc: ${f.label}`, group: 'Bộ lọc', keys: String(i + 1), run: () => pickFilter(f.key) })),
+    { id: 'pc:view', label: view === 'grid' ? 'Chuyển sang Sơ đồ phòng' : 'Chuyển sang Lưới', group: 'Hiển thị', run: () => setView(view === 'grid' ? 'map' : 'grid') },
+    { id: 'pc:screens', label: screens ? 'Ẩn ảnh màn hình (chỉ số)' : 'Hiện ảnh màn hình', group: 'Hiển thị', run: () => setScreensMode(!screens) },
+  ];
+  useRegisterCommands('monitor', paletteCmds);
 
   return (
     <Page wide>
@@ -240,21 +293,8 @@ export default function Dashboard() {
               >
                 Bật cả phòng{counts.OFFLINE ? ` (${counts.OFFLINE})` : ''}
               </Button>
-              <Button
-                icon={<RotateCcw className="h-4 w-4" />}
-                disabled={!online}
-                onClick={() => setCmd({ command: 'REBOOT', targets: all })}
-              >
-                Khởi động lại
-              </Button>
-              <Button
-                variant="danger-outline"
-                icon={<Power className="h-4 w-4" />}
-                disabled={!online}
-                onClick={() => setCmd({ command: 'SHUTDOWN', targets: all })}
-              >
-                Tắt cả phòng
-              </Button>
+              {/* UX-04: lệnh phá hủy cả phòng không đứng ngang hàng nút thường – gom vào menu, màu đỏ */}
+              <RoomPowerMenu disabled={!online} onCommand={(command) => setCmd({ command, targets: all })} />
               {/* Kiểm soát ứng dụng (app policy) = thao tác giảng dạy → ADMIN chỉ xem nhật ký chặn. */}
               <AppBlocksButton />
             </>
@@ -269,6 +309,8 @@ export default function Dashboard() {
       />
 
       {!admin && <SessionBanner />}
+      {/* FT-15: hướng dẫn lần đầu (giảng viên, khi phòng đã có máy) */}
+      {!admin && <OnboardingTour ready={loaded && all.length > 0 && view === 'grid'} />}
 
       {!admin && exam && (
         <Callout
@@ -286,27 +328,28 @@ export default function Dashboard() {
         </Callout>
       )}
 
-      {/* v1.11: hàng chờ giơ tay (chỉ hiện cho Giảng viên khi có máy giơ tay) */}
-      {!admin && <HandsPanel onRemote={setRemote} />}
+      {/* FT-03: hàng đợi Cần chú ý – vi phạm, giơ tay, USB, máy rớt mạng khi đang thi/học, tài nguyên, tin chưa đọc */}
+      <AttentionQueue
+        admin={admin}
+        onRemote={setRemote}
+        onShowOffline={() => {
+          setView('grid');
+          setFilter('OFFLINE');
+          setQuery('');
+        }}
+      />
 
-      {/* Thanh công cụ: kiểu xem · tìm kiếm · lọc trạng thái | kiểu thẻ · chọn tất cả */}
+      {/* Thanh công cụ (UX-03): [tìm kiếm · lọc trạng thái] | [kiểu xem phòng · kiểu thẻ] */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Segmented
-          label="Kiểu hiển thị phòng"
-          value={view}
-          onChange={setView}
-          items={[
-            { key: 'grid', label: 'Lưới', icon: <LayoutGrid />, title: 'Thẻ máy dạng lưới' },
-            { key: 'map', label: 'Sơ đồ phòng', icon: <MapIcon />, title: 'Vị trí máy theo chỗ ngồi thật trong phòng' },
-          ]}
-        />
         {view === 'grid' && (
         <>
         <div className="relative w-full min-w-[10rem] sm:w-auto sm:max-w-xs sm:flex-1 sm:basis-40">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
           <input
+            ref={searchRef}
             className={cx('field pl-8', query && 'pr-8')}
-            placeholder="Tìm tên máy, IP, ứng dụng..."
+            placeholder="Tìm máy, IP, ứng dụng"
+            title="Tìm máy (phím /)"
             aria-label="Tìm máy theo tên, địa chỉ IP hoặc ứng dụng đang dùng"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -328,11 +371,20 @@ export default function Dashboard() {
           label="Lọc theo trạng thái"
           value={filter}
           onChange={setFilter}
-          items={FILTERS.map((f) => ({ key: f.key, label: f.label, count: counts[f.key], tone: f.tone, title: f.key === 'ALL' ? 'Hiện mọi máy trong phòng' : f.key === 'IDLE' ? 'Chỉ hiện máy không có thao tác bàn phím / chuột từ 5 phút trở lên' : `Chỉ hiện máy ${f.label.toLowerCase()}` }))}
+          items={FILTERS.map((f, i) => ({ key: f.key, label: f.label, count: counts[f.key], tone: f.tone, title: `${f.key === 'ALL' ? 'Hiện mọi máy trong phòng' : f.key === 'IDLE' ? 'Chỉ hiện máy không có thao tác bàn phím / chuột từ 5 phút trở lên' : `Chỉ hiện máy ${f.label.toLowerCase()}`} (phím ${i + 1})` }))}
         />
         </>
         )}
         <div className="ml-auto flex items-center gap-2.5">
+          <Segmented
+            label="Kiểu hiển thị phòng"
+            value={view}
+            onChange={setView}
+            items={[
+              { key: 'grid', label: 'Lưới', icon: <LayoutGrid />, title: 'Thẻ máy dạng lưới' },
+              { key: 'map', label: 'Sơ đồ phòng', icon: <MapIcon />, title: 'Vị trí máy theo chỗ ngồi thật trong phòng' },
+            ]}
+          />
           <Segmented
             label="Kiểu hiển thị thẻ máy"
             value={screens ? 'screen' : 'metrics'}
@@ -347,9 +399,14 @@ export default function Dashboard() {
               { key: 'metrics', label: 'Chỉ số', icon: <Gauge />, title: 'Chỉ hiện CPU, RAM, ổ đĩa (không nhận ảnh màn hình)' },
             ]}
           />
-          {screens && <ThumbBandwidth />}
-          <span className="hidden h-6 w-px bg-line 2xl:block" />
+        </div>
+      </div>
+
+      {/* UX-03: dòng trạng thái – số máy đang hiện, chọn tất cả, băng thông ảnh (thông tin phụ, tách khỏi thanh công cụ) */}
+      {loaded && all.length > 0 && view === 'grid' && (
+        <div className="-mt-2 mb-3 flex items-center gap-3 text-xs text-muted">
           <label
+            data-tour="select"
             className={cx('flex items-center gap-2 whitespace-nowrap text-xs font-medium text-muted', visible.length ? 'cursor-pointer hover:text-ink' : 'cursor-not-allowed opacity-50')}
             title={visible.length ? 'Chọn tất cả máy đang hiển thị (giữ Shift khi tích để chọn một dải máy)' : 'Không có máy nào để chọn'}
           >
@@ -368,8 +425,12 @@ export default function Dashboard() {
             />
             Chọn tất cả {filter !== 'ALL' || query ? 'đang hiển thị' : ''}
           </label>
+          <span className="num">
+            {visible.length === all.length ? `${all.length} máy` : `${visible.length} / ${all.length} máy`}
+          </span>
+          {screens && <span className="ml-auto"><ThumbBandwidth /></span>}
         </div>
-      </div>
+      )}
 
       {/* Grid */}
       {loadError && !loaded ? (
@@ -418,6 +479,23 @@ export default function Dashboard() {
         </div>
       ) : (
         <div
+          data-tour="grid"
+          role="group"
+          aria-label="Lưới máy – dùng phím mũi tên để di chuyển, Space để chọn, Enter để điều khiển"
+          onFocus={(e) => {
+            const id = Number((e.target as HTMLElement).dataset?.computerId);
+            if (id) setFocusId(id);
+          }}
+          onKeyDown={(e) => {
+            const el = e.target as HTMLElement;
+            if (!el.dataset?.computerId) return;
+            const cards = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(':scope > [data-computer-id]'));
+            const idx = cards.indexOf(el);
+            const to = nextIndex(e.key, idx, cards.length, columnsOf(cards.map((c) => c.getBoundingClientRect().top)));
+            if (to == null || to === idx) return;
+            e.preventDefault();
+            cards[to].focus();
+          }}
           className={cx(
             'grid gap-3 pb-6',
             // Có ảnh màn hình → thẻ rộng hơn để nhìn rõ (≈ 4 cột ở 1440 px, 6 cột ở 1920 px).
@@ -443,6 +521,7 @@ export default function Dashboard() {
               blocked={isRecentBlock(lastBlockAt[c.id], now)}
               usb={activeUsbMark(usbMarks[c.id], now)}
               activityRow={activityRow}
+              tabStop={tabId === c.id}
             />
           ))}
         </div>
@@ -456,60 +535,39 @@ export default function Dashboard() {
               Đã chọn <b className="num text-ink">{selected.size}</b> máy
             </span>
             {!admin && (
-              <>
-                <BroadcastSelectedButton computerIds={selectedList.map((c) => c.id)} onStarted={() => setSelected(new Set())} />
-                <span className="mx-1 h-5 w-px bg-line" />
-              </>
+              <BroadcastSelectedButton
+                hideButton
+                open={pickSource}
+                onOpenChange={setPickSource}
+                computerIds={selectedList.map((c) => c.id)}
+                onStarted={() => setSelected(new Set())}
+              />
             )}
-            <Button size="sm" icon={<Lock className="h-3.5 w-3.5" />} onClick={() => setCmd({ command: 'LOCK_SCREEN', targets: selectedList })}>
+            <Button size="sm" title="Khóa máy đang chọn (phím L)" icon={<Lock className="h-3.5 w-3.5" />} onClick={() => setCmd({ command: 'LOCK_SCREEN', targets: selectedList })}>
               Khóa
             </Button>
-            <Button size="sm" icon={<Unlock className="h-3.5 w-3.5" />} onClick={() => setCmd({ command: 'UNLOCK_SCREEN', targets: selectedList })}>
+            <Button size="sm" title="Mở khóa máy đang chọn (phím U)" icon={<Unlock className="h-3.5 w-3.5" />} onClick={() => setCmd({ command: 'UNLOCK_SCREEN', targets: selectedList })}>
               Mở khóa
             </Button>
-            <Button size="sm" variant="soft" icon={<MessageSquareText className="h-3.5 w-3.5" />} onClick={() => setMsgTargets(selectedList)}>
+            <Button size="sm" variant="soft" title="Gửi tin nhắn tới máy đang chọn (phím M)" icon={<MessageSquareText className="h-3.5 w-3.5" />} onClick={() => setMsgTargets(selectedList)}>
               Gửi tin nhắn
             </Button>
-            {/* v1.19 */}
-            <Button size="sm" variant="soft" icon={<AppWindow className="h-3.5 w-3.5" />} title="Mở trang web hoặc chạy chương trình trên các máy đã chọn" onClick={() => openLaunch(selectedList)}>
-              Mở web / chương trình
-            </Button>
-            <Button size="sm" variant="soft" icon={<FileUp className="h-3.5 w-3.5" />} title="Gửi 1 file tới các máy đã chọn (lưu vào Desktop\TaiLieu)" onClick={() => openSendFile(selectedList)}>
-              Gửi file
-            </Button>
-            <Button
-              size="sm"
-              variant="soft"
-              icon={<Zap className="h-3.5 w-3.5" />}
-              loading={waking}
-              disabled={!selectedOffline.length}
-              title={selectedOffline.length ? `Bật máy (Wake-on-LAN): gửi gói tới ${selectedOffline.length} máy ngoại tuyến` : 'Bật máy (Wake-on-LAN): không có máy ngoại tuyến nào trong các máy đã chọn'}
-              aria-label={`Bật máy (Wake-on-LAN)${selectedOffline.length ? ` – ${selectedOffline.length} máy ngoại tuyến` : ''}`}
-              onClick={async () => {
+            {/* Hick: chỉ 3 thao tác hay dùng nằm ngoài; phần còn lại (ít dùng / nguy hiểm) gom vào "Thêm". */}
+            <BulkMoreMenu
+              admin={admin}
+              waking={waking}
+              offlineCount={selectedOffline.length}
+              onLaunch={() => openLaunch(selectedList)}
+              onSendFile={() => openSendFile(selectedList)}
+              onWake={async () => {
                 setWaking(true);
                 await wakeComputers(selectedOffline);
                 setWaking(false);
               }}
-            >
-              Bật máy{selectedOffline.length ? ` · ${selectedOffline.length}` : ''}
-            </Button>
-            <span className="mx-1 h-5 w-px bg-line" />
-            {admin && (
-              <Button size="sm" icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={() => setCmd({ command: 'REBOOT', targets: selectedList })}>
-                Khởi động lại
-              </Button>
-            )}
-            {/* v1.19+: giảng viên cũng đăng xuất được */}
-            <Button size="sm" icon={<LogOut className="h-3.5 w-3.5" />} title="Đăng xuất phiên Windows (máy vẫn bật)" onClick={() => setCmd({ command: 'LOGOFF', targets: selectedList })}>
-              Đăng xuất
-            </Button>
-            {admin && (
-              <>
-                <Button size="sm" variant="danger-outline" icon={<Power className="h-3.5 w-3.5" />} onClick={() => setCmd({ command: 'SHUTDOWN', targets: selectedList })}>
-                  Tắt máy
-                </Button>
-              </>
-            )}
+              onCommand={(command) => setCmd({ command, targets: selectedList })}
+              onBroadcast={admin ? undefined : () => setPickSource(true)}
+              broadcastBusy={broadcastBusy}
+            />
             <button onClick={() => setSelected(new Set())} className="ml-1 rounded-md p-1.5 text-muted transition-colors hover:bg-surface3 hover:text-ink" title="Bỏ chọn (Esc)" aria-label="Bỏ chọn tất cả">
               <X className="h-4 w-4" />
             </button>
@@ -535,11 +593,138 @@ export default function Dashboard() {
   );
 }
 
+/** Thanh hàng loạt: menu "Thêm" (mở lên trên vì thanh dính đáy màn hình). */
+function BulkMoreMenu({
+  admin,
+  waking,
+  offlineCount,
+  onLaunch,
+  onSendFile,
+  onWake,
+  onCommand,
+  onBroadcast,
+  broadcastBusy,
+}: {
+  onBroadcast?: () => void;
+  broadcastBusy?: boolean;
+  admin: boolean;
+  waking: boolean;
+  offlineCount: number;
+  onLaunch: () => void;
+  onSendFile: () => void;
+  onWake: () => void;
+  onCommand: (c: CommandType) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(ref, open, close);
+  const pick = (fn: () => void) => () => {
+    close();
+    fn();
+  };
+  return (
+    <div ref={ref} className="relative">
+      <Button
+        size="sm"
+        variant="soft"
+        icon={<MoreHorizontal className="h-3.5 w-3.5" />}
+        loading={waking}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="Mở web / chương trình, gửi file, bật máy, đăng xuất, khởi động lại, tắt máy"
+        onClick={() => setOpen((x) => !x)}
+      >
+        Thêm <ChevronUp className={cx('h-3.5 w-3.5 transition-transform', !open && 'rotate-180')} />
+      </Button>
+      {open && (
+        <div className="card absolute bottom-full right-0 z-40 mb-2 w-64 animate-fadeIn p-1 shadow-pop" role="menu">
+          <MenuGroup>Nội dung</MenuGroup>
+          {onBroadcast && (
+            <MenuItem
+              icon={<Cast />}
+              disabled={broadcastBusy}
+              onClick={pick(onBroadcast)}
+              title={broadcastBusy ? 'Đang trình chiếu – dừng phiên hiện tại trước' : 'Chiếu màn hình của bạn lên các máy đã chọn'}
+            >
+              Trình chiếu
+            </MenuItem>
+          )}
+          <MenuItem icon={<AppWindow />} onClick={pick(onLaunch)} title="Mở trang web hoặc chạy chương trình trên các máy đã chọn">
+            Mở web / chương trình
+          </MenuItem>
+          <MenuItem icon={<FileUp />} onClick={pick(onSendFile)} title="Gửi 1 file tới các máy đã chọn (lưu vào Desktop\TaiLieu)">
+            Gửi file
+          </MenuItem>
+          <MenuGroup>Phiên</MenuGroup>
+          <MenuItem
+            icon={<Zap />}
+            disabled={!offlineCount}
+            onClick={pick(onWake)}
+            title={offlineCount ? `Bật máy (Wake-on-LAN): gửi gói tới ${offlineCount} máy ngoại tuyến` : 'Không có máy ngoại tuyến nào trong các máy đã chọn'}
+          >
+            Bật máy{offlineCount ? ` · ${offlineCount}` : ''}
+          </MenuItem>
+          <MenuItem icon={<LogOut />} onClick={pick(() => onCommand('LOGOFF'))} title="Đăng xuất phiên Windows (máy vẫn bật)">
+            Đăng xuất
+          </MenuItem>
+          {admin && (
+            <>
+              <MenuGroup>Nguồn điện</MenuGroup>
+              <MenuItem icon={<RotateCcw />} danger onClick={pick(() => onCommand('REBOOT'))}>
+                Khởi động lại
+              </MenuItem>
+              <MenuItem icon={<Power />} danger onClick={pick(() => onCommand('SHUTDOWN'))}>
+                Tắt máy
+              </MenuItem>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RoomPowerMenu({ disabled, onCommand }: { disabled: boolean; onCommand: (c: CommandType) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(ref, open, close);
+  return (
+    <div ref={ref} className="relative">
+      <Button
+        icon={<Power className="h-4 w-4" />}
+        disabled={disabled}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={disabled ? 'Không có máy nào đang bật' : 'Khởi động lại hoặc tắt mọi máy trong phòng'}
+        onClick={() => setOpen((x) => !x)}
+      >
+        Nguồn cả phòng <ChevronUp className={cx('h-3.5 w-3.5 transition-transform', !open && 'rotate-180')} />
+      </Button>
+      {open && (
+        <div className="card absolute right-0 top-full z-40 mt-1 w-56 animate-fadeIn p-1 shadow-pop" role="menu">
+          <MenuItem icon={<RotateCcw />} danger onClick={() => (close(), onCommand('REBOOT'))}>
+            Khởi động lại cả phòng
+          </MenuItem>
+          <MenuItem icon={<Power />} danger onClick={() => (close(), onCommand('SHUTDOWN'))}>
+            Tắt cả phòng
+          </MenuItem>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MenuGroup({ children }: { children: ReactNode }) {
+  return <div className="px-2.5 pb-1 pt-2 text-2xs font-semibold uppercase tracking-wide text-muted first:pt-1">{children}</div>;
+}
+
 /** v1.7: băng thông lưới màn hình (component riêng: cập nhật mỗi giây mà không render lại cả lưới thẻ máy). */
 function ThumbBandwidth() {
   const kbps = useThumbs((s) => s.kbps);
   return (
-    <span className="num hidden whitespace-nowrap text-2xs text-muted xl:inline" title="Dung lượng ảnh màn hình thu nhỏ nhận được (trung bình 10 giây)">
+    <span className="num whitespace-nowrap" title="Dung lượng ảnh màn hình thu nhỏ nhận được (trung bình 10 giây)">
       ≈ {kbps} KB/s
     </span>
   );

@@ -10,7 +10,6 @@ import { Badge, Button, Card, Empty, ErrorState, Loading, Page, PageHeader, cx }
 import { fmtDateTime, fmtTime } from '../lib/format';
 import { fmtBytes, WS_STATUS_LABEL, WS_STATUS_TONE } from '../lib/workspace';
 import { useComputers } from '../store/computerStore';
-import { useTerms } from '../store/termsStore';
 
 export function WorkspaceStatusPill({ status, size = 'sm' }: { status: WorkspaceSummary['status']; size?: 'sm' | 'md' }) {
   return (
@@ -22,7 +21,6 @@ export function WorkspaceStatusPill({ status, size = 'sm' }: { status: Workspace
 
 /** "Bài tập" (docs/06 Mục 8): danh sách bài tập thực hành của phòng đang chọn + tạo bài tập mới. */
 export default function Workspaces() {
-  const tm = useTerms();
   const navigate = useNavigate();
   const roomId = useComputers((s) => s.roomId);
   const room = useComputers((s) => s.rooms.find((r) => r.id === s.roomId));
@@ -65,7 +63,7 @@ export default function Workspaces() {
     <Page>
       <PageHeader
         title="Bài tập"
-        subtitle={`${room?.roomName ?? '—'} · Phát thư mục đề xuống mọi máy, hết giờ bấm Thu bài để nhận bài làm của từng ${tm.user}. Mỗi phòng chỉ chạy một bài tập tại một thời điểm.`}
+        subtitle={room?.roomName ?? '—'}
         meta={
           list && (
             <>
@@ -92,7 +90,7 @@ export default function Workspaces() {
         }
       />
 
-      <Card title="Danh sách bài tập" subtitle="Bấm vào một dòng để phát đề, theo dõi và thu bài" icon={<FolderKanban className="h-4 w-4" />} bodyClassName="p-0">
+      <Card title="Danh sách bài tập"  icon={<FolderKanban className="h-4 w-4" />} bodyClassName="p-0">
         {error && !list ? (
           <ErrorState title="Không tải được danh sách bài tập" message={error} onRetry={() => void load()} />
         ) : !list ? (

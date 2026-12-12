@@ -67,7 +67,7 @@ export default function Login() {
       const r = await api.login(username.trim(), password);
       // Trang đầu tiên sau khi đăng nhập: Tổng quan.
       window.location.hash = '#/overview';
-      useAuth.getState().setSession(r.accessToken, r.user, r.expiresInSeconds);
+      useAuth.getState().setSession(r.accessToken, r.user, r.expiresInSeconds, r.mustChangePassword === true);
     } catch (err) {
       const a = apiError(err);
       setError(

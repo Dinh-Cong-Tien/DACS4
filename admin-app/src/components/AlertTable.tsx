@@ -1,5 +1,5 @@
 // Bảng cảnh báo tài nguyên (trang Cảnh báo + tab "Cảnh báo" ở chi tiết máy, v1.3).
-import { Check, CheckCheck, Cpu, HardDrive, MemoryStick } from 'lucide-react';
+import { BellOff, Check, CheckCheck, Cpu, HardDrive, MemoryStick } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/endpoints';
@@ -8,6 +8,8 @@ import type { AlertMetric, Metrics, ResourceAlert } from '../api/types';
 import { alertDurationSeconds } from '../lib/alerts';
 import { fmtAgo, fmtDateTime, fmtDuration, METRIC_LABEL } from '../lib/format';
 import { useComputers } from '../store/computerStore';
+import { isSnoozed, snooze, SNOOZE_CHOICES, unsnooze, useSnooze } from '../lib/alertSnooze';
+import type { AlertRow } from '../lib/alertGroups';
 import { Badge, Button, cx, toast } from './ui';
 
 function liveValue(m: Metrics | null | undefined, metric: AlertMetric): number | null {
@@ -29,8 +31,11 @@ export function AlertTable({
   onAcked,
   showComputer = true,
   now = Date.now(),
+  groups,
 }: {
   rows: ResourceAlert[];
+  /** FT-07: dòng đã gộp (cùng máy + chỉ số) – có thì hiện "×N" và Xác nhận cả nhóm. */
+  groups?: AlertRow[];
   /** Server trả DTO đã xác nhận → cập nhật danh sách tại chỗ (sự kiện ACKED cũng tới qua STOMP). */
   onAcked: (a: ResourceAlert) => void;
   showComputer?: boolean;
@@ -38,10 +43,14 @@ export function AlertTable({
 }) {
   const [busy, setBusy] = useState<number | null>(null);
   const computers = useComputers((s) => s.computers);
+  const snoozeUntil = useSnooze((s) => s.until);
+  const groupOf = new Map((groups ?? []).map((g) => [g.alert.id, g]));
+  const list = groups ? groups.map((g) => g.alert) : rows;
   const ack = async (a: ResourceAlert) => {
     setBusy(a.id);
     try {
-      onAcked(await api.ackAlert(a.id));
+      const ids = groupOf.get(a.id)?.unackedIds ?? [a.id];
+      for (const id of ids.length ? ids : [a.id]) onAcked(await api.ackAlert(id));
     } catch (e) {
       toast('error', 'Không xác nhận được cảnh báo', errorMessage(e));
     } finally {
@@ -62,7 +71,9 @@ export function AlertTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((a) => {
+          {list.map((a) => {
+            const g = groupOf.get(a.id);
+            const snoozed = isSnoozed(snoozeUntil, a.computerId, now);
             const open = a.status === 'OPEN';
             // OPEN: Server chỉ lưu giá trị lúc mở (đỉnh thật ghi khi đóng) → ưu tiên chỉ số realtime nếu máy thuộc phòng đang xem.
             const live = open ? liveValue(computers[a.computerId]?.latestMetrics, a.metric) : null;
@@ -86,6 +97,16 @@ export function AlertTable({
                     <Link to={`/computers/${a.computerId}`} className="text-sm font-medium text-ink hover:text-accent hover:underline" title="Mở chi tiết máy">
                       {a.computerName}
                     </Link>
+                    {g && g.count > 1 && (
+                      <span className="ml-1.5 rounded bg-surface3 px-1.5 py-0.5 text-[11px] font-semibold text-muted" title={`${g.count} cảnh báo cùng chỉ số của máy này được gộp lại`}>
+                        ×{g.count}
+                      </span>
+                    )}
+                    {snoozed && (
+                      <span className="mt-0.5 flex items-center gap-1 text-[11px] text-muted">
+                        <BellOff className="h-3 w-3" /> đang tạm hoãn
+                      </span>
+                    )}
                   </td>
                 )}
                 <td>
@@ -122,9 +143,29 @@ export function AlertTable({
                       Không cần xác nhận
                     </span>
                   ) : (
-                    <Button size="xs" variant="soft" loading={busy === a.id} icon={<Check className="h-3.5 w-3.5" />} onClick={() => void ack(a)}>
-                      Xác nhận đã xem
-                    </Button>
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <Button size="xs" variant="soft" loading={busy === a.id} icon={<Check className="h-3.5 w-3.5" />} onClick={() => void ack(a)}>
+                        {g && g.unackedIds.length > 1 ? `Xác nhận ${g.unackedIds.length}` : 'Xác nhận đã xem'}
+                      </Button>
+                    </span>
+                  )}
+                  {open && (
+                    <span className="mt-1 flex items-center gap-1 text-[11px] text-muted">
+                      {snoozed ? (
+                        <button type="button" className="link" onClick={() => unsnooze(a.computerId)}>
+                          Bỏ tạm hoãn
+                        </button>
+                      ) : (
+                        <>
+                          Tạm hoãn máy này:
+                          {SNOOZE_CHOICES.map((m) => (
+                            <button key={m} type="button" className="rounded px-1 hover:bg-surface3 hover:text-ink" onClick={() => snooze(a.computerId, m)}>
+                              {m < 60 ? `${m} phút` : `${m / 60} giờ`}
+                            </button>
+                          ))}
+                        </>
+                      )}
+                    </span>
                   )}
                 </td>
               </tr>

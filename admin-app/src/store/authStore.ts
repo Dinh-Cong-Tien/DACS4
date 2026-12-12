@@ -18,7 +18,10 @@ interface AuthState {
   /** v1.5: phòng được phân công từ GET /auth/me (null = chưa tải). */
   access: RoomAccess | null;
   setAccess: (access: RoomAccess | null) => void;
-  setSession: (token: string, user: User, expiresInSeconds: number) => void;
+  /** FT-01: tài khoản phải đổi mật khẩu trước khi dùng app. */
+  mustChangePassword: boolean;
+  setMustChangePassword: (v: boolean) => void;
+  setSession: (token: string, user: User, expiresInSeconds: number, mustChangePassword?: boolean) => void;
   logout: (reason: Exclude<LogoutReason, null>) => void;
 }
 
@@ -41,12 +44,14 @@ export const useAuth = create<AuthState>((set, get) => ({
   logoutReason: null,
   access: null,
   setAccess: (access) => set({ access }),
-  setSession: (token, user, expiresInSeconds) => {
+  mustChangePassword: false,
+  setMustChangePassword: (mustChangePassword) => set({ mustChangePassword }),
+  setSession: (token, user, expiresInSeconds, mustChangePassword = false) => {
     const expiresAt = jwtExp(token) ?? Date.now() + expiresInSeconds * 1000;
     if (expiryTimer) clearTimeout(expiryTimer);
     // setTimeout giới hạn ~24.8 ngày; token 24h nằm trong giới hạn.
     expiryTimer = setTimeout(() => get().logout('expired'), Math.max(0, expiresAt - Date.now()));
-    set({ token, user, expiresAt, logoutReason: null, access: null });
+    set({ token, user, expiresAt, logoutReason: null, access: null, mustChangePassword });
   },
   logout: (reason) => {
     if (expiryTimer) clearTimeout(expiryTimer);
@@ -60,7 +65,7 @@ export const useAuth = create<AuthState>((set, get) => ({
         /* bỏ qua */
       }
     }
-    set({ token: null, user: null, expiresAt: null, logoutReason: reason, access: null });
+    set({ token: null, user: null, expiresAt: null, logoutReason: reason, access: null, mustChangePassword: false });
   },
 }));
 

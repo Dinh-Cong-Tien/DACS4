@@ -322,7 +322,7 @@ export default function WorkspaceDetail() {
               <Button
                 variant={overdue ? 'danger' : 'primary'}
                 icon={<Inbox className="h-4 w-4" />}
-                className={cx(overdue && 'animate-pulse ring-2 ring-crit/50 ring-offset-2 ring-offset-bg')}
+                className={cx(overdue && 'animate-attention ring-2 ring-crit/50 ring-offset-2 ring-offset-bg')}
                 onClick={() => setConfirm({ kind: 'collect' })}
               >
                 Thu bài

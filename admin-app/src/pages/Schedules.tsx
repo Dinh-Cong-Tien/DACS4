@@ -201,7 +201,7 @@ export default function Schedules() {
     <Page>
       <PageHeader
         title="Hẹn giờ"
-        subtitle={`${allRoomsMode ? `Tất cả phòng (${rooms.length} phòng)` : room?.roomName ?? '—'} · Máy chủ tự gửi lệnh tới cả phòng đúng giờ hẹn; lịch trễ quá 5 phút sẽ được bỏ qua.`}
+        subtitle={allRoomsMode ? `Tất cả phòng (${rooms.length})` : room?.roomName ?? '—'}
         meta={
           list && (
             <>
@@ -251,7 +251,7 @@ export default function Schedules() {
         </Callout>
       )}
 
-      <Card title="Lịch tự động" subtitle="Dùng công tắc để tạm dừng / bật lại lịch · “Chạy ngay” không làm thay đổi lịch hẹn" icon={<AlarmClock className="h-4 w-4" />} bodyClassName="p-0">
+      <Card title="Lịch tự động"  icon={<AlarmClock className="h-4 w-4" />} bodyClassName="p-0">
         {error && !list ? (
           <ErrorState title="Không tải được danh sách lịch" message={error} onRetry={() => void load()} />
         ) : !list ? (

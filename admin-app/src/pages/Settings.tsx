@@ -2,7 +2,7 @@ import { CheckCircle2, Info, Monitor, Moon, Network, Palette, RefreshCw, Server,
 import { useEffect, useState, type ReactNode } from 'react';
 import axios from 'axios';
 import { useConnectionView } from '../components/layout/Header';
-import { Badge, Button, ConfirmDialog, IconTile, Page, PageHeader, cx, toast } from '../components/ui';
+import { Badge, Button, ConfirmDialog, IconTile, Page, PageHeader, Segmented, Toggle, cx, toast } from '../components/ui';
 import { ROLE_LABEL } from '../components/layout/Sidebar';
 import { fmtDateTime } from '../lib/format';
 import { clientId, loadSettings, normalizeServerUrl, saveSettings, toWsUrl, type ThemePref } from '../lib/settings';
@@ -118,7 +118,7 @@ export default function Settings() {
 
   return (
     <Page className="max-w-[1200px]">
-      <PageHeader title="Cài đặt" subtitle="Lưu trên máy này, áp dụng cho mọi tài khoản đăng nhập." />
+      <PageHeader title="Cài đặt" subtitle="Lưu trên máy này" />
 
       <div className="space-y-4">
         <Section icon={<Palette className="h-4 w-4" />} title="Giao diện" desc="Chọn giao diện tối, sáng hoặc tự đổi theo Windows. Áp dụng ngay, không cần đăng nhập lại.">
@@ -146,6 +146,26 @@ export default function Settings() {
               );
             })}
           </div>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <span className="text-sm font-medium">Cỡ chữ</span>
+            <Segmented
+              label="Cỡ chữ"
+              value={theme.fontScale}
+              onChange={theme.setFontScale}
+              items={[
+                { key: 'sm', label: 'Nhỏ', title: 'Hiện được nhiều máy hơn trên màn hình' },
+                { key: 'md', label: 'Vừa', title: 'Mặc định' },
+                { key: 'lg', label: 'Lớn', title: 'Dễ đọc trên máy chiếu / màn hình xa' },
+              ]}
+            />
+          </div>
+          <div className="mt-4 flex items-center gap-3">
+            <Toggle checked={theme.highContrast} onChange={theme.setHighContrast}>
+              <span className="text-sm font-medium">Tương phản cao</span>
+            </Toggle>
+            <span className="text-xs text-muted">Chữ phụ và đường viền đậm hơn, dễ đọc trên máy chiếu</span>
+          </div>
+          <DesktopNotifyToggle />
         </Section>
 
         <Section icon={<Server className="h-4 w-4" />} title="Máy chủ trung tâm" desc="Địa chỉ HTTP của LabMaster Server. Kết nối realtime dùng cùng địa chỉ với đường dẫn /ws-lab.">
@@ -257,5 +277,25 @@ export default function Settings() {
         {live && ' Phiên trình chiếu đang phát cũng sẽ dừng.'}
       </ConfirmDialog>
     </Page>
+  );
+}
+
+/** FT-07: thông báo Windows khi cửa sổ app đang thu nhỏ hoặc bị che. */
+function DesktopNotifyToggle() {
+  const [on, setOn] = useState(() => loadSettings().desktopNotify);
+  return (
+    <div className="mt-4 flex items-center gap-3">
+      <Toggle
+        checked={on}
+        onChange={(v) => {
+          setOn(v);
+          saveSettings({ desktopNotify: v });
+          if (v && typeof Notification !== 'undefined' && Notification.permission === 'default') void Notification.requestPermission();
+        }}
+      >
+        <span className="text-sm font-medium">Thông báo Windows khi app đang thu nhỏ</span>
+      </Toggle>
+      <span className="text-xs text-muted">Vi phạm, giơ tay, cảnh báo tài nguyên</span>
+    </div>
   );
 }

@@ -29,7 +29,7 @@ declare global {
     /** v1.12 (IPC `labmaster:clipboard-write-text`): ghi văn bản vào clipboard máy giảng viên (≤ 65 536 ký tự). */
     clipboardWriteText?(text: string): Promise<boolean>;
     /** v1.6 F4 (IPC `report:pdf`): printToPDF trang hiện tại (CSS in A4) → hộp thoại lưu. Bản cũ không có. */
-    saveReportPdf?(defaultFileName: string): Promise<{ saved: boolean; path?: string }>;
+    saveReportPdf?(defaultFileName: string, kind?: 'session' | 'exam'): Promise<{ saved: boolean; path?: string }>;
     onBeforeQuit(cb: () => void): () => void;
     /** v1.10 (IPC `workspace-pick-folder`): chọn thư mục đề; main đọc đệ quy (bỏ node_modules, .git, bin, obj, .vs),
      *  ≤ 2 000 file / 50 MB. Hủy → null; vượt giới hạn / lỗi đọc → { error }. */

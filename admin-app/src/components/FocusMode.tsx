@@ -581,6 +581,7 @@ export function AppBlocksButton() {
   return (
     <>
       <Button
+        variant="ghost"
         icon={<Ban className="h-4 w-4" />}
         onClick={() => setOpen(true)}
         title={recent > 0 ? `${recent} lượt chặn ứng dụng trong 10 phút gần đây – bấm để xem` : 'Các lần chặn ứng dụng gần đây trong phòng (cập nhật trực tiếp)'}

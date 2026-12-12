@@ -16,7 +16,9 @@
     "build": "tsc --noEmit && vite build",
     "electron:build": "tsc --noEmit && vite build && electron-builder",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e": "playwright test",
+    "e2e:update": "playwright test --update-snapshots"
   },
   "dependencies": {
     "@fontsource-variable/inter": "5.2.5",
@@ -31,6 +33,7 @@
     "zustand": "^4.5.5"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@types/node": "^20.16.0",
     "@types/react": "^18.3.11",
     "@types/react-dom": "^18.3.1",

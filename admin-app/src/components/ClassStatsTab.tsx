@@ -171,7 +171,7 @@ export function ClassStatsTab({ stats, error, attendance, onRetry }: { stats: Cl
           )}
         </Card>
       </div>
-      <Card title="Sự kiện theo buổi" subtitle="Vi phạm thi, ứng dụng bị chặn, giơ tay, tin nhắn của người dùng" icon={<ShieldAlert className="h-4 w-4" />}>
+      <Card title="Sự kiện theo buổi" subtitle="Vi phạm, chặn ứng dụng, giơ tay, tin nhắn" icon={<ShieldAlert className="h-4 w-4" />}>
         <StackedChart stacks={stacks} label="Sự kiện theo buổi" />
       </Card>
     </div>

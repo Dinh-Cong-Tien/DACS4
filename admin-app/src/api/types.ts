@@ -11,12 +11,16 @@ export interface User {
 export interface MeResponse extends User {
   roomIds?: number[];
   allRooms?: boolean;
+  /** FT-01: còn dùng mật khẩu mẫu hoặc vừa được quản trị viên đặt lại. */
+  mustChangePassword?: boolean;
 }
 export interface LoginResponse {
   accessToken: string;
   tokenType: 'Bearer';
   expiresInSeconds: number;
   user: User;
+  /** FT-01: phải đổi mật khẩu trước khi dùng app. */
+  mustChangePassword?: boolean;
 }
 
 export interface Room {

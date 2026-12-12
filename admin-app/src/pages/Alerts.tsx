@@ -11,6 +11,7 @@ import { AlertTable, METRIC_ICON } from '../components/AlertTable';
 import { Badge, Button, Callout, Card, Empty, ErrorState, Loading, Page, PageHeader, Segmented, Tabs, Toggle, cx, toast } from '../components/ui';
 import { UsbEventsPanel } from '../components/UsbEventsPanel';
 import { applyAlertEvent } from '../lib/alerts';
+import { filterAlerts, groupAlerts } from '../lib/alertGroups';
 import { RULE_LIMITS, ruleError, ruleSummary, sameRule } from '../lib/alertRules';
 import { createLatest } from '../lib/latest';
 import { fmtDuration, METRIC_LABEL } from '../lib/format';
@@ -38,7 +39,7 @@ export default function Alerts() {
   if (tab === 'resource') return <ResourceAlerts tabs={tabs} />;
   return (
     <Page>
-      <PageHeader title="Thiết bị USB" subtitle="Thiết bị USB được cắm / rút trên máy trạm. Agent chỉ phát hiện và báo, không chặn được thiết bị." />
+      <PageHeader title="Thiết bị USB" subtitle="Lịch sử cắm / rút USB trên máy trạm (chỉ ghi nhận, không chặn)." />
       {tabs}
       <UsbEventsPanel />
     </Page>
@@ -49,6 +50,11 @@ function ResourceAlerts({ tabs }: { tabs: React.ReactNode }) {
   const admin = isAdmin(useAuth((s) => s.user));
   const conn = useConnection((s) => s.state);
   const [filter, setFilter] = useState<Filter>('OPEN');
+  // FT-07: lọc theo chỉ số / máy, gộp cảnh báo trùng
+  const [metric, setMetric] = useState<AlertMetric | 'ALL'>('ALL');
+  const [query, setQuery] = useState('');
+  const [grouped, setGrouped] = useState(true);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [rows, setRows] = useState<ResourceAlert[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -93,12 +99,31 @@ function ResourceAlerts({ tabs }: { tabs: React.ReactNode }) {
   const openCount = useMemo(() => (rows ?? []).filter((r) => r.status === 'OPEN').length, [rows]);
   const unacked = useMemo(() => (rows ?? []).filter((r) => r.status === 'OPEN' && !r.acknowledgedBy).length, [rows]);
   const live = conn === 'connected';
+  const shown = useMemo(() => filterAlerts(rows ?? [], { metric, query }), [rows, metric, query]);
+  const groups = useMemo(() => groupAlerts(shown, grouped), [shown, grouped]);
+  const pendingIds = useMemo(() => shown.filter((r) => r.status === 'OPEN' && !r.acknowledgedBy).map((r) => r.id), [shown]);
+  const ackAll = async () => {
+    setBulkBusy(true);
+    let ok = 0;
+    for (const id of pendingIds) {
+      try {
+        const a = await api.ackAlert(id);
+        ok++;
+        setRows((l) => (l ? l.map((x) => (x.id === a.id ? a : x)) : l));
+      } catch {
+        /* đếm lỗi bên dưới */
+      }
+    }
+    setBulkBusy(false);
+    if (ok === pendingIds.length) toast('success', `Đã xác nhận ${ok} cảnh báo`);
+    else toast('warning', `Đã xác nhận ${ok}/${pendingIds.length} cảnh báo`, 'Một số cảnh báo không xác nhận được – thử lại sau.');
+  };
 
   return (
     <Page>
       <PageHeader
         title="Cảnh báo tài nguyên"
-        subtitle="Máy trạm có CPU, RAM hoặc ổ đĩa vượt ngưỡng liên tục trong khoảng thời gian đã đặt. Cảnh báo tự đóng khi chỉ số giảm thấp hơn ngưỡng 5 điểm phần trăm."
+        subtitle="CPU, RAM hoặc ổ đĩa vượt ngưỡng liên tục. Tự đóng khi giảm dưới ngưỡng 5%."
         meta={
           rows && filter === 'OPEN' ? (
             <>
@@ -143,6 +168,26 @@ function ResourceAlerts({ tabs }: { tabs: React.ReactNode }) {
                 <span className="num font-semibold text-ink">{rows.length}</span> cảnh báo{rows.length >= LIMIT ? ` (${LIMIT} gần nhất)` : ''}
               </span>
             )}
+            <Segmented
+              label="Lọc theo chỉ số"
+              value={metric}
+              onChange={setMetric}
+              items={[
+                { key: 'ALL', label: 'Mọi chỉ số' },
+                { key: 'CPU', label: 'CPU' },
+                { key: 'RAM', label: 'RAM' },
+                { key: 'DISK', label: 'Ổ đĩa' },
+              ]}
+            />
+            <input className="field h-8 w-44" placeholder="Lọc theo tên máy" aria-label="Lọc cảnh báo theo tên máy" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <Toggle checked={grouped} onChange={setGrouped}>
+              <span className="text-xs">Gộp trùng</span>
+            </Toggle>
+            {pendingIds.length > 1 && (
+              <Button size="sm" variant="soft" loading={bulkBusy} icon={<CheckCircle2 className="h-3.5 w-3.5" />} onClick={() => void ackAll()}>
+                Xác nhận tất cả ({pendingIds.length})
+              </Button>
+            )}
             <span className={cx('ml-auto inline-flex items-center gap-1.5 text-xs', live ? 'text-muted' : 'text-warn')} title={live ? 'Nhận cảnh báo mới qua kết nối realtime' : 'Mất kết nối realtime – bảng sẽ tải lại khi kết nối lại'}>
               <span className={cx('h-1.5 w-1.5 rounded-full', live ? 'animate-pulse bg-ok' : 'bg-warn')} />
               {live ? 'Cập nhật trực tiếp' : 'Tạm ngưng cập nhật'}
@@ -170,7 +215,13 @@ function ResourceAlerts({ tabs }: { tabs: React.ReactNode }) {
               </Empty>
             )
           ) : (
-            <AlertTable rows={rows} now={now} onAcked={(a) => setRows((l) => (l ? l.map((x) => (x.id === a.id ? a : x)) : l))} />
+            !shown.length ? (
+              <Empty icon={<BellRing />} title="Không có cảnh báo khớp bộ lọc">
+                Đổi chỉ số hoặc xóa ô lọc tên máy.
+              </Empty>
+            ) : (
+              <AlertTable rows={shown} groups={groups} now={now} onAcked={(a) => setRows((l) => (l ? l.map((x) => (x.id === a.id ? a : x)) : l))} />
+            )
           )}
         </div>
       </div>
@@ -228,7 +279,7 @@ function RulesCard({ admin }: { admin: boolean }) {
   return (
     <Card
       title="Ngưỡng cảnh báo"
-      subtitle={editable ? 'Áp dụng cho mọi máy trạm · thay đổi có hiệu lực ngay' : 'Áp dụng cho mọi máy trạm'}
+      subtitle="Áp dụng cho mọi máy trạm"
       icon={<SlidersHorizontal className="h-4 w-4" />}
       bodyClassName="p-0"
       actions={

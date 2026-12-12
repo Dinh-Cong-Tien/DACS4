@@ -14,7 +14,21 @@ export interface AppSettings {
   monitorView: 'grid' | 'map';
   /** v1.6 F2: lớp phủ của sơ đồ phòng. */
   seatOverlay: 'status' | 'cpu' | 'alerts';
+  /** UX-07: cỡ chữ toàn app (đổi cỡ chữ gốc của <html>; mọi cỡ chữ theo rem co giãn theo). */
+  fontScale: FontScale;
+  /** FT-07: thông báo Windows khi app đang thu nhỏ (vi phạm, giơ tay, cảnh báo tài nguyên). */
+  desktopNotify: boolean;
+  /** FT-09: bộ lọc trạng thái gần nhất của trang Giám sát. */
+  monitorFilter: string;
+  /** FT-09: trang đang mở lần trước theo vai trò (mở lại app → về đúng trang đó). */
+  lastPage: { admin?: string; teacher?: string };
+  /** FT-10: tương phản cao (viền, chữ phụ đậm hơn; vòng focus dày hơn). */
+  highContrast: boolean;
 }
+
+export type FontScale = 'sm' | 'md' | 'lg';
+/** Cỡ chữ gốc (px) theo lựa chọn – giữ khớp public/theme-init.js. */
+export const FONT_SCALE_PX: Record<FontScale, number> = { sm: 15, md: 16, lg: 17.5 };
 
 export type ThemePref = 'dark' | 'light' | 'system';
 
@@ -28,6 +42,11 @@ const DEFAULTS: AppSettings = {
   sidebarCollapsed: false,
   monitorView: 'grid',
   seatOverlay: 'status',
+  fontScale: 'md',
+  desktopNotify: true,
+  monitorFilter: 'ALL',
+  lastPage: {},
+  highContrast: false,
 };
 
 export function loadSettings(): AppSettings {
@@ -71,3 +90,16 @@ export function normalizeServerUrl(input: string): string {
 
 /** UUID ngẫu nhiên mỗi lần mở app (docs/03 Mục 2.6). */
 export const clientId: string = crypto.randomUUID();
+
+/** FT-09: trang mở đầu sau khi đăng nhập – trang lần trước nếu còn là trang hợp lệ trong thanh bên, ngược lại Tổng quan. */
+export function startPage(admin: boolean, valid: readonly string[]): string {
+  const p = loadSettings().lastPage[admin ? 'admin' : 'teacher'];
+  return p && valid.includes(p) ? p : '/overview';
+}
+
+export function rememberPage(admin: boolean, path: string, valid: readonly string[]) {
+  if (!valid.includes(path)) return;
+  const cur = loadSettings().lastPage;
+  if (cur[admin ? 'admin' : 'teacher'] === path) return;
+  saveSettings({ lastPage: { ...cur, [admin ? 'admin' : 'teacher']: path } });
+}

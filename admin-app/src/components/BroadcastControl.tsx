@@ -239,14 +239,29 @@ export function BroadcastButton() {
 }
 
 /** v1.6: nút trên thanh "Đã chọn N máy" – chỉ chiếu màn hình giảng viên cho các máy đang chọn. */
-export function BroadcastSelectedButton({ computerIds, onStarted }: { computerIds: number[]; onStarted?: () => void }) {
+/** `open`/`onOpenChange` + `hideButton`: mở hộp chọn nguồn từ chỗ khác (menu "Thêm" của thanh hàng loạt). */
+export function BroadcastSelectedButton({
+  computerIds,
+  onStarted,
+  open,
+  onOpenChange,
+  hideButton,
+}: {
+  computerIds: number[];
+  onStarted?: () => void;
+  open?: boolean;
+  onOpenChange?: (v: boolean) => void;
+  hideButton?: boolean;
+}) {
   const phase = useBroadcast((s) => s.phase);
   const roomId = useComputers((s) => s.roomId);
-  const [confirmStart, setConfirmStart] = useState(false);
+  const [own, setOwn] = useState(false);
+  const confirmStart = open ?? own;
+  const setConfirmStart = onOpenChange ?? setOwn;
   const busy = phase !== 'idle';
   return (
     <>
-      <Button
+      {!hideButton && <Button
         size="sm"
         variant="primary"
         icon={<Cast className="h-3.5 w-3.5" />}
@@ -256,7 +271,7 @@ export function BroadcastSelectedButton({ computerIds, onStarted }: { computerId
         onClick={() => setConfirmStart(true)}
       >
         Trình chiếu · {computerIds.length}
-      </Button>
+      </Button>}
       <SourcePicker
         open={confirmStart}
         count={computerIds.length}

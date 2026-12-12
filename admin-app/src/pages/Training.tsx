@@ -144,7 +144,7 @@ export default function Training() {
     <Page>
       <PageHeader
         title="Giám sát đào tạo"
-        subtitle={`Theo dõi hoạt động giảng dạy của mọi phòng máy – chỉ xem. ${tm.Session}, ${tm.exam}, bài tập và lớp học do ${tm.manager} phụ trách điều hành.`}
+        subtitle="Mọi phòng máy · chỉ xem"
         meta={
           <Badge tone="info" size="sm" icon={<Eye className="h-3 w-3" />}>
             Chế độ giám sát – chỉ xem
@@ -253,7 +253,7 @@ export default function Training() {
       {tab === 'sessions' && (
         <ListCard
           title={`Danh sách ${tm.session}`}
-          subtitle={`Mới nhất ở trên · tối đa ${SESSION_LIMIT} ${tm.session} gần nhất mỗi phòng · bấm một dòng để xem báo cáo`}
+          subtitle={`${SESSION_LIMIT} gần nhất mỗi phòng`}
           icon={<CalendarCheck className="h-4 w-4" />}
           slot={sessions}
           count={fSessions.length}
@@ -334,7 +334,6 @@ export default function Training() {
       {tab === 'exams' && (
         <ListCard
           title={`Danh sách ${tm.exam}`}
-          subtitle="Mới nhất ở trên · bấm một dòng để xem bảng theo dõi và kết quả"
           icon={<ClipboardList className="h-4 w-4" />}
           slot={exams}
           count={fExams.length}
@@ -400,7 +399,6 @@ export default function Training() {
       {tab === 'workspaces' && (
         <ListCard
           title="Danh sách bài tập"
-          subtitle="Mới nhất ở trên · bấm một dòng để xem tiến độ từng máy và tải bài nộp"
           icon={<FolderKanban className="h-4 w-4" />}
           slot={workspaces}
           count={fWorkspaces.length}
@@ -462,7 +460,7 @@ export default function Training() {
       {tab === 'classes' && (
         <ListCard
           title="Danh sách lớp học"
-          subtitle={`Mọi lớp trong hệ thống · bấm một dòng để xem danh sách ${tm.user}, chuyên cần và thống kê`}
+          subtitle="Mọi lớp"
           icon={<GraduationCap className="h-4 w-4" />}
           slot={classes}
           count={fClasses.length}
@@ -534,7 +532,7 @@ function ListCard<T>({
   children,
 }: {
   title: string;
-  subtitle: string;
+  subtitle?: string;
   icon: ReactNode;
   slot: Slot<T>;
   count: number;

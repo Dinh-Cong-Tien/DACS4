@@ -30,7 +30,8 @@ export default {
         mono: ['"JetBrains Mono Variable"', '"JetBrains Mono"', '"Cascadia Mono"', '"Cascadia Code"', 'Consolas', 'ui-monospace', 'monospace'],
       },
       fontSize: {
-        '2xs': ['0.6875rem', { lineHeight: '1rem' }],
+        // Chữ phụ nhỏ nhất 12px (trước 11px ở ~235 chỗ – khó đọc trên màn chiếu / máy phòng lab)
+        '2xs': ['0.75rem', { lineHeight: '1rem' }],
         // Thân chữ 13px kiểu công cụ quản trị (mật độ cao, dễ quét)
         sm: ['0.8125rem', { lineHeight: '1.25rem' }],
       },
@@ -69,7 +70,10 @@ export default {
         slideRight: 'slideRight .25s cubic-bezier(.2,.7,.2,1) both',
         shimmer: 'shimmer 1.6s linear infinite',
         toastBar: 'toastBar linear forwards',
-        alarm: 'alarm 1s ease-in-out infinite',
+        // Nhấp nháy có giới hạn: báo động 4 nhịp rồi đứng yên (viền + vạch đỏ vẫn giữ) – không làm phân tán mãi mãi.
+        alarm: 'alarm 1s ease-in-out 4',
+        // Gây chú ý ngắn (3 nhịp) thay cho animate-pulse vô hạn.
+        attention: 'pulse 1.6s cubic-bezier(.4,0,.6,1) 3',
       },
     },
   },

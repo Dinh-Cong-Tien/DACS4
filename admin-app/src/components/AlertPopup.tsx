@@ -16,7 +16,7 @@ export function AlertStack() {
       {alerts.map((a, i) => (
         <div key={a.key} className="card animate-slideRight overflow-hidden border-crit/50 shadow-pop ring-1 ring-crit/30" role="alert">
           <div className="flex items-center gap-2 bg-crit px-3.5 py-2 text-white">
-            <ShieldAlert className="h-4 w-4 animate-pulse" />
+            <ShieldAlert className="h-4 w-4 animate-attention" />
             <span className="text-xs font-semibold">Cảnh báo vi phạm</span>
             <span className="num ml-auto text-xs text-white/85">{fmtTime(a.detectedAt)}</span>
             <button onClick={() => useAlerts.getState().dismiss(a.key)} className="-mr-1 rounded-md p-0.5 transition hover:bg-white/20" aria-label="Đóng cảnh báo" title="Đóng">

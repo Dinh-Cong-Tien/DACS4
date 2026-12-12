@@ -4,7 +4,7 @@ import { ADMIN_NAV, crumbHref, currentNav, navFor, trainingTabOf } from './nav';
 describe('role navigation separation (ADMIN vs TEACHER)', () => {
   it('ROLE_ADMIN sees system-wide administration & infrastructure routes, hiding classroom teaching routes', () => {
     const adminRoutes = navFor(true).map((n) => n.to);
-    expect(adminRoutes).toEqual(['/overview', '/admin', '/alerts', '/audit', '/training', '/question-bank', '/monitor', '/schedules', '/history', '/settings']);
+    expect(adminRoutes).toEqual(['/overview', '/admin', '/alerts', '/training', '/question-bank', '/monitor', '/schedules', '/audit', '/history', '/settings']);
     expect(adminRoutes).not.toContain('/exams');
     expect(adminRoutes).not.toContain('/workspaces');
     expect(adminRoutes).not.toContain('/sessions');
@@ -22,7 +22,7 @@ describe('role navigation separation (ADMIN vs TEACHER)', () => {
   });
 
   it('currentNav resolves role-specific labels and falls back for detail routes', () => {
-    expect(currentNav('/overview', true)?.label).toBe('Tổng quan hệ thống');
+    expect(currentNav('/overview', true)?.label).toBe('Tổng quan');
     expect(currentNav('/overview', false)?.label).toBe('Tổng quan');
     expect(currentNav('/computers/12', true)?.to).toBe('/monitor');
     expect(currentNav('/exams/5', true)?.to).toBe('/training');
@@ -60,7 +60,7 @@ describe('role navigation separation (ADMIN vs TEACHER)', () => {
     const t = navFor(false);
     const i = t.findIndex((n) => n.to === '/question-bank');
     expect(t[i - 1].to).toBe('/exams');
-    expect(t[i].group).toBe('Điều hành');
+    expect(t[i].group).toBe('Chuẩn bị');
     expect(ADMIN_NAV.find((n) => n.to === '/question-bank')?.group).toBe('Đào tạo');
     expect(navFor(false, false).map((n) => n.to)).not.toContain('/question-bank');
     expect(navFor(true, false).map((n) => n.to)).not.toContain('/question-bank');

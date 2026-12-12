@@ -182,9 +182,9 @@ export const api = {
       .then((r) => r.data),
 
   /** Lịch sử lệnh (v1.3): giảng viên chỉ thấy lệnh của mình, ADMIN thấy tất cả. */
-  commandHistory: (q: { computerId?: number; limit?: number } = {}) =>
+  commandHistory: (q: { computerId?: number; limit?: number; page?: number } = {}) =>
     http
-      .get<CommandHistoryEntry[]>(`${V1}/commands/history`, { params: { computerId: q.computerId, limit: q.limit ?? 100 } })
+      .get<CommandHistoryEntry[]>(`${V1}/commands/history`, { params: { computerId: q.computerId, limit: q.limit ?? 100, page: q.page || undefined } })
       .then((r) => r.data),
 
   processes: (id: number) => http.get<ProcessInfo[]>(`${V1}/computers/${id}/processes`).then((r) => r.data),
@@ -384,9 +384,11 @@ export const api = {
   appBlocks: (roomId: number, limit = 100) =>
     http.get<AppBlockEvent[]>(`${V1}/rooms/${roomId}/app-blocks`, { params: { limit } }).then((r) => r.data),
 
-  auditLogs: (limit = 100) => http.get<AuditLog[]>(`${V1}/audit-logs`, { params: { limit } }).then((r) => r.data),
+  auditLogs: (limit = 100, page = 0) => http.get<AuditLog[]>(`${V1}/audit-logs`, { params: { limit, page: page || undefined } }).then((r) => r.data),
 
   // ---- v1.7: môi trường sử dụng (bộ từ hiển thị) ----
+  /** FT-13: tình trạng CSDL (Server cũ chưa có → 404, app bỏ qua). */
+  health: () => http.get<{ db: 'UP' | 'DOWN' | 'UNKNOWN'; dbLatencyMs?: number }>(`${V1}/system/health`).then((r) => r.data),
   getTerminology: () => http.get<Terms>(`${V1}/system/terminology`).then((r) => r.data),
   /** ADMIN: preset có sẵn hoặc CUSTOM kèm 5 tên. */
   putTerminology: (t: Terms) => http.put<Terms>(`${V1}/system/terminology`, t).then((r) => r.data),

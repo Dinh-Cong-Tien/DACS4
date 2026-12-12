@@ -1090,7 +1090,7 @@ export function GradingConfigDialog({
         dismissable={!saving}
         title="Cấu hình chấm"
         icon={<Settings2 />}
-        subtitle="Chấm tự động bài nộp Java bằng các test dữ liệu vào / kết quả mong đợi"
+        subtitle="Java · so khớp đầu ra theo test"
         width="max-w-5xl"
         footer={
           <>

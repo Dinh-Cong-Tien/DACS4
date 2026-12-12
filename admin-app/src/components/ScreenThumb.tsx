@@ -2,6 +2,8 @@ import { Camera, Loader2, Maximize2, MonitorOff, WifiOff } from "lucide-react";
 import type { ComputerStatus } from "../api/types";
 import { thumbKind, useThumbs } from "../store/thumbnailStore";
 import { cx, toast } from "./ui";
+import { useRef } from "react";
+import { useInView } from "../hooks/useInView";
 
 /** Tên file ảnh lưu: "LAB01-PC05_2026-11-20_09-30-15.jpg" (giờ chụp theo máy giảng viên) – hàm thuần để test. */
 export function snapshotFileName(name: string, at: number): string {
@@ -37,7 +39,11 @@ export function ScreenThumb({
   status: ComputerStatus;
   onOpen: () => void;
 }) {
-  const thumb = useThumbs((s) => s.items[id]);
+  // FT-11: ngoài vùng nhìn thấy → giữ khung cũ, không re-render khi có ảnh mới (đỡ giải mã JPEG của máy không xem)
+  const box = useRef<HTMLDivElement>(null);
+  const inView = useInView(box);
+  const frozen = useRef<ReturnType<typeof useThumbs.getState>["items"][number]>(undefined);
+  const thumb = useThumbs((s) => (inView ? (frozen.current = s.items[id]) : frozen.current));
   // Selector trả chuỗi nguyên thủy: chỉ re-render khi nhãn hiển thị thực sự đổi.
   const view = useThumbs((s) => {
     const v = thumbKind(s.items[id], status, s.now, s.since, s.roomId != null);
@@ -51,7 +57,7 @@ export function ScreenThumb({
   const clickable = !offline && kind !== "off";
 
   return (
-    <div className="group/thumb relative">
+    <div ref={box} className="group/thumb relative">
       <button
         type="button"
         disabled={!clickable}
@@ -115,16 +121,14 @@ export function ScreenThumb({
         )}
 
         {showImg && kind === "live" && (
-          <span className="absolute left-2 top-2 flex items-center gap-1.5 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold leading-4 text-white/90 backdrop-blur">
-            <span className="relative flex h-1.5 w-1.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#34d399] opacity-75" />
-              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#34d399]" />
-            </span>
+          <span className="absolute left-2 top-2 flex items-center gap-1.5 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-semibold leading-4 text-white/90 backdrop-blur">
+            {/* Chấm tĩnh: lưới 30 ảnh mà chấm nào cũng nhấp nháy thì cảnh báo thật (viền đỏ) không còn nổi bật. */}
+            <span className="inline-flex h-1.5 w-1.5 rounded-full bg-[#34d399]" />
             Trực tiếp
           </span>
         )}
         {showImg && kind === "recent" && (
-          <span className="num absolute left-2 top-2 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] leading-4 text-white/80 backdrop-blur">
+          <span className="num absolute left-2 top-2 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] leading-4 text-white/80 backdrop-blur">
             {age} giây trước
           </span>
         )}

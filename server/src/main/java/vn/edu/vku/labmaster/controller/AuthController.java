@@ -18,6 +18,7 @@ import vn.edu.vku.labmaster.security.LoginAttemptLimiter;
 import vn.edu.vku.labmaster.security.PasswordPolicy;
 import vn.edu.vku.labmaster.security.RoomAccessService;
 import vn.edu.vku.labmaster.service.AuditService;
+import vn.edu.vku.labmaster.service.PasswordChangePolicy;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -28,9 +29,11 @@ public class AuthController {
     public record UserDto(Integer id, String username, String fullName, String role) {}
 
     /** GET /auth/me (v1.5): thêm roomIds (admin: mọi phòng) + allRooms. */
-    public record MeDto(Integer id, String username, String fullName, String role, List<Integer> roomIds, boolean allRooms) {}
+    public record MeDto(Integer id, String username, String fullName, String role, List<Integer> roomIds, boolean allRooms,
+                        boolean mustChangePassword) {}
 
-    public record LoginResponse(String accessToken, String tokenType, long expiresInSeconds, UserDto user) {}
+    public record LoginResponse(String accessToken, String tokenType, long expiresInSeconds, UserDto user,
+                                boolean mustChangePassword) {}
 
     public record ChangePasswordRequest(String currentPassword, String newPassword) {}
 
@@ -40,6 +43,12 @@ public class AuthController {
     private final AuditService audit;
     private final LoginAttemptLimiter limiter;
     private final RoomAccessService access;
+    private PasswordChangePolicy pwPolicy; // FT-01 – setter injection để giữ nguyên constructor (test cũ)
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPasswordChangePolicy(PasswordChangePolicy p) { this.pwPolicy = p; }
+
+    private boolean mustChange(User u) { return pwPolicy != null && pwPolicy.required(u); }
 
     public AuthController(UserRepository users, PasswordEncoder encoder, JwtService jwt, AuditService audit,
                           LoginAttemptLimiter limiter, RoomAccessService access) {
@@ -72,7 +81,7 @@ public class AuthController {
         limiter.recordSuccess(req.username(), ip);
         String token = jwt.issue(u.getId(), u.getUsername(), u.getRole().name());
         audit.log(u.getId(), null, "LOGIN", null);
-        return new LoginResponse(token, "Bearer", jwt.expirationSeconds(), toDto(u));
+        return new LoginResponse(token, "Bearer", jwt.expirationSeconds(), toDto(u), mustChange(u));
     }
 
     @GetMapping("/me")
@@ -80,7 +89,7 @@ public class AuthController {
         User u = users.findById(principal.id())
                 .orElseThrow(() -> ApiException.unauthorized("Tài khoản không còn tồn tại"));
         boolean all = access.accessibleRoomIds(principal) == null;
-        return new MeDto(u.getId(), u.getUsername(), u.getFullName(), u.getRole().name(), access.visibleRoomIds(principal), all);
+        return new MeDto(u.getId(), u.getUsername(), u.getFullName(), u.getRole().name(), access.visibleRoomIds(principal), all, mustChange(u));
     }
 
     /**
@@ -109,6 +118,7 @@ public class AuthController {
         validateNewPassword(req.currentPassword(), req.newPassword());
         u.setPasswordHash(encoder.encode(req.newPassword()));
         users.save(u);
+        if (pwPolicy != null) pwPolicy.clear(u.getId());
         audit.log(u.getId(), null, "CHANGE_PASSWORD", null);
         return ResponseEntity.noContent().build();
     }

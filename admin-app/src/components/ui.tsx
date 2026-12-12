@@ -406,14 +406,17 @@ const TONE_GRAD: Record<Tone, string> = {
 export const usageTone = (v: number | null | undefined, warnAt = 70, critAt = 85): Tone =>
   v == null ? 'muted' : v > critAt ? 'crit' : v > warnAt ? 'warn' : 'ok';
 
-export function ProgressBar({ value, tone, thin, className }: { value: number | null | undefined; tone?: Tone; thin?: boolean; className?: string }) {
+/** UX-09: vạch chéo trên thanh vượt ngưỡng – không chỉ dựa vào màu đỏ / vàng. */
+const STRIPES = 'repeating-linear-gradient(135deg, rgb(255 255 255 / 0.28) 0 3px, transparent 3px 6px)';
+
+export function ProgressBar({ value, tone, thin, striped, className }: { value: number | null | undefined; tone?: Tone; thin?: boolean; striped?: boolean; className?: string }) {
   const v = value == null ? 0 : Math.max(0, Math.min(100, value));
   const t = tone ?? usageTone(value);
   return (
     <div className={cx('w-full overflow-hidden rounded-full bg-surface3', thin ? 'h-1' : 'h-1.5', className)}>
       <div
         className={cx('h-full rounded-full transition-[width] duration-500 ease-out', TONE_GRAD[t])}
-        style={{ width: `${v}%` }}
+        style={{ width: `${v}%`, backgroundImage: striped ? STRIPES : undefined }}
       />
     </div>
   );
@@ -425,7 +428,7 @@ export function Meter({ label, value, warnAt = 85 }: { label: string; value: num
   return (
     <div className="flex items-center gap-2.5">
       <span className="w-8 shrink-0 text-2xs font-medium text-muted">{label}</span>
-      <ProgressBar value={value} tone={t} className="flex-1" />
+      <ProgressBar value={value} tone={t} striped={t === 'crit' || t === 'warn'} className="flex-1" />
       <span className={cx('num w-9 shrink-0 text-right text-xs', t === 'crit' ? 'font-semibold text-crit' : t === 'warn' ? 'text-warn' : 'text-ink/85')}>
         {value == null ? '–' : `${Math.round(value)}%`}
       </span>

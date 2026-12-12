@@ -4,6 +4,9 @@ import { isSilentAlert } from '../lib/integrity';
 import type { UsbEvent } from '../lib/computerEvents';
 import { isUsbAlert, usbClassLabel, type UsbMark } from '../lib/usb';
 import { onBeforeLogout } from './authStore';
+import { snoozedNow } from '../lib/alertSnooze';
+import { notifyDesktop } from '../lib/desktopNotify';
+import { METRIC_LABEL, VIOLATION_LABEL } from '../lib/format';
 
 export interface ActiveAlert extends AlertEvent {
   key: string;
@@ -125,6 +128,8 @@ interface AlertState {
   pushResource: (e: ResourceAlertEvent) => void;
   /** Nạp cảnh báo đang mở từ REST (xem `seedResourceAlerts`). */
   seedResource: (open: ResourceAlert[], complete: boolean) => void;
+  /** UX-06: giảng viên bấm "Đã xem" → thẻ máy thôi báo đỏ. */
+  acknowledge: (computerId: number) => void;
   dismiss: (key: string) => void;
   dismissAll: () => void;
   markRead: () => void;
@@ -147,7 +152,8 @@ let lastSound = 0;
 function playAlarm() {
   // Đang mở cả Dashboard watcher lẫn trang ca thi → chỉ phát 1 lần (khử trùng theo key + chặn 1.5s).
   const now = Date.now();
-  if (now - lastSound < 1500) return;
+  // UX-06: gộp vi phạm dồn dập (nhiều máy / nhiều loại cùng lúc) thành 1 tiếng còi mỗi 5 giây.
+  if (now - lastSound < 5000) return;
   lastSound = now;
   try {
     audio ??= new Audio(new URL('../assets/alert.wav', import.meta.url).href);
@@ -183,8 +189,13 @@ export const useAlerts = create<AlertState>((set) => ({
   pushResource: (e) =>
     set((s) => {
       if (e.event === 'RESOLVED') closedResource.add(e.alert.id);
+      // FT-07: máy đang tạm hoãn → vẫn ghi vào danh sách, không tăng chưa xem, không thông báo desktop
+      const snoozed = snoozedNow(e.alert.computerId);
       const r = applyResourceEvent(s.resource, s.unread, e);
-      return r.list === s.resource ? s : { resource: r.list, unread: r.unread };
+      if (r.list === s.resource) return s;
+      if (!snoozed && r.unread > s.unread)
+        notifyDesktop(`${e.alert.computerName}: ${METRIC_LABEL[e.alert.metric]} vượt ngưỡng`, `Đang ở ${Math.round(e.alert.peakPercent)}% (ngưỡng ${Math.round(e.alert.thresholdPercent)}%)`, 'resource');
+      return { resource: r.list, unread: snoozed ? s.unread : r.unread };
     }),
   seedResource: (open, complete) =>
     set((s) => {
@@ -203,6 +214,7 @@ export const useAlerts = create<AlertState>((set) => ({
     // v1.15: vi phạm INFO (chỉ ghi nhận, vd. quét lúc phát đề) → không hú còi, không popup, không nhấp nháy thẻ.
     if (isSilentAlert(a)) return;
     playAlarm();
+    notifyDesktop(`Vi phạm: ${a.computerName}`, VIOLATION_LABEL[a.violationType] ?? a.violationType, 'violation');
     const item = { ...a, key, receivedAt: Date.now() };
     set((s) => ({
       alerts: [item, ...s.alerts].slice(0, 6),
@@ -219,6 +231,12 @@ export const useAlerts = create<AlertState>((set) => ({
       });
     }, FLASH_MS);
   },
+  acknowledge: (computerId) =>
+    set((s) => {
+      if (!s.flashing[computerId]) return s;
+      const { [computerId]: _, ...rest } = s.flashing;
+      return { flashing: rest };
+    }),
   dismiss: (key) => set((s) => ({ alerts: s.alerts.filter((x) => x.key !== key) })),
   dismissAll: () => set({ alerts: [] }),
   markRead: () => set({ unread: 0 }),

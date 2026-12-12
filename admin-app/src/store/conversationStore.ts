@@ -1,6 +1,7 @@
 // v1.11 (docs/06 Mục 9.1, docs/03 Mục 16): tin nhắn 2 chiều & giơ tay của phòng đang xem.
 // Sống ở mọi trang (AppShell): huy hiệu ✋ / chấm chưa đọc trên thẻ máy, nút Tin nhắn trên thanh trên, bảng "Cần hỗ trợ".
 import { useEffect } from 'react';
+import { notifyDesktop } from '../lib/desktopNotify';
 import { create } from 'zustand';
 import { api } from '../api/endpoints';
 import { apiError } from '../api/http';
@@ -213,6 +214,7 @@ function onHandEvent(e: HandEvent) {
   set({ hands: applyHandEvent(cur, e) });
   if (fresh && e.event === 'RAISED') {
     chime();
+    notifyDesktop(`${e.hand.computerName} giơ tay`, e.hand.note || e.hand.studentName || 'Cần hỗ trợ', 'hand', () => openConversation(e.hand.computerId));
     if (get().drawerOpen) return;
     const h = e.hand;
     toast('warning', `✋ ${h.computerName} giơ tay${h.studentName ? ` – ${h.studentName}` : ''}`, h.note || 'Cần hỗ trợ', {

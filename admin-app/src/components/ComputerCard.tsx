@@ -1,4 +1,4 @@
-import { AppWindow, Ban, FileUp, Info, ListTree, Lock, LogOut, MessageSquareText, MessagesSquare, MonitorPlay, MoreHorizontal, Power, Presentation, RotateCcw, ShieldCheck, Unlock, Usb, WifiOff, XCircle, Zap } from 'lucide-react';
+import { AppWindow, Ban, FileUp, Hand, Info, ListTree, Lock, LogOut, MessageSquareText, MessagesSquare, MonitorPlay, MoreHorizontal, Power, Presentation, RotateCcw, ShieldCheck, Unlock, Usb, WifiOff, XCircle, Zap } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { memo, useCallback, useRef, useState } from 'react';
 import { api } from '../api/endpoints';
@@ -13,7 +13,7 @@ import { useAnySeated, useAppExceptionOf, usePersonAt } from '../store/roomExtra
 import { exceptionLabel } from '../lib/appPolicy';
 import { openConversation, useHandOf, useUnreadOf } from '../store/conversationStore';
 import { useTerms } from '../store/termsStore';
-import { useRiskOf, type RiskMark } from '../store/alertStore';
+import { useAlerts, useRiskOf, type RiskMark } from '../store/alertStore';
 import { useExamWatch } from '../hooks/useRoomFeed';
 import { RISK_CLASS, RISK_LEVEL_LABEL } from '../lib/integrity';
 import { ScreenThumb } from './ScreenThumb';
@@ -43,6 +43,8 @@ interface Props {
   usb?: UsbMark | null;
   /** v1.12: có máy nào trong phòng báo ứng dụng đang dùng → mọi thẻ chừa dòng "▶ ứng dụng" để thẳng hàng. */
   activityRow?: boolean;
+  /** FT-10: thẻ đang giữ điểm Tab của lưới (roving tabindex) – chỉ 1 thẻ có tabIndex=0. */
+  tabStop?: boolean;
 }
 
 export type ComputerHandlers = Pick<Props, 'onRemote' | 'onLockToggle' | 'onProcesses' | 'onMessage' | 'onCommand' | 'onWake' | 'onShowcase'>;
@@ -53,12 +55,15 @@ function Action({
   onClick,
   disabled,
   title,
+  compact,
 }: {
   icon: React.ReactNode;
   label: string;
   onClick: () => void;
   disabled?: boolean;
   title?: string;
+  /** Chỉ icon (nút phụ hiện khi rê chuột) – thẻ 250 px không đủ chỗ cho 3 nhãn chữ. */
+  compact?: boolean;
 }) {
   return (
     <button
@@ -67,11 +72,12 @@ function Action({
         onClick();
       }}
       disabled={disabled}
-      title={title}
-      className="flex h-9 min-w-0 flex-auto items-center justify-center gap-1 whitespace-nowrap px-1 text-xs font-medium text-muted transition-colors hover:bg-surface3/70 hover:text-ink disabled:cursor-not-allowed disabled:text-muted/40 disabled:hover:bg-transparent [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0"
+      title={compact ? `${label} – ${title ?? ''}`.replace(/ – $/, '') : title}
+      aria-label={compact ? label : undefined}
+      className={cx(compact ? 'w-9 shrink-0' : 'min-w-0 flex-auto', "flex h-9 items-center justify-center gap-1 whitespace-nowrap px-1 text-xs font-medium text-muted transition-colors hover:bg-surface3/70 hover:text-ink disabled:cursor-not-allowed disabled:text-muted/40 disabled:hover:bg-transparent [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0")}
     >
       {icon}
-      {label}
+      {!compact && label}
     </button>
   );
 }
@@ -91,6 +97,37 @@ export function MenuItem({ icon, children, onClick, disabled, danger, title }: {
       {icon}
       {children}
     </button>
+  );
+}
+
+/**
+ * Thứ bậc thị giác: thẻ máy chỉ hiện tối đa {@link MAX_CARD_BADGES} huy hiệu theo mức quan trọng (giơ tay → rủi ro → USB →
+ * bị chặn → ngoại lệ → rảnh); phần còn lại gộp thành "+N" (rê chuột xem đủ). Trước đây 1 máy có thể mang 6 huy hiệu xếp dọc
+ * làm thẻ cao lệch và cái quan trọng bị chìm.
+ */
+export const MAX_CARD_BADGES = 1;
+type CardBadge = { key: string; label: string; node: React.ReactNode };
+function BadgeStack({ items }: { items: (CardBadge | false | null | undefined | 0)[] }) {
+  const list = items.filter(Boolean) as CardBadge[];
+  const shown = list.slice(0, MAX_CARD_BADGES);
+  const rest = list.slice(MAX_CARD_BADGES);
+  return (
+    <>
+      {shown.map((b) => (
+        <span key={b.key} className="contents">
+          {b.node}
+        </span>
+      ))}
+      {rest.length > 0 && (
+        <span
+          title={rest.map((b) => b.label).join(' · ')}
+          aria-label={`Còn ${rest.length} trạng thái khác: ${rest.map((b) => b.label).join(', ')}`}
+          className="num inline-flex h-[18px] shrink-0 items-center whitespace-nowrap rounded-md border border-line bg-surface3 px-1.5 text-2xs font-semibold text-muted"
+        >
+          +{rest.length}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -171,9 +208,9 @@ export function HandBadge({ position, note }: { position: number; note?: string 
   return (
     <span
       title={`Đang giơ tay – thứ ${position} trong hàng chờ${note ? `: “${note}”` : ''}`}
-      className="num inline-flex h-[18px] shrink-0 animate-pulse items-center gap-0.5 whitespace-nowrap rounded-md border border-warn/40 bg-warn/[0.16] px-1.5 text-2xs font-semibold text-warn"
+      className="num inline-flex h-[18px] shrink-0 animate-attention items-center gap-0.5 whitespace-nowrap rounded-md border border-warn/40 bg-warn/[0.16] px-1.5 text-2xs font-semibold text-warn"
     >
-      ✋ {position}
+      <Hand className="h-3 w-3" aria-hidden />{position}
     </span>
   );
 }
@@ -205,21 +242,21 @@ function TimerChip({ c }: { c: Computer }) {
   if (c.pendingPower) {
     const pw = powerText(c.pendingPower.action);
     return (
-      <span className="num text-[10px] font-medium leading-3 text-crit" title={`Máy sẽ ${pw.verb} lúc ${fmtClock(c.pendingPower.executeAt, true)} – ${c.pendingPower.action === 'LOGOFF' ? 'có thể' : 'quản trị viên có thể'} hủy trong menu …`}>
+      <span className="num text-[11px] font-medium leading-3 text-crit" title={`Máy sẽ ${pw.verb} lúc ${fmtClock(c.pendingPower.executeAt, true)} – ${c.pendingPower.action === 'LOGOFF' ? 'có thể' : 'quản trị viên có thể'} hủy trong menu …`}>
         {pw.short} {fmtClock(c.pendingPower.executeAt)}
       </span>
     );
   }
   if (c.status === 'OFFLINE' && c.lockRequested) {
     return (
-      <span className="text-[10px] font-medium leading-3 text-warn" title="Đã ra lệnh khóa khi máy đang tắt – máy sẽ bị khóa ngay khi bật lên. Bấm Mở khóa để hủy.">
+      <span className="text-[11px] font-medium leading-3 text-warn" title="Đã ra lệnh khóa khi máy đang tắt – máy sẽ bị khóa ngay khi bật lên. Bấm Mở khóa để hủy.">
         Sẽ khóa khi bật
       </span>
     );
   }
   if (c.status === 'LOCKED' && c.autoUnlockAt) {
     return (
-      <span className="num text-[10px] leading-3 text-warn" title={`Khóa có thời hạn – máy chủ tự mở khóa lúc ${fmtClock(c.autoUnlockAt, true)}`}>
+      <span className="num text-[11px] leading-3 text-warn" title={`Khóa có thời hạn – máy chủ tự mở khóa lúc ${fmtClock(c.autoUnlockAt, true)}`}>
         Mở lúc {fmtClock(c.autoUnlockAt)}
       </span>
     );
@@ -370,6 +407,7 @@ export const ComputerCard = memo(function ComputerCard({
   blocked,
   usb,
   activityRow,
+  tabStop = false,
 }: Props) {
   const offline = c.status === 'OFFLINE';
   const inExam = c.status === 'IN_EXAM';
@@ -394,6 +432,20 @@ export const ComputerCard = memo(function ComputerCard({
 
   return (
     <div
+      data-computer-id={c.id}
+      tabIndex={tabStop ? 0 : -1}
+      aria-label={`${c.computerName}${selected ? ', đang chọn' : ''}`}
+      onKeyDown={(e) => {
+        // FT-10: Space chọn / bỏ chọn, Enter mở Điều khiển (chỉ khi focus đúng ở thẻ, không phải nút con)
+        if (e.target !== e.currentTarget) return;
+        if (e.key === ' ') {
+          e.preventDefault();
+          onToggle(c.id, e.shiftKey);
+        } else if (e.key === 'Enter' && !offline) {
+          e.preventDefault();
+          onRemote(c);
+        }
+      }}
       onClick={(e) => onToggle(c.id, e.shiftKey)}
       className={cx(
         'card group relative flex cursor-default flex-col rounded-xl border transition-[border-color,box-shadow] duration-150',
@@ -459,12 +511,33 @@ export const ComputerCard = memo(function ComputerCard({
             chiều cao đầu thẻ không đổi → các thanh chỉ số vẫn thẳng hàng giữa các thẻ. */}
         <div className="flex shrink-0 flex-col items-end gap-0.5">
           <StatusPill status={c.status} violation={violation} />
-          {risk && <RiskBadge mark={risk} />}
-          {blocked && <BlockedBadge compact />}
-          {hand && <HandBadge position={hand.position} note={hand.note} />}
-          {usb && <UsbBadge mark={usb} />}
-          {exception && <ExceptionBadge label={exceptionLabel({ extraProcesses: exception.extraProcesses ?? [] })} note={exception.note} />}
-          {idle != null && <IdleBadge minutes={idle} />}
+          {violation && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                useAlerts.getState().acknowledge(c.id);
+              }}
+              className="inline-flex h-[18px] items-center rounded-md border border-crit/40 px-1.5 text-2xs font-medium text-crit hover:bg-crit/[0.08]"
+              title="Đã xem vi phạm – thẻ thôi báo đỏ (vi phạm vẫn lưu trong lịch sử)"
+            >
+              Đã xem
+            </button>
+          )}
+          <BadgeStack
+            items={[
+              hand && { key: 'hand', label: `Giơ tay (thứ ${hand.position})`, node: <HandBadge position={hand.position} note={hand.note} /> },
+              risk && { key: 'risk', label: risk.level === 'HIGH' ? 'Rủi ro cao' : 'Rủi ro trung bình', node: <RiskBadge mark={risk} /> },
+              usb && { key: 'usb', label: `Vừa cắm ${usb.label}`, node: <UsbBadge mark={usb} /> },
+              blocked && { key: 'blocked', label: 'Vừa bị chặn ứng dụng', node: <BlockedBadge compact /> },
+              exception && {
+                key: 'exception',
+                label: 'Có ngoại lệ kiểm soát ứng dụng',
+                node: <ExceptionBadge label={exceptionLabel({ extraProcesses: exception.extraProcesses ?? [] })} note={exception.note} />,
+              },
+              idle != null && { key: 'idle', label: `Rảnh ${idle} phút`, node: <IdleBadge minutes={idle} /> },
+            ]}
+          />
           <TimerChip c={c} />
         </div>
       </div>
@@ -513,9 +586,11 @@ export const ComputerCard = memo(function ComputerCard({
           disabled={offline}
           title={offline ? 'Máy đang ngoại tuyến' : 'Xem và điều khiển màn hình'}
         />
+        <div className={cx('flex items-stretch divide-x divide-line', !selected && 'hidden group-focus-within:flex group-hover:flex')}>
         <Action
           icon={locked ? <Unlock /> : <Lock />}
           label={locked ? 'Mở khóa' : 'Khóa'}
+          compact
           onClick={() => onLockToggle(c)}
           disabled={inExam}
           title={
@@ -531,10 +606,12 @@ export const ComputerCard = memo(function ComputerCard({
         <Action
           icon={<ListTree />}
           label="Tiến trình"
+          compact
           onClick={() => onProcesses(c)}
           disabled={offline}
           title={offline ? 'Máy đang ngoại tuyến' : 'Xem và tắt tiến trình đang chạy'}
         />
+        </div>
         {!admin && (
         <button
           onClick={(e) => {
@@ -543,11 +620,14 @@ export const ComputerCard = memo(function ComputerCard({
           }}
           title={unread ? `${unread} tin nhắn chưa đọc – mở hội thoại` : 'Tin nhắn – hội thoại với máy này'}
           aria-label={unread ? `Tin nhắn ${c.computerName} – ${unread} chưa đọc` : `Tin nhắn ${c.computerName}`}
-          className="relative grid h-9 w-9 shrink-0 place-items-center text-muted transition-colors hover:bg-surface3/70 hover:text-ink"
+          className={cx(
+            'relative h-9 w-9 shrink-0 place-items-center text-muted transition-colors hover:bg-surface3/70 hover:text-ink',
+            unread || selected ? 'grid' : 'hidden group-focus-within:grid group-hover:grid',
+          )}
         >
           <MessagesSquare className="h-3.5 w-3.5" />
           {unread > 0 && (
-            <span className="num absolute right-0.5 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-crit px-1 text-[9px] font-semibold leading-none text-white">
+            <span className="num absolute right-0.5 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-crit px-1 text-[11px] font-semibold leading-none text-white">
               {unread > 9 ? '9+' : unread}
             </span>
           )}

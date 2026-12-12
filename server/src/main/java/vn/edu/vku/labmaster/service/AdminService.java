@@ -78,6 +78,11 @@ public class AdminService {
         this.appPolicies = appPolicies;
     }
 
+    private PasswordChangePolicy pwPolicy; // FT-01
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPasswordChangePolicy(PasswordChangePolicy p) { this.pwPolicy = p; }
+
     public AdminService(UserRepository users, ComputerRoomRepository rooms, ComputerRepository computers,
                         ExamRepository exams, PasswordEncoder encoder, SessionRegistry registry, RoomLocks roomLocks,
                         ComputerStatusPublisher publisher, AuditService audit, LabmasterProperties props,
@@ -158,6 +163,7 @@ public class AdminService {
         } catch (DataIntegrityViolationException e) { // 2 request tạo cùng lúc → ràng buộc UNIQUE
             throw ApiException.conflict("INVALID_STATE", "Tên đăng nhập '" + username + "' đã tồn tại");
         }
+        if (pwPolicy != null) pwPolicy.mark(u.getId(), actor.id()); // FT-01: mật khẩu do admin đặt → đổi ở lần đăng nhập đầu
         audit.log(actor.id(), null, "CREATE_USER", username + " (" + u.getRole() + ")");
         return toDto(u, List.of()); // tài khoản mới: chưa được phân công phòng nào (fail-closed)
     }
@@ -176,6 +182,7 @@ public class AdminService {
         boolean pwChanged = req.password() != null && !req.password().isEmpty();
         if (pwChanged) u.setPasswordHash(encoder.encode(requirePassword(req.password())));
         u = users.save(u);
+        if (pwChanged && pwPolicy != null && !u.getId().equals(actor.id())) pwPolicy.mark(u.getId(), actor.id());
         // Đổi role (vd. ADMIN → TEACHER: chỉ còn các phòng đang được gán) → xóa cache + thu hồi ngay
         access.invalidate(u.getId(), "UPDATE_USER " + u.getUsername());
         audit.log(actor.id(), null, "UPDATE_USER", u.getUsername() + (pwChanged ? " (đặt lại mật khẩu)" : ""));

@@ -1,6 +1,10 @@
 import type { ComputerStatus, ExamStatus } from '../api/types';
 import { EXAM_STATUS_LABEL, STATUS_LABEL } from '../lib/format';
+import { AlertTriangle, Check, ClipboardList, Lock, WifiOff } from 'lucide-react';
 import { Badge, type Tone } from './ui';
+
+/** UX-09: mỗi trạng thái có icon riêng ngoài màu – người mù màu đỏ-lục vẫn phân biệt được. */
+const STATUS_ICON: Record<ComputerStatus, typeof Check> = { ONLINE: Check, OFFLINE: WifiOff, LOCKED: Lock, IN_EXAM: ClipboardList };
 
 /** Màu trạng thái máy (docs/06 Mục 3): xanh lá ONLINE, xám OFFLINE, vàng LOCKED, xanh dương IN_EXAM. */
 export const STATUS_TONE: Record<ComputerStatus, Tone> = {
@@ -13,13 +17,14 @@ export const STATUS_TONE: Record<ComputerStatus, Tone> = {
 export function StatusPill({ status, violation, size = 'sm' }: { status: ComputerStatus; violation?: boolean; size?: 'sm' | 'md' }) {
   if (violation) {
     return (
-      <Badge tone="crit" solid dot pulse size={size}>
+      <Badge tone="crit" solid size={size} icon={<AlertTriangle className="h-3 w-3" aria-hidden />}>
         Vi phạm
       </Badge>
     );
   }
+  const Icon = STATUS_ICON[status];
   return (
-    <Badge tone={STATUS_TONE[status]} dot pulse={status === 'IN_EXAM'} size={size}>
+    <Badge tone={STATUS_TONE[status]} size={size} icon={<Icon className="h-3 w-3" aria-hidden />}>
       {STATUS_LABEL[status]}
     </Badge>
   );

@@ -225,7 +225,7 @@ export function MetricChart({
             return (
               <g key={`th-${g.value}`}>
                 <line x1={PAD.l} x2={PAD.l + iw} y1={y} y2={y} stroke="rgb(var(--crit))" strokeOpacity={0.5} strokeWidth={1} strokeDasharray="6 5" />
-                <text x={PAD.l + iw - 4} y={near ? y + 12 : y - 5} textAnchor="end" className="fill-muted text-[10px] font-semibold">
+                <text x={PAD.l + iw - 4} y={near ? y + 12 : y - 5} textAnchor="end" className="fill-muted text-[11px] font-semibold">
                   Ngưỡng {g.labels.join(', ')} · {g.value}%
                 </text>
               </g>

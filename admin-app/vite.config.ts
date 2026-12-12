@@ -7,7 +7,8 @@ export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [
     react(),
-    mode !== 'test' &&
+    // e2e (FT-14): chỉ chạy UI trong trình duyệt, không mở Electron
+    mode !== 'test' && mode !== 'e2e' &&
       electron([
         {
           entry: 'electron/main.ts',

@@ -14,6 +14,7 @@ import { isAdmin, useAuth } from '../store/authStore';
 import { useComputers } from '../store/computerStore';
 import { useTerms } from '../store/termsStore';
 import { matchesText } from '../lib/textSearch';
+import { appendPage, mergeHead, nextPage } from '../lib/paging';
 
 const AUTO_MS = 15_000;
 
@@ -29,6 +30,8 @@ export default function CommandHistory() {
   const [computerId, setComputerId] = useState<number | ''>('');
   const [q, setQ] = useState('');
   const [limit, setLimit] = useState(100);
+  const [lastSize, setLastSize] = useState(0);
+  const [moreBusy, setMoreBusy] = useState(false);
   const [auto, setAuto] = useState(true);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
 
@@ -40,7 +43,9 @@ export default function CommandHistory() {
     return latest.run(
       () => api.commandHistory({ computerId: computerId === '' ? undefined : computerId, limit }),
       (l) => {
-        setRows(l);
+        // FT-12: tự làm mới chỉ thay trang đầu, giữ các trang cũ đã "Tải thêm"
+        setRows((p) => mergeHead(l, p, limit));
+        setLastSize((s) => (s > l.length ? s : l.length));
         setUpdatedAt(Date.now());
         setError(null);
         setLoading(false);
@@ -65,6 +70,27 @@ export default function CommandHistory() {
     }, AUTO_MS);
     return () => clearInterval(t);
   }, [auto, load]);
+
+  // Đổi máy / số bản ghi → bỏ các trang đã tải của bộ lọc cũ
+  useEffect(() => {
+    setRows(null);
+    setLastSize(0);
+  }, [computerId, limit]);
+  // FT-12: tải trang cũ hơn
+  const more = rows ? nextPage(rows.length, limit, lastSize) : null;
+  const loadMore = async () => {
+    if (more == null) return;
+    setMoreBusy(true);
+    try {
+      const l = await api.commandHistory({ computerId: computerId === '' ? undefined : computerId, limit, page: more });
+      setRows((p) => appendPage(p ?? [], l));
+      setLastSize(l.length);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setMoreBusy(false);
+    }
+  };
 
   // Danh sách máy để lọc: máy của phòng đang xem + máy xuất hiện trong lịch sử.
   const computerOptions = useMemo(() => {
@@ -238,6 +264,14 @@ export default function CommandHistory() {
           )
         ) : (
           <CommandHistoryTable rows={visible} />
+        )}
+        {rows && more != null && (
+          <div className="flex items-center justify-center gap-3 border-t border-line p-3 text-xs text-muted">
+            Đang hiện <span className="num">{rows.length}</span> lệnh gần nhất
+            <Button size="sm" loading={moreBusy} onClick={() => void loadMore()}>
+              Tải thêm {limit}
+            </Button>
+          </div>
         )}
       </div>
     </Page>

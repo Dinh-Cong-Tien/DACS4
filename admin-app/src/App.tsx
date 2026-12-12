@@ -1,6 +1,7 @@
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import AppShell from './components/AppShell';
 import { ToastHost } from './components/ui';
+import { TooltipHost } from './components/TooltipHost';
 import Admin from './pages/Admin';
 import Alerts from './pages/Alerts';
 import AuditLog from './pages/AuditLog';
@@ -23,6 +24,8 @@ import Workspaces from './pages/Workspaces';
 import { isAdmin, useAuth } from './store/authStore';
 import { trainingPath, type TrainingTab } from './lib/training';
 import type { ReactElement } from 'react';
+import { startPage } from './lib/settings';
+import { navFor } from './components/layout/nav';
 
 export default function App() {
   const token = useAuth((s) => s.token);
@@ -39,7 +42,7 @@ export default function App() {
       ) : (
         <Routes>
           <Route element={<AppShell />}>
-            <Route index element={<Navigate to="/overview" replace />} />
+            <Route index element={<Navigate to={startPage(admin, navFor(admin).map((n) => n.to))} replace />} />
             <Route path="overview" element={<Overview />} />
             <Route path="monitor" element={<Dashboard />} />
             <Route path="computers/:id" element={<ComputerDetail />} />
@@ -64,6 +67,7 @@ export default function App() {
         </Routes>
       )}
       <ToastHost />
+      <TooltipHost />
     </HashRouter>
   );
 }

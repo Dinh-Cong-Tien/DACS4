@@ -1,4 +1,5 @@
-import { ArrowDown, ArrowLeft, ArrowUp, BarChart3, Eye, Layers, ShieldCheck, CheckCircle2, ClipboardList, Clock, Download, FileQuestion, FileSpreadsheet, Play, ShieldAlert, Square, Trophy, UserX } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, BarChart3, Eye, Layers, ShieldCheck, CheckCircle2, ClipboardList, Clock, Download, FileDown, FileQuestion, FileSpreadsheet, Play, ShieldAlert, Square, Trophy, UserX } from 'lucide-react';
+import { ExamPrintView, examPdfFileName } from '../components/ExamPrintView';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api/endpoints';
@@ -45,6 +46,7 @@ export default function ExamDetail() {
   const validId = Number.isFinite(id);
   const [exam, setExam] = useState<Exam | null>(null);
   const [results, setResults] = useState<ExamResults | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
   const [tab, setTab] = useState<Tab>('scores');
   const [confirm, setConfirm] = useState<'start' | 'end' | null>(null);
@@ -232,6 +234,25 @@ export default function ExamDetail() {
     downloadCsv(`BangDiem_${slug(exam.title)}_${exam.id}.csv`, csv);
   };
 
+  // FT-08: bản in A4 (phổ điểm, bảng điểm, vi phạm) → PDF qua Electron printToPDF; trình duyệt → hộp thoại in
+  const exportPdf = async () => {
+    if (!exam || !results) return;
+    const b = window.labmaster;
+    if (!b?.saveReportPdf) {
+      window.print();
+      return;
+    }
+    setPdfBusy(true);
+    try {
+      const res = await b.saveReportPdf(examPdfFileName(exam), 'exam');
+      if (res.saved) toast('success', 'Đã lưu file PDF', res.path ?? '');
+    } catch (e) {
+      toast('error', 'Không xuất được PDF', (e as Error).message);
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
   const exportXlsx = async () => {
     if (!exam || !results) return;
     setXlsxBusy(true);
@@ -319,6 +340,7 @@ export default function ExamDetail() {
 
   return (
     <Page>
+      <ExamPrintView exam={exam} results={results} />
       <PageHeader
         crumbs={<Back />}
         eyebrow={`${tm.Exam} #${exam.id}`}
@@ -353,6 +375,11 @@ export default function ExamDetail() {
                 onClick={() => void exportXlsx()}
               >
                 Xuất Excel chi tiết
+              </Button>
+            )}
+            {exam.status !== 'DRAFT' && (
+              <Button icon={<FileDown className="h-4 w-4" />} loading={pdfBusy} title="Báo cáo A4: phổ điểm, bảng điểm, danh sách vi phạm" onClick={() => void exportPdf()}>
+                Xuất PDF
               </Button>
             )}
             {!readOnly && exam.status === 'DRAFT' && (

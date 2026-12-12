@@ -45,7 +45,7 @@ export function MessagesButton() {
       {n > 0 && (
         <span
           className={cx(
-            'num absolute -right-0.5 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[10px] font-semibold leading-none text-white ring-2 ring-surface',
+            'num absolute -right-0.5 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[11px] font-semibold leading-none text-white ring-2 ring-surface',
             unread ? 'bg-crit' : 'bg-warn',
           )}
         >
@@ -380,7 +380,7 @@ export function MessagesDrawer() {
               <option key={x.id} value={x.id}>
                 {x.computerName}
                 {unread[x.id] ? ` · ${unread[x.id]} tin mới` : ''}
-                {hands.some((h) => h.computerId === x.id) ? ' · ✋' : ''}
+                {hands.some((h) => h.computerId === x.id) ? ' · đang giơ tay' : ''}
                 {x.status === 'OFFLINE' ? ' (ngoại tuyến)' : ''}
               </option>
             ))}

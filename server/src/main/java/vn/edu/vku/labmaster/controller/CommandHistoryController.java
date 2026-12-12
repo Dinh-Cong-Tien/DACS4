@@ -40,10 +40,11 @@ public class CommandHistoryController {
     @GetMapping("/history")
     public List<AuditLogDto> history(@RequestParam(required = false) Integer computerId,
                                      @RequestParam(defaultValue = "100") int limit,
+                                     @RequestParam(defaultValue = "0") int page, // FT-12
                                      @AuthenticationPrincipal AuthUser user) {
         int n = Math.max(1, Math.min(limit, 500));
         Integer onlyUser = user.isAdmin() ? null : user.id();
-        return AuditController.toDtos(logs.findCommands(COMMAND_ACTIONS, onlyUser, computerId, PageRequest.of(0, n)),
+        return AuditController.toDtos(logs.findCommands(COMMAND_ACTIONS, onlyUser, computerId, PageRequest.of(Math.max(0, page), n)),
                 users, computers);
     }
 }

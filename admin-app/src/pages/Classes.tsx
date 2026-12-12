@@ -220,7 +220,7 @@ export default function Classes() {
     <Page>
       <PageHeader
         title="Lớp học"
-        subtitle={`Danh sách ${tm.user} theo lớp. Gắn lớp khi bắt đầu ${tm.session}: người trong danh sách đăng nhập bằng ${tm.userCode} + PIN sẽ vào thẳng, không cần duyệt.`}
+        subtitle={`Danh sách ${tm.user} theo lớp`}
         meta={
           list && (
             <Badge tone="muted" size="sm">
@@ -244,7 +244,7 @@ export default function Classes() {
           Không làm mới được danh sách lớp: {error}
         </Callout>
       )}
-      <Card title="Danh sách lớp" subtitle="Sắp theo tên · bấm vào một dòng để xem và nhập danh sách" icon={<GraduationCap className="h-4 w-4" />} bodyClassName="p-0">
+      <Card title="Danh sách lớp" subtitle="Theo tên" icon={<GraduationCap className="h-4 w-4" />} bodyClassName="p-0">
         {error && !list ? (
           <ErrorState title="Không tải được danh sách lớp" message={error} onRetry={() => void load()} />
         ) : !list ? (
@@ -613,7 +613,7 @@ export function ClassDetail() {
       {tab === 'attendance' && (
         <Card
           title="Chuyên cần"
-          subtitle={readOnly ? `${tm.User} × ${tm.session} · bấm tên để xem hồ sơ` : `${tm.User} × ${tm.session} · bấm ô để sửa (vd. vắng có phép) · bấm tên để xem hồ sơ`}
+          subtitle={`${tm.User} × ${tm.session}`}
           icon={<CalendarCheck className="h-4 w-4" />}
           bodyClassName="p-0"
         >
@@ -628,7 +628,7 @@ export function ClassDetail() {
 
       {tab === 'roster' && (
         <>
-          <Card className="mb-5" title="Mã kích hoạt" subtitle={`Đưa mã này cho ${tm.user} trong lớp để kích hoạt lần đầu trên máy trạm`} icon={<KeyRound className="h-4 w-4" />}>
+          <Card className="mb-5" title="Mã kích hoạt" subtitle="Dùng khi kích hoạt lần đầu" icon={<KeyRound className="h-4 w-4" />}>
             <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
               <div className="flex items-center gap-1.5">
                 <span className="selectable font-mono text-2xl font-semibold tracking-[0.14em] text-ink">{code}</span>

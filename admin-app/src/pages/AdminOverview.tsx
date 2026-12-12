@@ -186,7 +186,7 @@ export default function AdminOverview() {
     <Page wide>
       <PageHeader
         title="Tổng quan toàn hệ thống"
-        subtitle="Bảng điều hành cấp Quản trị viên: giám sát hạ tầng đa phòng máy, phân quyền tài khoản, sức khỏe thiết bị và nhật ký toàn hệ thống."
+        subtitle="Toàn bộ phòng máy"
         meta={
           <>
             <Badge tone="accent" size="sm" icon={<ShieldCheck className="h-3 w-3" />}>
@@ -285,7 +285,7 @@ export default function AdminOverview() {
         <Card
           className="lg:col-span-2"
           title="Ma trận tình trạng theo phòng"
-          subtitle="Theo dõi kết nối, phân công phụ trách và thao tác nguồn trực tiếp theo từng phòng"
+          subtitle="Kết nối, người phụ trách và lệnh nguồn theo phòng"
           icon={<Building2 className="h-4 w-4" />}
           bodyClassName="p-0"
           actions={
@@ -438,7 +438,7 @@ export default function AdminOverview() {
         </Card>
 
         {/* Kiểm soát chặt chẽ & Tuân thủ */}
-        <Card title="Kiểm soát & Tuân thủ hệ thống" subtitle="Các điểm cần Quản trị viên rà soát" icon={<ShieldCheck className="h-4 w-4" />} bodyClassName="space-y-3">
+        <Card title="Cần rà soát" icon={<ShieldCheck className="h-4 w-4" />} bodyClassName="space-y-3">
           <ComplianceItem
             tone={userStats.unassignedTeachers.length ? 'warn' : 'ok'}
             title="Phân công giảng viên"
@@ -538,7 +538,7 @@ export default function AdminOverview() {
       <div className="grid gap-4 pb-4 lg:grid-cols-3">
         <Card
           title="Tác vụ Quản trị toàn hệ thống"
-          subtitle={`Áp dụng xuyên suốt ${rooms.length} phòng · ${counts.total} máy trạm`}
+          subtitle={`${rooms.length} phòng · ${counts.total} máy`}
           icon={<ShieldCheck className="h-4 w-4" />}
           bodyClassName="p-2"
         >
@@ -617,7 +617,7 @@ export default function AdminOverview() {
         <Card
           className="lg:col-span-2"
           title="Nhật ký hoạt động toàn hệ thống"
-          subtitle="Theo dõi chặt chẽ mọi thao tác của Quản trị viên và Giảng viên"
+          subtitle="Mọi tài khoản"
           icon={<History className="h-4 w-4" />}
           bodyClassName="p-0"
           actions={
@@ -735,7 +735,7 @@ function TopGlobalList({
 }) {
   const rows = [...list].sort((a, b) => pick(b) - pick(a)).slice(0, 5);
   return (
-    <Card title={title} subtitle="5 máy cao nhất trên tất cả phòng" icon={icon}>
+    <Card title={title} subtitle="Top 5 · mọi phòng" icon={icon}>
       {!rows.length ? (
         <Empty compact icon={<Monitor />} title="Chưa có máy trực tuyến" />
       ) : (
@@ -755,7 +755,7 @@ function TopGlobalList({
                     <span className="flex min-w-0 items-center gap-2">
                       <span className={cx('num w-4 shrink-0 text-2xs font-semibold', RANK[i] ?? 'text-muted')}>{i + 1}</span>
                       <span className="truncate font-medium group-hover:text-accent">{c.computerName}</span>
-                      {rn && <span className="truncate rounded bg-surface3 px-1.5 py-0.5 text-[10px] text-muted">{rn}</span>}
+                      {rn && <span className="truncate rounded bg-surface3 px-1.5 py-0.5 text-[11px] text-muted">{rn}</span>}
                     </span>
                     <span className={cx('num shrink-0 font-semibold', tone === 'crit' ? 'text-crit' : tone === 'warn' ? 'text-warn' : 'text-ink')}>
                       {Math.round(v)}%

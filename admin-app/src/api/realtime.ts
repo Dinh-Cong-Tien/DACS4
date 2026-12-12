@@ -109,6 +109,15 @@ class Realtime {
     client.activate();
   }
 
+  /** FT-13: "Thử lại ngay" – bỏ chờ 3 giây của lần kết nối lại tự động. */
+  retryNow() {
+    const c = this.client;
+    if (!c || this.connected) return;
+    void c.deactivate().then(() => {
+      if (c === this.client) c.activate();
+    });
+  }
+
   stop() {
     this.connected = false;
     const c = this.client;
