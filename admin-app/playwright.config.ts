@@ -30,6 +30,7 @@ export default defineConfig({
     url: 'http://localhost:5288',
     reuseExistingServer: false,
     timeout: 60_000,
-    env: { E2E: '1' },
+    // Mọi request REST trỏ tới host giả (mockServer.ts chặn hết) – không bao giờ tới Server thật
+    env: { E2E: '1', VITE_SERVER_URL: 'http://labmaster-mock.invalid' },
   },
 });

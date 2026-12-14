@@ -40,12 +40,15 @@ export function MessagesButton() {
       active={open}
       aria-label={label ? `Tin nhắn – ${label}` : 'Tin nhắn'}
       title={label ? `Tin nhắn & giơ tay: ${label}` : 'Tin nhắn & giơ tay'}
+      className="xl:flex xl:w-auto xl:items-center xl:gap-1.5 xl:px-2"
     >
       {hands > 0 && !unread ? <Hand className="h-[17px] w-[17px] text-warn" /> : <MessageSquareText className="h-[17px] w-[17px]" />}
+      {/* Nhãn chữ cạnh biểu tượng khi đủ chỗ (≥ 1280 px) */}
+      <span className="hidden text-xs font-medium xl:inline">Tin nhắn</span>
       {n > 0 && (
         <span
           className={cx(
-            'num absolute -right-0.5 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[11px] font-semibold leading-none text-white ring-2 ring-surface',
+            'num absolute -right-0.5 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-xs font-semibold leading-none text-white ring-2 ring-surface xl:static xl:ring-0',
             unread ? 'bg-crit' : 'bg-warn',
           )}
         >

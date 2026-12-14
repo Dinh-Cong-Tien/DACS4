@@ -5,6 +5,7 @@ import {
   GraduationCap,
   AlertTriangle,
   Building2,
+  CheckCircle2,
   ChevronRight,
   Cpu,
   Gauge,
@@ -281,7 +282,7 @@ export default function AdminOverview() {
 
       {/* Bảng sức khỏe các phòng máy + Điều khiển hạ tầng */}
       <SectionTitle className="mt-8">Hạ tầng các phòng máy ({rooms.length} phòng)</SectionTitle>
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 lg:grid-cols-3 lg:items-start">
         <Card
           className="lg:col-span-2"
           title="Ma trận tình trạng theo phòng"
@@ -336,13 +337,13 @@ export default function AdminOverview() {
                 </div>
               </div>
               <div className="overflow-x-auto">
-                <table className="table-base min-w-[680px]">
+                <table className="table-base min-w-[560px]">
                   <thead>
                     <tr>
                       <th>Phòng máy</th>
                       <th>Giảng viên phụ trách</th>
-                      <th className="w-44">Kết nối</th>
-                      <th className="text-right">Thao tác quản trị</th>
+                      <th className="w-36">Kết nối</th>
+                      <th className="w-[1%] whitespace-nowrap text-right">Thao tác</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -395,7 +396,7 @@ export default function AdminOverview() {
                             <ProgressBar value={total ? (online / total) * 100 : 0} thin tone={online ? 'ok' : 'muted'} />
                           </td>
                           <td className="text-right">
-                            <div className="inline-flex flex-wrap justify-end gap-1">
+                            <div className="inline-flex flex-nowrap justify-end gap-1">
                               <Button size="xs" variant="soft" onClick={() => openRoomMonitor(room.id)} title={`Mở giám sát phòng ${room.roomName}`}>
                                 Giám sát
                               </Button>
@@ -438,50 +439,42 @@ export default function AdminOverview() {
         </Card>
 
         {/* Kiểm soát chặt chẽ & Tuân thủ */}
-        <Card title="Cần rà soát" icon={<ShieldCheck className="h-4 w-4" />} bodyClassName="space-y-3">
-          <ComplianceItem
-            tone={userStats.unassignedTeachers.length ? 'warn' : 'ok'}
-            title="Phân công giảng viên"
-            detail={
-              userStats.unassignedTeachers.length
-                ? `${userStats.unassignedTeachers.length} tài khoản giảng viên chưa được giao phòng nào (${userStats.unassignedTeachers.map((u) => u.username).join(', ')}).`
-                : 'Mọi tài khoản giảng viên đều đã được gán phòng phụ trách.'
-            }
-            actionLabel="Phân công"
-            onClick={() => navigate('/admin?tab=matrix')}
-          />
-          <ComplianceItem
-            tone={unassignedRooms.length ? 'warn' : 'ok'}
-            title="Phòng máy chưa có người phụ trách"
-            detail={
-              unassignedRooms.length
-                ? `${unassignedRooms.length} phòng chưa gắn giảng viên (${unassignedRooms.map((r) => r.roomName).join(', ')}).`
-                : 'Tất cả phòng máy đều có giảng viên quản lý.'
-            }
-            actionLabel="Xem phòng"
-            onClick={() => navigate('/admin?tab=matrix')}
-          />
-          <ComplianceItem
-            tone={unackedAlerts.length ? 'crit' : 'ok'}
-            title="Cảnh báo tài nguyên & Thiết bị USB"
-            detail={
-              unackedAlerts.length
-                ? `Có ${unackedAlerts.length} cảnh báo vượt ngưỡng đang chờ xác nhận xử lý.`
-                : 'Không có cảnh báo tài nguyên nào bị bỏ sót.'
-            }
-            actionLabel="Kiểm tra"
-            onClick={() => navigate('/alerts')}
-          />
-          <ComplianceItem
-            tone={agentVersions.length > 1 ? 'info' : 'muted'}
-            title="Phiên bản Agent trên máy trạm"
-            detail={
-              agentVersions.length
-                ? agentVersions.map(([ver, cnt]) => `${ver}: ${cnt} máy`).join(' · ')
-                : 'Chưa có dữ liệu phiên bản Agent.'
-            }
-            actionLabel="Chi tiết"
-            onClick={() => navigate('/admin?tab=computers')}
+        <Card title="Cần rà soát" icon={<ShieldCheck className="h-4 w-4" />} bodyClassName="space-y-2.5">
+          <ComplianceList
+            items={[
+              {
+                tone: userStats.unassignedTeachers.length ? 'warn' : 'ok',
+                title: 'Phân công giảng viên',
+                detail: userStats.unassignedTeachers.length
+                  ? `${userStats.unassignedTeachers.length} giảng viên chưa được giao phòng (${userStats.unassignedTeachers.map((u) => u.username).join(', ')}).`
+                  : 'Mọi giảng viên đã được gán phòng.',
+                actionLabel: 'Phân công',
+                onClick: () => navigate('/admin?tab=matrix'),
+              },
+              {
+                tone: unassignedRooms.length ? 'warn' : 'ok',
+                title: 'Phòng có người phụ trách',
+                detail: unassignedRooms.length
+                  ? `${unassignedRooms.length} phòng chưa gắn giảng viên (${unassignedRooms.map((r) => r.roomName).join(', ')}).`
+                  : 'Mọi phòng máy đều có giảng viên quản lý.',
+                actionLabel: 'Xem phòng',
+                onClick: () => navigate('/admin?tab=matrix'),
+              },
+              {
+                tone: unackedAlerts.length ? 'crit' : 'ok',
+                title: 'Cảnh báo tài nguyên',
+                detail: unackedAlerts.length ? `${unackedAlerts.length} cảnh báo vượt ngưỡng đang chờ xác nhận.` : 'Không có cảnh báo nào bị bỏ sót.',
+                actionLabel: 'Kiểm tra',
+                onClick: () => navigate('/alerts'),
+              },
+              {
+                tone: agentVersions.length > 1 ? 'info' : 'muted',
+                title: 'Phiên bản Agent',
+                detail: agentVersions.length ? agentVersions.map(([ver, cnt]) => `${ver}: ${cnt} máy`).join(' · ') : 'Chưa có dữ liệu phiên bản Agent.',
+                actionLabel: 'Chi tiết',
+                onClick: () => navigate('/admin?tab=computers'),
+              },
+            ]}
           />
         </Card>
       </div>
@@ -667,32 +660,41 @@ export default function AdminOverview() {
   );
 }
 
-function ComplianceItem({
-  tone,
-  title,
-  detail,
-  actionLabel,
-  onClick,
-}: {
-  tone: Tone;
-  title: string;
-  detail: string;
-  actionLabel: string;
-  onClick: () => void;
-}) {
+type ComplianceEntry = { tone: Tone; title: string; detail: string; actionLabel: string; onClick: () => void };
+const COMPLIANCE_ORDER: Record<string, number> = { crit: 0, warn: 1, info: 2, muted: 3, accent: 3, ok: 4 };
+const COMPLIANCE_LABEL: Partial<Record<Tone, string>> = { ok: 'Đạt', crit: 'Cần xử lý', warn: 'Lưu ý', info: 'Thông tin', muted: 'Thông tin' };
+
+/** Việc cần xử lý lên đầu (đỏ → vàng → thông tin); các mục "Đạt" gom thành 1 dòng cuối cho gọn. */
+function ComplianceList({ items }: { items: ComplianceEntry[] }) {
+  const open = [...items].filter((i) => i.tone !== 'ok').sort((a, b) => COMPLIANCE_ORDER[a.tone] - COMPLIANCE_ORDER[b.tone]);
+  const passed = items.filter((i) => i.tone === 'ok');
   return (
-    <div className="flex items-start gap-3 rounded-xl border border-line bg-surface2/50 p-3">
-      <Badge tone={tone} size="sm" dot className="mt-0.5 shrink-0">
-        {tone === 'ok' ? 'Đạt' : tone === 'crit' ? 'Cần xử lý' : tone === 'warn' ? 'Lưu ý' : 'Thông tin'}
-      </Badge>
-      <div className="min-w-0 flex-1">
-        <div className="text-xs font-semibold text-ink">{title}</div>
-        <div className="mt-0.5 text-xs leading-relaxed text-muted">{detail}</div>
-      </div>
-      <button type="button" onClick={onClick} className="link shrink-0 text-xs font-medium">
-        {actionLabel}
-      </button>
-    </div>
+    <>
+      {open.map((it) => (
+        <div key={it.title} className={cx('rounded-xl border p-3', it.tone === 'crit' ? 'border-crit/35 bg-crit/[0.06]' : 'border-line bg-surface2/50')}>
+          <div className="flex items-center gap-2">
+            <Badge tone={it.tone} size="sm" dot className="shrink-0">
+              {COMPLIANCE_LABEL[it.tone]}
+            </Badge>
+            <span className="min-w-0 flex-1 truncate text-xs font-semibold text-ink" title={it.title}>
+              {it.title}
+            </span>
+            <button type="button" onClick={it.onClick} className="link shrink-0 text-xs font-medium">
+              {it.actionLabel}
+            </button>
+          </div>
+          <div className="mt-1 text-xs leading-relaxed text-muted">{it.detail}</div>
+        </div>
+      ))}
+      {passed.length > 0 && (
+        <div className="flex items-start gap-2 rounded-xl border border-line px-3 py-2.5 text-xs text-muted" title={passed.map((p) => `${p.title}: ${p.detail}`).join('\n')}>
+          <CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0 text-ok" />
+          <span>
+            <b className="font-semibold text-ink/85">Đạt:</b> {passed.map((p) => p.title).join(' · ')}
+          </span>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -755,7 +757,7 @@ function TopGlobalList({
                     <span className="flex min-w-0 items-center gap-2">
                       <span className={cx('num w-4 shrink-0 text-2xs font-semibold', RANK[i] ?? 'text-muted')}>{i + 1}</span>
                       <span className="truncate font-medium group-hover:text-accent">{c.computerName}</span>
-                      {rn && <span className="truncate rounded bg-surface3 px-1.5 py-0.5 text-[11px] text-muted">{rn}</span>}
+                      {rn && <span className="truncate rounded bg-surface3 px-1.5 py-0.5 text-xs text-muted">{rn}</span>}
                     </span>
                     <span className={cx('num shrink-0 font-semibold', tone === 'crit' ? 'text-crit' : tone === 'warn' ? 'text-warn' : 'text-ink')}>
                       {Math.round(v)}%

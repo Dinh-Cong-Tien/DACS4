@@ -20,7 +20,7 @@
 | Chạy nền | `webPreferences.backgroundThrottling: false` – giáo viên luôn thu nhỏ Admin App để trình chiếu khi phát bài giảng; nếu để mặc định, Chromium hạ timer của cửa sổ ẩn xuống ≤ 1 lần/giây → broadcast tụt từ 10 fps xuống ~1 fps |
 | Định danh máy giáo viên | `clientId` = `crypto.randomUUID()` mỗi lần mở app; gửi header `X-Client-Id` cho mọi REST và header `clientId` trong STOMP `CONNECT` (`docs/03` Mục 2.6, 3) |
 | Hết hạn JWT | STOMP nhận frame `ERROR` / bị từ chối `CONNECT` → logout về màn hình Login (không thử lại vô hạn); app cũng tự logout khi tới `exp` của token |
-| Cấu hình | Màn hình Settings lưu `serverUrl` (mặc định `http://localhost:8080`) và IP card mạng phát Multicast vào `localStorage`; cùng helper `lib/settings.ts` nhớ lựa chọn Dashboard "Màn hình / Chỉ số" (`showThumbnails`, mặc định bật), giao diện `theme` (`dark` mặc định / `light` / `system`) và thanh bên thu gọn (`sidebarCollapsed`) – Mục 6 |
+| Cấu hình | v1.21: `serverUrl` **không sửa được trong app** (tránh người dùng sửa nhầm làm hỏng kết nối) – lấy theo thứ tự: biến môi trường `LABMASTER_SERVER_URL` → `C:ProgramDataLabMasterlabmaster.env` → `labmaster.env` cạnh file .exe (đi kèm bộ cài) → `VITE_SERVER_URL` lúc build → `http://localhost:8080`; Settings chỉ hiển thị (Thông tin → Máy chủ). Màn hình Settings lưu IP card mạng phát Multicast vào `localStorage`; cùng helper `lib/settings.ts` nhớ lựa chọn Dashboard "Màn hình / Chỉ số" (`showThumbnails`, mặc định bật), giao diện `theme` (`dark` mặc định / `light` / `system`) và thanh bên thu gọn (`sidebarCollapsed`) – Mục 6 |
 
 ```
 admin-app/

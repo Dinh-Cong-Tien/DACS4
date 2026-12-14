@@ -238,9 +238,12 @@ export default function Schedules() {
             <Button icon={<RefreshCw className={cx('h-4 w-4', loading && 'animate-spin')} />} onClick={() => void load()} disabled={loading}>
               Làm mới
             </Button>
-            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm({ edit: null })} disabled={!rooms.length && roomId == null} title={!rooms.length && roomId == null ? 'Chưa có phòng máy' : undefined}>
-              Tạo lịch
-            </Button>
+            {/* Danh sách trống → chỉ giữ nút tạo ở giữa khung trống (không lặp 2 nút) */}
+            {list?.length !== 0 && (
+              <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setForm({ edit: null })} disabled={!rooms.length && roomId == null} title={!rooms.length && roomId == null ? 'Chưa có phòng máy' : undefined}>
+                Tạo lịch
+              </Button>
+            )}
           </>
         }
       />

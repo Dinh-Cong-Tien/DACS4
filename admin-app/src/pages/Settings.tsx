@@ -1,11 +1,9 @@
-import { CheckCircle2, Info, Monitor, Moon, Network, Palette, RefreshCw, Server, Sun, XCircle } from 'lucide-react';
+import { CheckCircle2, Info, Monitor, Moon, Network, Palette, RefreshCw, Sun } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import axios from 'axios';
-import { useConnectionView } from '../components/layout/Header';
-import { Badge, Button, ConfirmDialog, IconTile, Page, PageHeader, Segmented, Toggle, cx, toast } from '../components/ui';
+import { Button, IconTile, Page, PageHeader, Segmented, Toggle, cx } from '../components/ui';
 import { ROLE_LABEL } from '../components/layout/Sidebar';
 import { fmtDateTime } from '../lib/format';
-import { clientId, loadSettings, normalizeServerUrl, saveSettings, toWsUrl, type ThemePref } from '../lib/settings';
+import { clientId, loadSettings, saveSettings, type ThemePref } from '../lib/settings';
 import { THEME_LABEL, useTheme } from '../lib/theme';
 import { useAuth } from '../store/authStore';
 import { useBroadcast } from '../store/broadcastStore';
@@ -36,13 +34,8 @@ const THEME_OPTIONS: { key: ThemePref; icon: ReactNode; desc: string }[] = [
 
 export default function Settings() {
   const [s, setS] = useState(loadSettings);
-  const [url, setUrl] = useState(s.serverUrl);
-  const [test, setTest] = useState<{ ok: boolean; text: string } | null>(null);
-  const [testing, setTesting] = useState(false);
   const [nics, setNics] = useState<{ name: string; address: string }[] | null>(null);
   const [version, setVersion] = useState('1.3.0');
-  const [confirmServer, setConfirmServer] = useState<string | null>(null);
-  const conn = useConnectionView();
   const theme = useTheme();
   const user = useAuth((x) => x.user);
   const expiresAt = useAuth((x) => x.expiresAt);
@@ -63,58 +56,6 @@ export default function Settings() {
     bridge?.appVersion().then(setVersion).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const testConnection = async () => {
-    setTesting(true);
-    setTest(null);
-    try {
-      const base = normalizeServerUrl(url);
-      const t0 = performance.now();
-      const r = await axios.get(`${base}/api/v1/auth/me`, {
-        timeout: 5000,
-        headers: { Authorization: `Bearer ${useAuth.getState().token}` },
-        validateStatus: () => true,
-      });
-      const ms = Math.round(performance.now() - t0);
-      setTest(
-        r.status < 500
-          ? { ok: true, text: `Máy chủ phản hồi sau ${ms} ms (HTTP ${r.status}).` }
-          : { ok: false, text: `Máy chủ lỗi HTTP ${r.status}.` },
-      );
-    } catch (e) {
-      setTest({ ok: false, text: (e as Error).message.includes('Invalid URL') ? 'Địa chỉ không hợp lệ.' : 'Không kết nối được tới địa chỉ này.' });
-    } finally {
-      setTesting(false);
-    }
-  };
-
-  // Đổi máy chủ = đăng xuất (phiên JWT thuộc máy chủ cũ) → hỏi lại trước khi lưu.
-  const saveServer = () => {
-    try {
-      const n = normalizeServerUrl(url);
-      if (n === s.serverUrl) {
-        setUrl(n);
-        return;
-      }
-      setConfirmServer(n);
-    } catch {
-      setTest({ ok: false, text: 'Địa chỉ không hợp lệ. Ví dụ: http://192.168.1.10:8080' });
-    }
-  };
-  const applyServer = () => {
-    if (!confirmServer) return;
-    setS(saveSettings({ serverUrl: confirmServer }));
-    setConfirmServer(null);
-    toast('info', 'Đã lưu địa chỉ máy chủ', 'Đăng nhập lại để dùng máy chủ mới.');
-    useAuth.getState().logout('manual');
-  };
-
-  let wsUrl = '';
-  try {
-    wsUrl = toWsUrl(normalizeServerUrl(url));
-  } catch {
-    wsUrl = '—';
-  }
 
   return (
     <Page className="max-w-[1200px]">
@@ -168,55 +109,6 @@ export default function Settings() {
           <DesktopNotifyToggle />
         </Section>
 
-        <Section icon={<Server className="h-4 w-4" />} title="Máy chủ trung tâm" desc="Địa chỉ HTTP của LabMaster Server. Kết nối realtime dùng cùng địa chỉ với đường dẫn /ws-lab.">
-          <label className="label" htmlFor="srv">
-            Địa chỉ máy chủ
-          </label>
-          <div className="flex gap-2">
-            <input
-              id="srv"
-              className="input font-mono text-[13px]"
-              value={url}
-              spellCheck={false}
-              placeholder="http://192.168.1.10:8080"
-              onChange={(e) => {
-                setUrl(e.target.value);
-                setTest(null);
-              }}
-              onKeyDown={(e) => e.key === 'Enter' && url !== s.serverUrl && saveServer()}
-            />
-            <Button size="lg" onClick={testConnection} loading={testing} disabled={!url.trim()} className="h-10" title="Thử gọi máy chủ ở địa chỉ đang nhập (chưa lưu)">
-              Kiểm tra
-            </Button>
-            <Button
-              size="lg"
-              variant="primary"
-              onClick={saveServer}
-              disabled={url === s.serverUrl || !url.trim()}
-              className="h-10"
-              title={url === s.serverUrl ? 'Địa chỉ chưa thay đổi' : 'Lưu địa chỉ mới (sẽ đăng xuất)'}
-            >
-              Lưu
-            </Button>
-          </div>
-          <div className="mt-2 text-xs text-muted">
-            WebSocket: <span className="font-mono text-ink/85">{wsUrl}</span>
-            {url !== s.serverUrl && <span className="ml-2 text-warn">· Chưa lưu – bấm Lưu để áp dụng (sẽ đăng xuất)</span>}
-          </div>
-          {test && (
-            <div className={cx('mt-2.5 flex items-center gap-1.5 text-xs font-medium', test.ok ? 'text-ok' : 'text-crit')}>
-              {test.ok ? <CheckCircle2 className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" />}
-              {test.text}
-            </div>
-          )}
-          <div className="mt-4 flex items-center gap-2 text-xs text-muted">
-            Trạng thái hiện tại:
-            <Badge size="sm" tone={conn.tone} dot pulse={conn.tone !== 'ok'}>
-              {conn.label}
-            </Badge>
-          </div>
-        </Section>
-
         <Section
           icon={<Network className="h-4 w-4" />}
           title="Card mạng trình chiếu"
@@ -260,6 +152,8 @@ export default function Settings() {
           <dl className="grid grid-cols-[160px_1fr] gap-y-2.5 rounded-xl border border-line bg-surface2/50 px-4 py-3 text-xs">
             <dt className="text-muted">Phiên bản</dt>
             <dd className="font-mono">{version}</dd>
+            <dt className="text-muted">Máy chủ</dt>
+            <dd className="selectable break-all font-mono" title="Do phòng IT cấu hình khi cài đặt (LABMASTER_SERVER_URL)">{s.serverUrl}</dd>
             <dt className="text-muted">Mã phiên làm việc (clientId)</dt>
             <dd className="selectable break-all font-mono">{clientId}</dd>
             <dt className="text-muted">Tài khoản</dt>
@@ -272,10 +166,6 @@ export default function Settings() {
         </Section>
       </div>
 
-      <ConfirmDialog open={!!confirmServer} title="Đổi máy chủ trung tâm?" confirmText="Lưu và đăng xuất" onCancel={() => setConfirmServer(null)} onConfirm={applyServer}>
-        Ứng dụng sẽ chuyển sang <b className="font-mono">{confirmServer}</b> và <b>đăng xuất</b> ngay; bạn cần đăng nhập lại bằng tài khoản trên máy chủ mới.
-        {live && ' Phiên trình chiếu đang phát cũng sẽ dừng.'}
-      </ConfirmDialog>
     </Page>
   );
 }

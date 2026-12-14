@@ -345,7 +345,7 @@ Lịch sử lệnh điều khiển, đọc từ `audit_logs`, **chỉ** các act
 
 | Method | Đường dẫn | Body | Kết quả |
 | :--- | :--- | :--- | :--- |
-| GET | `/api/v1/users` | – | `[{id, username, fullName, role, createdAt, roomIds}]` (v1.5: `roomIds` = phòng được phân công; với ROLE_ADMIN không có tác dụng) |
+| GET | `/api/v1/users` | – | `[{id, username, fullName, role, createdAt, roomIds, lastLoginAt, mustChangePassword}]` (v1.5: `roomIds` = phòng được phân công; với ROLE_ADMIN không có tác dụng. v1.21: `lastLoginAt` = lần `LOGIN` gần nhất trong `audit_logs`, `null` = chưa đăng nhập; `mustChangePassword` = còn dùng mật khẩu mặc định / do quản trị viên cấp → bị buộc đổi ở lần đăng nhập tới) |
 | GET | `/api/v1/users/{id}/rooms` | – | (v1.5) `{userId, roomIds:[...]}`. User không tồn tại → 404 |
 | PUT | `/api/v1/users/{id}/rooms` | `{roomIds:[...]}` | (v1.5) **Thay thế toàn bộ** phân công trong 1 transaction → `{userId, roomIds}`. Id phòng không tồn tại → 400; trùng lặp bỏ qua; `roomIds` thiếu → 400 (gỡ hết = `[]`). Ghi audit `ASSIGN_ROOMS` (`"user=teacher rooms=[1,2]"`), xóa cache quyền và **thu hồi ngay** Remote / lưới / buổi phát không còn được phép (`docs/07` Mục 6) |
 | POST | `/api/v1/users` | `{username, fullName, password, role}` | 201 + user. `username` 3–50 ký tự `[a-zA-Z0-9._-]`, lưu chữ thường; mật khẩu 8–72 ký tự và ≤ 72 byte UTF-8 (BCrypt); trùng → 409 |

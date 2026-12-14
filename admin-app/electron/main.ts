@@ -1,4 +1,5 @@
 import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, screen, session, shell } from 'electron';
+import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,6 +9,38 @@ import { extractZipTo, readZipFile, scanFolder } from './workspaceFiles';
 import { parseOverlayCmd, type OverlayCmd } from '../src/lib/strokes';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Địa chỉ Server cho bản đã cài (người dùng không sửa được trong app). Thứ tự ưu tiên:
+ * 1) biến môi trường LABMASTER_SERVER_URL,
+ * 2) C:\ProgramData\LabMaster\labmaster.env – cấu hình chung của máy, cần quyền quản trị Windows để sửa và không bị
+ *    ghi đè khi cài bản mới,
+ * 3) `labmaster.env` cạnh file .exe (đi kèm bộ cài, mặc định http://localhost:8080).
+ * Không có nguồn nào hợp lệ → null (renderer dùng VITE_SERVER_URL lúc build).
+ */
+function deployedServerUrl(): string | null {
+  const ok = (v: string | undefined) => (v && /^https?:\/\/\S+$/i.test(v.trim()) ? v.trim() : null);
+  const env = ok(process.env.LABMASTER_SERVER_URL);
+  if (env) return env;
+  const files = [
+    path.join(process.env.ProgramData ?? 'C:\\ProgramData', 'LabMaster', 'labmaster.env'),
+    path.join(path.dirname(app.getPath('exe')), 'labmaster.env'),
+  ];
+  for (const f of files) {
+    try {
+      const m = /^\s*LABMASTER_SERVER_URL\s*=\s*"?([^"\r\n]+)"?\s*$/m.exec(readFileSync(f, 'utf8'));
+      const v = ok(m?.[1]);
+      if (v) return v;
+    } catch {
+      /* chưa có file → thử nguồn kế tiếp */
+    }
+  }
+  return null;
+}
+const SERVER_URL = deployedServerUrl();
+ipcMain.on('labmaster:server-url', (e) => {
+  e.returnValue = SERVER_URL;
+});
 const broadcaster = new MulticastBroadcaster();
 let win: BrowserWindow | null = null;
 let quitting = false;

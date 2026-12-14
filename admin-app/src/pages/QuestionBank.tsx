@@ -235,7 +235,8 @@ export default function QuestionBank() {
             <Button icon={<FileSpreadsheet className="h-4 w-4" />} loading={exporting} onClick={() => void exportXlsx()} title="Xuất các câu đang lọc ra Excel (cùng mẫu nhập)">
               Xuất Excel
             </Button>
-            {!readOnly && (
+            {/* Ngân hàng trống → nút Nhập / Soạn chỉ nằm giữa khung trống (không lặp 2 lần) */}
+            {!readOnly && totalAll !== 0 && (
               <>
                 <Button icon={<FileUp className="h-4 w-4" />} onClick={() => setImporting(true)}>
                   Nhập câu hỏi

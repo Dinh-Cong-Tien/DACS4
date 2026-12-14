@@ -26,7 +26,7 @@ function Axis({ max, width, fmt }: { max: number; width: number; fmt: (v: number
         return (
           <g key={t}>
             <line x1={PAD.left} x2={width - PAD.right} y1={y} y2={y} stroke="rgb(var(--line))" strokeWidth={1} />
-            <text x={PAD.left - 6} y={y + 3} textAnchor="end" fontSize={10} fill="rgb(var(--muted))">
+            <text x={PAD.left - 6} y={y + 3} textAnchor="end" fontSize={12} fill="rgb(var(--muted))">
               {fmt(t)}
             </text>
           </g>
@@ -55,11 +55,11 @@ function BarChart({ bars, max, threshold, fmt, label }: { bars: Bar[]; max: numb
               {b.value != null ? (
                 <rect x={cx - bw / 2} y={y(b.value)} width={bw} height={Math.max(1, PAD.top + plotH - y(b.value))} rx={3} fill={TONE_FILL[b.tone]} />
               ) : (
-                <text x={cx} y={PAD.top + plotH - 4} textAnchor="middle" fontSize={10} fill="rgb(var(--muted))">
+                <text x={cx} y={PAD.top + plotH - 4} textAnchor="middle" fontSize={12} fill="rgb(var(--muted))">
                   –
                 </text>
               )}
-              <text x={cx} y={H - PAD.bottom + 14} textAnchor="middle" fontSize={10} fill="rgb(var(--muted))">
+              <text x={cx} y={H - PAD.bottom + 14} textAnchor="middle" fontSize={12} fill="rgb(var(--muted))">
                 {b.label}
               </text>
             </g>
@@ -68,7 +68,7 @@ function BarChart({ bars, max, threshold, fmt, label }: { bars: Bar[]; max: numb
         {threshold != null && (
           <g>
             <line x1={PAD.left} x2={width - PAD.right} y1={y(threshold)} y2={y(threshold)} stroke="rgb(var(--crit))" strokeWidth={1.5} strokeDasharray="5 4" />
-            <text x={width - PAD.right} y={y(threshold) - 4} textAnchor="end" fontSize={10} fontWeight={600} fill="rgb(var(--crit))">
+            <text x={width - PAD.right} y={y(threshold) - 4} textAnchor="end" fontSize={12} fontWeight={600} fill="rgb(var(--crit))">
               Ngưỡng {fmt(threshold)}
             </text>
           </g>
@@ -102,7 +102,7 @@ function StackedChart({ stacks, label }: { stacks: StackedBar[]; label: string }
                   acc += seg.value;
                   return <rect key={seg.key} x={cx - bw / 2} y={yTop} width={bw} height={Math.max(1, h)} fill={EVENT_SERIES.find((x) => x.key === seg.key)?.color} />;
                 })}
-                <text x={cx} y={H - PAD.bottom + 14} textAnchor="middle" fontSize={10} fill="rgb(var(--muted))">
+                <text x={cx} y={H - PAD.bottom + 14} textAnchor="middle" fontSize={12} fill="rgb(var(--muted))">
                   {s.label}
                 </text>
               </g>

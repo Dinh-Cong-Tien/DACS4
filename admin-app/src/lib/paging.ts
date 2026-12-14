@@ -14,8 +14,30 @@ export function mergeHead<T extends { id: number }>(head: T[], prev: T[] | null,
   return [...head, ...prev.filter((r) => !seen.has(r.id) && r.id < oldestHead)];
 }
 
-/** Trang kế tiếp cần tải; null = đã hết dữ liệu (trang cuối trả về ít hơn `limit`). */
-export function nextPage(loaded: number, limit: number, lastPageSize: number): number | null {
-  if (lastPageSize < limit) return null;
-  return Math.ceil(loaded / limit);
+/**
+ * Số trang đã tải + đã hết dữ liệu chưa. Đếm trang riêng (không suy ra từ số dòng): tự làm mới trang đầu có thể chen
+ * thêm dòng mới → số dòng không còn là bội của `limit`, suy ra trang kế sẽ nhảy cóc và bỏ sót dữ liệu.
+ */
+export interface PageState {
+  pages: number;
+  done: boolean;
+}
+
+/** Sau khi tải (lại) trang đầu. Đã "Tải thêm" (pages > 1) → giữ nguyên tiến độ, chỉ trang đầu được thay. */
+export function afterHead(prev: PageState | null, size: number, limit: number): PageState {
+  if (prev && prev.pages > 1) return prev;
+  return { pages: 1, done: size < limit };
+}
+
+/** Sau khi "Tải thêm" được 1 trang `size` dòng. */
+export function afterMore(prev: PageState, size: number, limit: number): PageState {
+  return { pages: prev.pages + 1, done: size < limit };
+}
+
+/**
+ * Trang kế tiếp cần tải; null = chưa tải gì hoặc đã hết dữ liệu (trang cuối trả về ít hơn `limit`). Bản ghi mới chen vào
+ * đầu làm các trang trượt xuống → trang kế có thể trùng vài dòng đã có (appendPage bỏ trùng), không bao giờ sót.
+ */
+export function nextPage(state: PageState | null): number | null {
+  return !state || state.done ? null : state.pages;
 }

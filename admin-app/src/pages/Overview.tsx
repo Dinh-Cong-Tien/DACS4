@@ -14,6 +14,7 @@ import {
   Monitor,
   Radio,
   ShieldAlert,
+  ShieldCheck,
   Unlock,
   Wifi,
   WifiOff,
@@ -207,7 +208,7 @@ function TeacherOverview() {
           label="Đang khóa"
           value={loaded ? c.LOCKED : '—'}
           icon={<Lock />}
-          tone={c.LOCKED ? 'warn' : 'muted'}
+          tone={c.LOCKED ? 'accent' : 'muted'} // khóa máy là thao tác chủ động, không phải sự cố → không tô cam
           hint={c.LOCKED ? 'Máy đang bị khóa màn hình' : 'Không có máy nào bị khóa'}
           onClick={() => navigate('/monitor?status=LOCKED')}
           actionLabel="Lọc máy đang khóa"
@@ -345,8 +346,15 @@ function TeacherOverview() {
           tone="crit"
           actions={<span className={cx('num text-xl font-semibold', history.length ? 'text-crit' : 'text-muted')}>{history.length}</span>}
         >
+          {/* Chưa có vi phạm → 1 dòng gọn thay cho 6 dòng toàn số 0; có vi phạm mới bung chi tiết theo loại */}
+          {history.length === 0 ? (
+            <div className="flex items-center gap-2 rounded-lg border border-line bg-surface2/50 px-3 py-2.5 text-xs text-muted">
+              <ShieldCheck className="h-4 w-4 text-ok" />
+              Chưa có vi phạm nào trong phiên đăng nhập này.
+            </div>
+          ) : (
           <ul className="space-y-3">
-            {(Object.keys(byType) as ViolationType[]).map((k) => (
+            {(Object.keys(byType) as ViolationType[]).filter((k) => byType[k] > 0).map((k) => (
               <li key={k} className="grid grid-cols-[130px_1fr_24px] items-center gap-3 text-xs">
                 <span className={cx('truncate', byType[k] ? 'text-ink/85' : 'text-muted')}>{VIOLATION_LABEL[k]}</span>
                 <ProgressBar value={(byType[k] / maxType) * 100} tone={byType[k] ? 'crit' : 'muted'} />
@@ -354,6 +362,7 @@ function TeacherOverview() {
               </li>
             ))}
           </ul>
+          )}
           {exam && (
             <button onClick={() => navigate(`/exams/${exam.id}`)} className="link mt-4 inline-flex items-center gap-1 text-xs">
               Mở {tm.exam} “{exam.title}” <ChevronRight className="h-3.5 w-3.5" />

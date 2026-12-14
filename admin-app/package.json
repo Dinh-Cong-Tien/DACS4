@@ -68,6 +68,12 @@
       "allowToChangeInstallationDirectory": true,
       "shortcutName": "LabMaster Admin"
     },
+    "extraFiles": [
+      {
+        "from": "deploy/labmaster.env",
+        "to": "labmaster.env"
+      }
+    ],
     "extraResources": [
       {
         "from": "samples",

@@ -106,19 +106,28 @@ const FAKE_WS = `
 
 export async function installMock(
   page: Page,
-  opts: { mustChangePassword?: boolean; tourDone?: boolean; liveSession?: boolean } = {},
+  opts: { mustChangePassword?: boolean; tourDone?: boolean; liveSession?: boolean; lastPage?: string; admin?: boolean; thumbnails?: boolean; resourceAlert?: boolean } = {},
 ): Promise<MockState> {
   const state: MockState = { mustChangePassword: !!opts.mustChangePassword, computers: makeComputers(), commands: [], unmocked: [] };
   await page.clock.setFixedTime(FIXED_NOW);
   await page.addInitScript(
-    ({ origin, tourDone }) => {
-      localStorage.setItem('labmaster.settings', JSON.stringify({ serverUrl: origin, theme: 'dark', lastRoomId: 1, showThumbnails: false, desktopNotify: false }));
-      if (tourDone) localStorage.setItem('labmaster.tourDone.2', '1');
+    ({ origin, tourDone, lastPage, thumbnails }) => {
+      // Chỉ ghi cấu hình ở lần nạp đầu của phiên thử (nạp lại trang phải giữ được bộ lọc / trang đã nhớ)
+      if (sessionStorage.getItem('e2e.seeded')) return;
+      sessionStorage.setItem('e2e.seeded', '1');
+      localStorage.setItem(
+        'labmaster.settings',
+        JSON.stringify({ serverUrl: origin, theme: 'dark', lastRoomId: 1, showThumbnails: !!thumbnails, desktopNotify: false, ...(lastPage ? { lastPage: { teacher: lastPage } } : {}) }),
+      );
+      if (tourDone) for (const uid of [1, 2]) localStorage.setItem(`labmaster.tourDone.${uid}`, '1');
     },
-    { origin: MOCK_ORIGIN, tourDone: opts.tourDone !== false },
+    { origin: MOCK_ORIGIN, tourDone: opts.tourDone !== false, lastPage: opts.lastPage, thumbnails: opts.thumbnails },
   );
   await page.addInitScript(FAKE_WS);
 
+  const ME = opts.admin
+    ? { id: 1, username: 'admin', fullName: 'Quản trị viên IT', role: 'ROLE_ADMIN' }
+    : { id: 2, username: 'teacher', fullName: 'Giảng viên Thực hành', role: 'ROLE_TEACHER' };
   await page.route(`${MOCK_ORIGIN}/**`, async (route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -130,10 +139,10 @@ export async function installMock(
         accessToken: 'h.' + Buffer.from(JSON.stringify({ exp: Math.floor(FIXED_NOW.getTime() / 1000) + 86400 })).toString('base64') + '.s',
         tokenType: 'Bearer',
         expiresInSeconds: 86400,
-        user: { id: 2, username: 'teacher', fullName: 'Giảng viên Thực hành', role: 'ROLE_TEACHER' },
+        user: ME,
         mustChangePassword: state.mustChangePassword,
       });
-    if (p === '/auth/me') return json(route, { id: 2, username: 'teacher', fullName: 'Giảng viên Thực hành', role: 'ROLE_TEACHER', roomIds: [1], allRooms: false, mustChangePassword: state.mustChangePassword });
+    if (p === '/auth/me') return json(route, { ...ME, roomIds: [1], allRooms: !!opts.admin, mustChangePassword: state.mustChangePassword });
     if (p === '/auth/change-password' && m === 'POST') {
       state.mustChangePassword = false;
       return route.fulfill({ status: 204 });
@@ -164,7 +173,19 @@ export async function installMock(
       const off = b.targetComputerIds.filter((id) => state.computers.find((c) => c.id === id)?.status === 'OFFLINE');
       return json(route, { success: true, dispatched: b.targetComputerIds.filter((id) => !off.includes(id)), skippedOffline: off, skippedInExam: [], message: 'ok' });
     }
-    if (p === '/alerts') return json(route, []);
+    if (p === '/alerts')
+      return json(
+        route,
+        opts.resourceAlert
+          ? [{ id: 9, computerId: 7, computerName: 'LAB01-PC07', roomId: 1, metric: 'RAM', thresholdPercent: 90, peakPercent: 93, status: 'OPEN', startedAt: iso(53), resolvedAt: null, acknowledgedBy: null, acknowledgedAt: null }]
+          : [],
+      );
+    if (p === '/users')
+      return json(route, [
+        { id: 1, username: 'admin', fullName: 'Quản trị viên IT', role: 'ROLE_ADMIN', createdAt: iso(50000), roomIds: [1], lastLoginAt: iso(1), mustChangePassword: true },
+        { id: 2, username: 'teacher', fullName: 'Giảng viên Thực hành', role: 'ROLE_TEACHER', createdAt: iso(50000), roomIds: [1], lastLoginAt: iso(300), mustChangePassword: true },
+        { id: 3, username: 'gv.nam', fullName: 'Nguyễn Văn Nam (K22)', role: 'ROLE_TEACHER', createdAt: iso(40000), roomIds: [1], lastLoginAt: null, mustChangePassword: false },
+      ]);
     if (p === '/alert-rules') return json(route, []);
     if (p.startsWith('/rooms/1/app-policy')) return json(route, { roomId: 1, mode: 'OFF', processes: [], message: null, exceptions: [] });
 
@@ -176,9 +197,9 @@ export async function installMock(
   return state;
 }
 
-export async function login(page: Page) {
+export async function login(page: Page, username = 'teacher') {
   await page.goto('/');
-  await page.locator('#u').fill('teacher');
+  await page.locator('#u').fill(username);
   await page.locator('#p').fill('Password@123');
   await page.locator('button[type=submit]').click();
   // Chuột không nằm trên thẻ máy nào → ảnh chụp không phụ thuộc trạng thái rê chuột

@@ -18,7 +18,7 @@ import { useExamWatch } from '../hooks/useRoomFeed';
 import { RISK_CLASS, RISK_LEVEL_LABEL } from '../lib/integrity';
 import { ScreenThumb } from './ScreenThumb';
 import { StatusPill } from './StatusPill';
-import { cx, Meter, toast, useDismiss } from './ui';
+import { cx, Meter, MiddleTruncate, toast, useDismiss } from './ui';
 
 interface Props {
   c: Computer;
@@ -242,21 +242,21 @@ function TimerChip({ c }: { c: Computer }) {
   if (c.pendingPower) {
     const pw = powerText(c.pendingPower.action);
     return (
-      <span className="num text-[11px] font-medium leading-3 text-crit" title={`Máy sẽ ${pw.verb} lúc ${fmtClock(c.pendingPower.executeAt, true)} – ${c.pendingPower.action === 'LOGOFF' ? 'có thể' : 'quản trị viên có thể'} hủy trong menu …`}>
+      <span className="num text-xs font-medium leading-3 text-crit" title={`Máy sẽ ${pw.verb} lúc ${fmtClock(c.pendingPower.executeAt, true)} – ${c.pendingPower.action === 'LOGOFF' ? 'có thể' : 'quản trị viên có thể'} hủy trong menu …`}>
         {pw.short} {fmtClock(c.pendingPower.executeAt)}
       </span>
     );
   }
   if (c.status === 'OFFLINE' && c.lockRequested) {
     return (
-      <span className="text-[11px] font-medium leading-3 text-warn" title="Đã ra lệnh khóa khi máy đang tắt – máy sẽ bị khóa ngay khi bật lên. Bấm Mở khóa để hủy.">
+      <span className="text-xs font-medium leading-3 text-warn" title="Đã ra lệnh khóa khi máy đang tắt – máy sẽ bị khóa ngay khi bật lên. Bấm Mở khóa để hủy.">
         Sẽ khóa khi bật
       </span>
     );
   }
   if (c.status === 'LOCKED' && c.autoUnlockAt) {
     return (
-      <span className="num text-[11px] leading-3 text-warn" title={`Khóa có thời hạn – máy chủ tự mở khóa lúc ${fmtClock(c.autoUnlockAt, true)}`}>
+      <span className="num text-xs leading-3 text-warn" title={`Khóa có thời hạn – máy chủ tự mở khóa lúc ${fmtClock(c.autoUnlockAt, true)}`}>
         Mở lúc {fmtClock(c.autoUnlockAt)}
       </span>
     );
@@ -466,7 +466,8 @@ export const ComputerCard = memo(function ComputerCard({
           )}
         />
       )}
-      {showScreen && <ScreenThumb id={c.id} name={c.computerName} status={c.status} onOpen={() => onRemote(c)} />}
+      {/* Máy ngoại tuyến không có hình → không chừa ô ảnh đen, thẻ gọn lại */}
+      {showScreen && !offline && <ScreenThumb id={c.id} name={c.computerName} status={c.status} onOpen={() => onRemote(c)} />}
 
       <div className="flex items-start gap-2.5 px-3.5 pt-3">
         <input
@@ -485,9 +486,9 @@ export const ComputerCard = memo(function ComputerCard({
             to={`/computers/${c.id}`}
             onClick={(e) => e.stopPropagation()}
             title={`Xem chi tiết và biểu đồ của ${c.computerName}`}
-            className={cx('block truncate text-[13px] font-semibold leading-5 underline-offset-4 hover:text-accent hover:underline', offline && 'text-muted')}
+            className={cx('block text-[13px] font-semibold leading-5 underline-offset-4 hover:text-accent hover:underline', offline && 'text-muted')}
           >
-            {c.computerName}
+            <MiddleTruncate text={c.computerName} />
           </Link>
           <div className="num truncate text-2xs text-muted">{c.ipAddress}</div>
           {/* v1.8: người đang ngồi máy (đã vào buổi); có người ở bất kỳ máy nào → mọi thẻ chừa dòng này để thẳng hàng */}
@@ -579,13 +580,12 @@ export const ComputerCard = memo(function ComputerCard({
       </div>
 
       <div className="mt-auto flex items-stretch divide-x divide-line border-t border-line">
-        <Action
-          icon={<MonitorPlay />}
-          label="Điều khiển"
-          onClick={() => onRemote(c)}
-          disabled={offline}
-          title={offline ? 'Máy đang ngoại tuyến' : 'Xem và điều khiển màn hình'}
-        />
+        {offline ? (
+          // Ngoại tuyến: không điều khiển được → không hiện nút mờ, chỉ giữ menu ⋯ (khóa hẹn, đổi tên, xóa…)
+          <span className="flex-1" />
+        ) : (
+          <Action icon={<MonitorPlay />} label="Điều khiển" onClick={() => onRemote(c)} title="Xem và điều khiển màn hình" />
+        )}
         <div className={cx('flex items-stretch divide-x divide-line', !selected && 'hidden group-focus-within:flex group-hover:flex')}>
         <Action
           icon={locked ? <Unlock /> : <Lock />}
@@ -603,14 +603,9 @@ export const ComputerCard = memo(function ComputerCard({
                   : 'Khóa màn hình máy này'
           }
         />
-        <Action
-          icon={<ListTree />}
-          label="Tiến trình"
-          compact
-          onClick={() => onProcesses(c)}
-          disabled={offline}
-          title={offline ? 'Máy đang ngoại tuyến' : 'Xem và tắt tiến trình đang chạy'}
-        />
+        {!offline && (
+          <Action icon={<ListTree />} label="Tiến trình" compact onClick={() => onProcesses(c)} title="Xem và tắt tiến trình đang chạy" />
+        )}
         </div>
         {!admin && (
         <button
@@ -627,7 +622,7 @@ export const ComputerCard = memo(function ComputerCard({
         >
           <MessagesSquare className="h-3.5 w-3.5" />
           {unread > 0 && (
-            <span className="num absolute right-0.5 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-crit px-1 text-[11px] font-semibold leading-none text-white">
+            <span className="num absolute right-0.5 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-crit px-1 text-xs font-semibold leading-none text-white">
               {unread > 9 ? '9+' : unread}
             </span>
           )}

@@ -1,7 +1,7 @@
 // Bảng cảnh báo tài nguyên (trang Cảnh báo + tab "Cảnh báo" ở chi tiết máy, v1.3).
-import { BellOff, Check, CheckCheck, Cpu, HardDrive, MemoryStick } from 'lucide-react';
+import { BellOff, Check, CheckCheck, Cpu, ExternalLink, HardDrive, MemoryStick } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api/endpoints';
 import { errorMessage } from '../api/http';
 import type { AlertMetric, Metrics, ResourceAlert } from '../api/types';
@@ -10,7 +10,7 @@ import { fmtAgo, fmtDateTime, fmtDuration, METRIC_LABEL } from '../lib/format';
 import { useComputers } from '../store/computerStore';
 import { isSnoozed, snooze, SNOOZE_CHOICES, unsnooze, useSnooze } from '../lib/alertSnooze';
 import type { AlertRow } from '../lib/alertGroups';
-import { Badge, Button, cx, toast } from './ui';
+import { Badge, Button, MiddleTruncate, cx, toast } from './ui';
 
 function liveValue(m: Metrics | null | undefined, metric: AlertMetric): number | null {
   if (!m) return null;
@@ -42,6 +42,7 @@ export function AlertTable({
   now?: number;
 }) {
   const [busy, setBusy] = useState<number | null>(null);
+  const navigate = useNavigate();
   const computers = useComputers((s) => s.computers);
   const snoozeUntil = useSnooze((s) => s.until);
   const groupOf = new Map((groups ?? []).map((g) => [g.alert.id, g]));
@@ -94,16 +95,17 @@ export function AlertTable({
                 </td>
                 {showComputer && (
                   <td>
-                    <Link to={`/computers/${a.computerId}`} className="text-sm font-medium text-ink hover:text-accent hover:underline" title="Mở chi tiết máy">
-                      {a.computerName}
+                    {/* Tên máy không xuống dòng giữa chữ; thiếu chỗ thì cắt ở giữa */}
+                    <Link to={`/computers/${a.computerId}`} className="block max-w-[11rem] text-sm font-medium text-ink hover:text-accent hover:underline" title={`${a.computerName} – mở chi tiết máy`}>
+                      <MiddleTruncate text={a.computerName} />
                     </Link>
                     {g && g.count > 1 && (
-                      <span className="ml-1.5 rounded bg-surface3 px-1.5 py-0.5 text-[11px] font-semibold text-muted" title={`${g.count} cảnh báo cùng chỉ số của máy này được gộp lại`}>
+                      <span className="ml-1.5 rounded bg-surface3 px-1.5 py-0.5 text-xs font-semibold text-muted" title={`${g.count} cảnh báo cùng chỉ số của máy này được gộp lại`}>
                         ×{g.count}
                       </span>
                     )}
                     {snoozed && (
-                      <span className="mt-0.5 flex items-center gap-1 text-[11px] text-muted">
+                      <span className="mt-0.5 flex items-center gap-1 text-xs text-muted">
                         <BellOff className="h-3 w-3" /> đang tạm hoãn
                       </span>
                     )}
@@ -147,23 +149,37 @@ export function AlertTable({
                       <Button size="xs" variant="soft" loading={busy === a.id} icon={<Check className="h-3.5 w-3.5" />} onClick={() => void ack(a)}>
                         {g && g.unackedIds.length > 1 ? `Xác nhận ${g.unackedIds.length}` : 'Xác nhận đã xem'}
                       </Button>
+                      {showComputer && (
+                        <Button size="xs" variant="ghost" icon={<ExternalLink className="h-3.5 w-3.5" />} onClick={() => navigate(`/computers/${a.computerId}`)} title={`Mở máy ${a.computerName} (chỉ số, tiến trình, điều khiển)`}>
+                          Mở máy
+                        </Button>
+                      )}
                     </span>
                   )}
                   {open && (
-                    <span className="mt-1 flex items-center gap-1 text-[11px] text-muted">
+                    <span className="mt-1.5 flex items-center gap-1.5 text-xs text-muted">
                       {snoozed ? (
-                        <button type="button" className="link" onClick={() => unsnooze(a.computerId)}>
-                          Bỏ tạm hoãn
-                        </button>
-                      ) : (
                         <>
-                          Tạm hoãn máy này:
-                          {SNOOZE_CHOICES.map((m) => (
-                            <button key={m} type="button" className="rounded px-1 hover:bg-surface3 hover:text-ink" onClick={() => snooze(a.computerId, m)}>
-                              {m < 60 ? `${m} phút` : `${m / 60} giờ`}
-                            </button>
-                          ))}
+                          <BellOff className="h-3 w-3" />
+                          <button type="button" className="link" onClick={() => unsnooze(a.computerId)}>
+                            Bỏ tạm hoãn
+                          </button>
                         </>
+                      ) : (
+                        <select
+                          className="h-7 rounded-md border border-line bg-surface2 px-1.5 text-xs text-muted hover:text-ink"
+                          aria-label={`Tạm hoãn cảnh báo của ${a.computerName}`}
+                          title="Tạm hoãn: không báo chuông / thông báo cho máy này trong khoảng đã chọn"
+                          value=""
+                          onChange={(e) => e.target.value && snooze(a.computerId, Number(e.target.value))}
+                        >
+                          <option value="">Tạm hoãn…</option>
+                          {SNOOZE_CHOICES.map((m) => (
+                            <option key={m} value={m}>
+                              {m < 60 ? `${m} phút` : `${m / 60} giờ`}
+                            </option>
+                          ))}
+                        </select>
                       )}
                     </span>
                   )}

@@ -233,9 +233,12 @@ export default function Classes() {
             <Button icon={<RefreshCw className={cx('h-4 w-4', loading && 'animate-spin')} />} onClick={() => void load()} disabled={loading}>
               Làm mới
             </Button>
-            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setEdit('new')}>
-              Tạo lớp
-            </Button>
+            {/* Danh sách trống → chỉ 1 nút "Tạo lớp" ở giữa khung (không lặp lại trên đầu trang) */}
+            {!!list?.length && (
+              <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setEdit('new')}>
+                Tạo lớp
+              </Button>
+            )}
           </>
         }
       />

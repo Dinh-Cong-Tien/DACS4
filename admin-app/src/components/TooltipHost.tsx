@@ -21,10 +21,37 @@ function tipTarget(node: EventTarget | null): HTMLElement | null {
     el.removeAttribute('title');
     if (t.trim()) {
       el.setAttribute('data-tip', t);
-      if (!el.getAttribute('aria-label') && !el.textContent?.trim()) el.setAttribute('aria-label', t);
+      if (!el.getAttribute('aria-label') && !el.textContent?.trim()) {
+        el.setAttribute('aria-label', t);
+        el.setAttribute('data-tip-label', '1'); // đánh dấu: nhãn do TooltipHost gán, không phải của React
+      }
     } else el.removeAttribute('data-tip');
   }
   return el.getAttribute('data-tip') ? el : null;
+}
+
+/**
+ * React gỡ tooltip (prop `title` → undefined) bằng `removeAttribute('title')`. Lúc đó `title` đã được chuyển sang
+ * `data-tip` nên lệnh gỡ không có tác dụng và bong bóng cũ cứ hiện mãi (vd. nút hết bị khóa vẫn báo "Chọn … trước").
+ * Bắt lệnh gỡ đó để xóa luôn `data-tip`. (Đổi sang nội dung khác thì React gọi setAttribute('title') → lần rê sau tự cập nhật.)
+ */
+let patched = false;
+export function installTitleRemovalSync() {
+  if (patched || typeof Element === 'undefined') return;
+  patched = true;
+  const orig = Element.prototype.removeAttribute;
+  Element.prototype.removeAttribute = function (this: Element, name: string) {
+    if (name === 'title' && this.hasAttribute('data-tip')) {
+      // Chỉ gỡ aria-label do chính TooltipHost gán (có dấu data-tip-label); nhãn do React đặt giữ nguyên
+      if (this.hasAttribute('data-tip-label')) {
+        orig.call(this, 'aria-label');
+        orig.call(this, 'data-tip-label');
+      }
+      orig.call(this, 'data-tip');
+      if (this.getAttribute('aria-describedby') === TIP_ID) orig.call(this, 'aria-describedby');
+    }
+    return orig.call(this, name);
+  };
 }
 
 type Tip = { text: string; x: number; y: number; above: boolean };
@@ -36,6 +63,7 @@ export function TooltipHost() {
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    installTitleRemovalSync();
     const hide = () => {
       window.clearTimeout(timer.current);
       if (current.current?.getAttribute('aria-describedby') === TIP_ID) current.current.removeAttribute('aria-describedby');

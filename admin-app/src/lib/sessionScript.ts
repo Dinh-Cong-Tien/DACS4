@@ -78,3 +78,25 @@ export function summarizeSteps(r: StepResult[]): { ok: boolean; body: string } {
   if (!failed.length) return { ok: true, body: r.map((x) => (x.detail ? `${x.label}: ${x.detail}` : x.label)).join(' · ') };
   return { ok: false, body: `Chưa làm được: ${failed.map((x) => `${x.label}${x.detail ? ` (${x.detail})` : ''}`).join('; ')}` };
 }
+
+/**
+ * Chính sách chặn khi bắt đầu buổi: GỘP danh sách mạng xã hội / game vào chính sách hiện có, không ghi đè.
+ * - Phòng đang OFF → bật danh sách đen chỉ gồm `list`.
+ * - Đang danh sách đen → thêm các tiến trình còn thiếu, giữ thông báo riêng của phòng.
+ * - Đang danh sách trắng (chỉ cho phép vài ứng dụng) → đã chặt hơn → null (bỏ qua bước này).
+ */
+export const MAX_POLICY_PROCESSES = 200;
+
+export function mergeBlockPolicy(
+  current: { mode: 'OFF' | 'BLACKLIST' | 'WHITELIST'; processes: string[]; message: string | null } | null,
+  list: string[],
+): { mode: 'BLACKLIST'; processes: string[]; message: string | null } | null {
+  if (current?.mode === 'WHITELIST') return null;
+  const base = current?.mode === 'BLACKLIST' ? current.processes : [];
+  const seen = new Set(base.map((p) => p.toLowerCase()));
+  const add = list.filter((p) => !seen.has(p.toLowerCase()));
+  // Đã chặn đủ → không gửi lại (tránh ghi audit thừa)
+  if (current?.mode === 'BLACKLIST' && !add.length) return null;
+  // Server nhận tối đa MAX_POLICY_PROCESSES tiến trình (AppPolicyService) → giữ danh sách sẵn có, thêm đến khi đủ
+  return { mode: 'BLACKLIST', processes: [...base, ...add].slice(0, Math.max(base.length, MAX_POLICY_PROCESSES)), message: current?.message ?? null };
+}

@@ -166,6 +166,7 @@ function UsersTab() {
     const unassigned = list.filter((u) => u.role === 'ROLE_TEACHER' && (!u.roomIds || u.roomIds.length === 0)).length;
     return { admins, teachers, unassigned };
   }, [data]);
+  const weakPw = useMemo(() => (data ?? []).filter((u) => u.mustChangePassword), [data]);
 
   const visible = useMemo(() => {
     return (data ?? []).filter((u) => {
@@ -255,15 +256,25 @@ function UsersTab() {
         </Empty>
       ) : (
         <div className="overflow-x-auto">
-          <table className="table-base min-w-[1080px]">
+          {/* FT-01: tài khoản còn dùng mật khẩu mặc định / do quản trị viên cấp → nhắc ngay trên bảng */}
+          {weakPw.length > 0 && (
+            <div className="flex items-center gap-2 border-b border-warn/30 bg-warn/[0.08] px-4 py-2 text-xs text-warn" role="status">
+              <KeyRound className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                <b className="num">{weakPw.length}</b> tài khoản còn dùng mật khẩu mặc định hoặc do quản trị viên cấp ({weakPw.map((u) => u.username).join(', ')}) – sẽ bị
+                buộc đổi mật khẩu ở lần đăng nhập tới.
+              </span>
+            </div>
+          )}
+          <table className="table-base min-w-[880px]">
             <thead>
               <tr>
-                <th className="w-44">Tên đăng nhập</th>
-                <th>Họ tên</th>
-                <th className="w-36">Vai trò</th>
-                <th className="min-w-[200px]">Phòng phụ trách</th>
-                <th className="w-40">Ngày tạo</th>
-                <th className="w-[300px] text-right">Thao tác</th>
+                <th className="w-48">Tên đăng nhập</th>
+                <th className="min-w-[150px]">Họ tên</th>
+                <th className="w-32">Vai trò</th>
+                <th className="min-w-[140px]">Phòng phụ trách</th>
+                <th className="w-40">Đăng nhập gần nhất</th>
+                <th className="w-[1%] whitespace-nowrap text-right">Thao tác</th>
               </tr>
             </thead>
             <tbody>
@@ -279,6 +290,11 @@ function UsersTab() {
                         </Badge>
                       )}
                     </span>
+                    {u.mustChangePassword && (
+                      <span className="ml-[38px] mt-0.5 flex items-center gap-1 whitespace-nowrap text-xs text-warn" title="Còn dùng mật khẩu mặc định hoặc do quản trị viên cấp – sẽ bị buộc đổi ở lần đăng nhập tới">
+                        <KeyRound className="h-3 w-3" /> Mật khẩu mặc định
+                      </span>
+                    )}
                   </td>
                   <td className="font-medium">{u.fullName}</td>
                   <td>
@@ -289,9 +305,20 @@ function UsersTab() {
                   <td>
                     <RoomScopeCell user={u} rooms={rooms} />
                   </td>
-                  <td className="num text-xs text-ink/85">{u.createdAt ? fmtDateTime(u.createdAt) : <span className="text-muted">—</span>}</td>
+                  <td className="text-xs" title={u.createdAt ? `Tạo lúc ${fmtDateTime(u.createdAt)}` : undefined}>
+                    {u.lastLoginAt ? (
+                      <>
+                        <span className="block text-ink/85">{fmtAgo(u.lastLoginAt)}</span>
+                        <span className="num block text-muted">{fmtDateTime(u.lastLoginAt)}</span>
+                      </>
+                    ) : u.lastLoginAt === null ? (
+                      <span className="text-muted">Chưa đăng nhập</span>
+                    ) : (
+                      <span className="num text-muted">Tạo {u.createdAt ? fmtDateTime(u.createdAt) : '—'}</span>
+                    )}
+                  </td>
                   <td className="text-right">
-                    <div className="inline-flex gap-1">
+                    <div className="inline-flex flex-nowrap gap-1">
                       {u.role === 'ROLE_TEACHER' && (
                         <Button
                           size="sm"
@@ -299,17 +326,20 @@ function UsersTab() {
                           icon={<Building2 className="h-3.5 w-3.5" />}
                           onClick={() => setAssign(u)}
                           aria-label={`Phân công phòng cho ${u.username}`}
+                          title={`Phân công phòng cho ${u.username}`}
                         >
-                          Phân công phòng
+                          Phân công
                         </Button>
                       )}
                       <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEdit(u)}>
                         Sửa
                       </Button>
+                      {/* Xóa màu đỏ, tách khỏi Sửa bằng vạch ngăn để không bấm nhầm */}
+                      <span className="mx-1 w-px self-stretch bg-line" aria-hidden />
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="text-crit hover:bg-crit/10 hover:text-crit"
+                        className="text-crit hover:bg-crit/10 hover:text-crit disabled:text-crit/40"
                         icon={<Trash2 className="h-3.5 w-3.5" />}
                         disabled={me?.username === u.username}
                         title={me?.username === u.username ? 'Không thể xóa tài khoản bạn đang đăng nhập' : `Xóa tài khoản ${u.username}`}
@@ -779,7 +809,7 @@ function AccessMatrixTab() {
                 {rooms.map((r) => (
                   <th key={r.id} className="min-w-[140px] text-center">
                     <div className="truncate font-semibold">{r.roomName}</div>
-                    <div className="num text-[11px] font-normal text-muted">{r.computerCount} máy</div>
+                    <div className="num text-xs font-normal text-muted">{r.computerCount} máy</div>
                   </th>
                 ))}
                 <th className="w-28 text-right">Tổng phòng</th>

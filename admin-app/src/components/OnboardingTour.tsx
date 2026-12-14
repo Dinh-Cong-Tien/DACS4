@@ -89,7 +89,7 @@ export function OnboardingTour({ ready }: { ready: boolean }) {
         onKeyDown={(e) => e.key === 'Escape' && close()}
       >
         <div className="mb-1 flex items-center gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-accent">
+          <span className="text-xs font-semibold uppercase tracking-wide text-accent">
             Bước {step + 1}/{TOUR_STEPS.length}
           </span>
           <button type="button" className="ml-auto grid h-6 w-6 place-items-center rounded-md text-muted hover:bg-surface3 hover:text-ink" onClick={close} aria-label="Đóng hướng dẫn">

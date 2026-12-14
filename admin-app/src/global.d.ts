@@ -4,6 +4,8 @@ export {};
 
 declare global {
   interface LabmasterBridge {
+    /** Địa chỉ Server do người triển khai đặt (LABMASTER_SERVER_URL / labmaster.env cạnh .exe); null = dùng bản build. */
+    serverUrl?: string | null;
     listNetworkInterfaces(): Promise<{ name: string; address: string }[]>;
     getPrimaryScreenSourceId(): Promise<string>;
     /** v1.11 (IPC `labmaster:list-capture-sources`): màn hình (màn hình chính trước) + cửa sổ, bỏ cửa sổ của Admin App. */

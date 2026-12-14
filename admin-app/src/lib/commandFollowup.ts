@@ -6,8 +6,17 @@ export const UNDO_MS = 10_000;
 /** Chờ Agent báo trạng thái mới rồi mới kết luận máy "chưa nhận lệnh". */
 export const CONFIRM_AFTER_MS = 6_000;
 
-function lockOn(c: Computer): boolean {
+export function lockOn(c: Pick<Computer, 'status' | 'lockRequested'>): boolean {
   return c.status === 'LOCKED' || (c.status === 'OFFLINE' && !!c.lockRequested);
+}
+
+/**
+ * Máy cần gửi lệnh ngược khi Hoàn tác: chỉ những máy mà lệnh vừa rồi THỰC SỰ đổi trạng thái (trạng thái trước lệnh khác
+ * trạng thái mong muốn). Máy đã khóa sẵn trước khi bấm Khóa không bị mở khóa khi Hoàn tác. Gồm cả máy ngoại tuyến (Server
+ * ghi nhớ ý định khóa / mở → phải hủy luôn ý định đó); bỏ máy đang thi (lệnh không áp dụng).
+ */
+export function undoTargets(before: Pick<Computer, 'id' | 'status' | 'lockRequested'>[], wantLocked: boolean): number[] {
+  return before.filter((c) => c.status !== 'IN_EXAM' && lockOn(c) !== wantLocked).map((c) => c.id);
 }
 
 /**

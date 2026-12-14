@@ -10,7 +10,7 @@ function CopyCode({ text }: { text: string }) {
   const [done, setDone] = useState(false);
   return (
     <div className="group mt-2 flex items-center gap-2 rounded-lg border border-line bg-bg/60 py-1.5 pl-3 pr-1.5">
-      <code className="selectable min-w-0 flex-1 overflow-x-auto whitespace-pre font-mono text-[11.5px] leading-5 text-ink">{text}</code>
+      <code className="selectable min-w-0 flex-1 overflow-x-auto whitespace-pre font-mono text-xs leading-5 text-ink">{text}</code>
       <button
         type="button"
         onClick={() => {

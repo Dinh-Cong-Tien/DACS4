@@ -128,9 +128,12 @@ export default function Exams() {
             <Button icon={<RefreshCw className={cx('h-4 w-4', loading && 'animate-spin')} />} onClick={load} disabled={loading}>
               Làm mới
             </Button>
-            <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setCreating(true)} disabled={roomId == null} title={roomId == null ? 'Chọn phòng máy trước' : undefined}>
-              Tạo {tm.exam}
-            </Button>
+            {/* Danh sách trống → chỉ giữ nút tạo ở giữa khung trống (không lặp 2 nút) */}
+            {list?.length !== 0 && (
+              <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setCreating(true)} disabled={roomId == null} title={roomId == null ? 'Chọn phòng máy trước' : undefined}>
+                Tạo {tm.exam}
+              </Button>
+            )}
           </>
         }
       />

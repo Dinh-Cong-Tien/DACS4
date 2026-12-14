@@ -431,6 +431,10 @@ export interface AdminUser {
   createdAt: string | null;
   /** v1.5: phòng được phân công (ADMIN: có thể có nhưng không có tác dụng). */
   roomIds?: number[];
+  /** v1.21: lần đăng nhập gần nhất (null = chưa đăng nhập lần nào; undefined = Server cũ). */
+  lastLoginAt?: string | null;
+  /** v1.21: còn dùng mật khẩu mặc định / do quản trị viên cấp → sẽ bị buộc đổi ở lần đăng nhập tới. */
+  mustChangePassword?: boolean;
 }
 export interface UserRooms {
   userId: number;

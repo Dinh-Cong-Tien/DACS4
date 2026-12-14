@@ -47,7 +47,7 @@ function RoomSelect({ collapsed, onExpand }: { collapsed: boolean; onExpand: () 
           {admin ? 'Phòng đang giám sát' : 'Phòng máy'}
         </label>
         {admin && (
-          <span className="rounded bg-accent/[0.12] px-1.5 py-0.5 text-[11px] font-semibold text-accent" title="Quản trị viên xem và thao tác được tất cả phòng máy">
+          <span className="rounded bg-accent/[0.12] px-1.5 py-0.5 text-xs font-semibold text-accent" title="Quản trị viên xem và thao tác được tất cả phòng máy">
             Tất cả ({rooms.length})
           </span>
         )}

@@ -72,7 +72,7 @@ export function seedResourceAlerts(
   list: ResourceFeedItem[],
   unread: number,
   open: ResourceAlert[],
-  opts: { closed?: ReadonlySet<number>; complete?: boolean; now?: number } = {},
+  opts: { closed?: ReadonlySet<number>; complete?: boolean; now?: number; muted?: (computerId: number) => boolean } = {},
 ): { list: ResourceFeedItem[]; unread: number } {
   const openIds = new Set(open.map((a) => a.id));
   let changed = false;
@@ -89,7 +89,8 @@ export function seedResourceAlerts(
   next = [...next, ...add.map((a) => ({ key: `res:${a.id}`, alert: a, receivedAt: ts(a.startedAt) || (opts.now ?? Date.now()) }))]
     .sort((a, b) => b.receivedAt - a.receivedAt)
     .slice(0, FEED_MAX);
-  return { list: next, unread: unread + add.filter((a) => !a.acknowledgedBy).length };
+  // FT-07: máy đang tạm hoãn không làm tăng số chưa xem (giống pushResource)
+  return { list: next, unread: unread + add.filter((a) => !a.acknowledgedBy && !opts.muted?.(a.computerId)).length };
 }
 
 /** Gộp vi phạm ca thi + cảnh báo tài nguyên + thiết bị USB, mới nhất trước. */
@@ -199,7 +200,7 @@ export const useAlerts = create<AlertState>((set) => ({
     }),
   seedResource: (open, complete) =>
     set((s) => {
-      const r = seedResourceAlerts(s.resource, s.unread, open, { closed: closedResource, complete });
+      const r = seedResourceAlerts(s.resource, s.unread, open, { closed: closedResource, complete, muted: snoozedNow });
       return r.list === s.resource ? s : { resource: r.list, unread: r.unread };
     }),
   push: (a) => {

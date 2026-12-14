@@ -9,8 +9,16 @@ public final class AdminDtos {
     private AdminDtos() {}
 
     /** roomIds (v1.5): phòng được phân công (với ROLE_ADMIN không có tác dụng – admin luôn thấy tất cả). */
+    /**
+     * v1.21: lastLoginAt = lần đăng nhập gần nhất (đọc từ audit_logs action LOGIN, null = chưa đăng nhập lần nào);
+     * mustChangePassword = còn dùng mật khẩu mặc định / mật khẩu do quản trị viên cấp (FT-01).
+     */
     public record UserDto(Integer id, String username, String fullName, String role, LocalDateTime createdAt,
-                          List<Integer> roomIds) {}
+                          List<Integer> roomIds, LocalDateTime lastLoginAt, boolean mustChangePassword) {
+        public UserDto(Integer id, String username, String fullName, String role, LocalDateTime createdAt, List<Integer> roomIds) {
+            this(id, username, fullName, role, createdAt, roomIds, null, false);
+        }
+    }
 
     /** GET/PUT /users/{id}/rooms (v1.5). */
     public record UserRooms(Integer userId, List<Integer> roomIds) {}

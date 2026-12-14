@@ -79,6 +79,10 @@ public class AdminService {
     }
 
     private PasswordChangePolicy pwPolicy; // FT-01
+    private vn.edu.vku.labmaster.repository.AuditLogRepository auditLogs; // v1.21: cột "Đăng nhập gần nhất"
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setAuditLogRepository(vn.edu.vku.labmaster.repository.AuditLogRepository r) { this.auditLogs = r; }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setPasswordChangePolicy(PasswordChangePolicy p) { this.pwPolicy = p; }
@@ -110,8 +114,19 @@ public class AdminService {
 
     public List<UserDto> users() {
         Map<Integer, List<Integer>> byUser = access.roomIdsByUser();
+        Map<Integer, java.time.LocalDateTime> lastLogin = new java.util.HashMap<>();
+        if (auditLogs != null) {
+            for (Object[] r : auditLogs.lastLoginByUser()) {
+                if (r[0] instanceof Number id && r[1] instanceof java.time.LocalDateTime at) lastLogin.put(id.intValue(), at);
+            }
+        }
+        java.util.Set<Integer> pending = pwPolicy != null ? pwPolicy.pendingIds() : java.util.Set.of();
         return users.findAll().stream().sorted((a, b) -> a.getId().compareTo(b.getId()))
-                .map(u -> toDto(u, byUser.getOrDefault(u.getId(), List.of()))).toList();
+                .map(u -> {
+                    UserDto d = toDto(u, byUser.getOrDefault(u.getId(), List.of()));
+                    boolean must = pwPolicy != null && pwPolicy.required(u, pending);
+                    return new UserDto(d.id(), d.username(), d.fullName(), d.role(), d.createdAt(), d.roomIds(), lastLogin.get(u.getId()), must);
+                }).toList();
     }
 
     // ------------------------------------------------------------------ phân công phòng (v1.5)

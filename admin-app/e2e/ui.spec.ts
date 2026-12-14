@@ -33,8 +33,9 @@ test.describe('Giám sát phòng máy', () => {
     await page.getByRole('button', { name: 'Hoàn tác' }).click();
     await expect.poll(() => st.commands.length).toBe(2);
     expect(st.commands[1].command).toBe('UNLOCK_SCREEN');
-    // Hoàn tác chỉ gửi cho máy đã nhận lệnh (bỏ 2 máy ngoại tuyến)
-    expect(st.commands[1].ids).toHaveLength(14);
+    // Hoàn tác: bỏ máy 5 (đã khóa sẵn trước lệnh); giữ 2 máy ngoại tuyến để hủy ý định "khóa khi bật"
+    expect(st.commands[1].ids).toHaveLength(15);
+    expect(st.commands[1].ids).not.toContain(5);
   });
 
   test('mũi tên di chuyển giữa các thẻ máy', async ({ page }) => {
@@ -127,6 +128,14 @@ test('buổi học đang mở: hàng Cần chú ý có máy giơ tay + máy ngo�
   await expect(page).toHaveScreenshot('monitor-attention.png');
   await queue.getByRole('button', { name: 'Lọc máy ngoại tuyến' }).click();
   await expect(page.locator('[data-computer-id]')).toHaveCount(2);
+  // Lọc tạm từ hàng Cần chú ý không được nhớ cho lần mở app sau
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('labmaster.settings') || '{}').monitorFilter ?? 'ALL')).toBe('ALL');
+});
+
+test('mở app → về trang đã mở lần trước', async ({ page }) => {
+  await installMock(page, { lastPage: '/alerts' });
+  await login(page);
+  await expect(page).toHaveURL(/#\/alerts$/);
 });
 
 test('bảng lệnh nhanh (ảnh chuẩn)', async ({ page }) => {

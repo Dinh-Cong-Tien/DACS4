@@ -37,10 +37,13 @@ export function AttentionQueue({
   admin,
   onRemote,
   onShowOffline,
+  onReveal = revealComputer,
 }: {
   admin: boolean;
   onRemote: (c: Computer) => void;
   onShowOffline: () => void;
+  /** Cuộn tới thẻ máy; trang Giám sát truyền vào để bỏ bộ lọc / chuyển về Lưới khi thẻ đang bị ẩn. */
+  onReveal?: (id: number) => void;
 }) {
   const computers = useComputers((s) => s.computers);
   const order = useComputers((s) => s.order);
@@ -80,7 +83,7 @@ export function AttentionQueue({
   const actions = (it: AttentionItem) => {
     const c = it.computerId != null ? computers[it.computerId] : undefined;
     const view = it.computerId != null && (
-      <Button size="sm" variant="ghost" icon={<Eye className="h-3.5 w-3.5" />} onClick={() => revealComputer(it.computerId!)}>
+      <Button size="sm" variant="ghost" icon={<Eye className="h-3.5 w-3.5" />} onClick={() => onReveal(it.computerId!)}>
         Xem
       </Button>
     );

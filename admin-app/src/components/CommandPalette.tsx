@@ -32,6 +32,9 @@ export function CommandPalette() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+        // Đang có hộp thoại khác (vd. Điều khiển từ xa – Ctrl+K phải tới máy trạm) → không chiếm phím
+        const other = document.querySelector('[role=dialog][aria-modal=true]:not([aria-label="Bảng lệnh nhanh"])');
+        if (other) return;
         e.preventDefault();
         setOpen((v) => {
           if (!v) restore.current = document.activeElement as HTMLElement | null;
@@ -121,7 +124,7 @@ export function CommandPalette() {
               }
             }}
           />
-          <kbd className="rounded border border-line px-1.5 py-0.5 text-[11px] text-muted">Esc</kbd>
+          <kbd className="rounded border border-line px-1.5 py-0.5 text-xs text-muted">Esc</kbd>
         </div>
         <ul ref={list} id="palette-list" role="listbox" className="max-h-[50vh] overflow-y-auto py-1.5">
           {!items.length && <li className="px-4 py-6 text-center text-sm text-muted">Không có lệnh nào khớp “{query.trim()}”.</li>}
@@ -130,7 +133,7 @@ export function CommandPalette() {
             lastGroup = c.group;
             return (
               <li key={c.id} role="presentation">
-                {header && <div className="px-4 pb-1 pt-2.5 text-[11px] font-semibold uppercase tracking-wide text-muted">{header}</div>}
+                {header && <div className="px-4 pb-1 pt-2.5 text-xs font-semibold uppercase tracking-wide text-muted">{header}</div>}
                 <div
                   id={`palette-${c.id}`}
                   data-idx={i}
@@ -147,14 +150,14 @@ export function CommandPalette() {
                 >
                   {c.id === 'logout' && <LogOut className="h-4 w-4 text-muted" />}
                   <span className="flex-1 truncate">{c.label}</span>
-                  {c.keys && <kbd className="rounded border border-line px-1.5 py-0.5 font-mono text-[11px] text-muted">{c.keys}</kbd>}
+                  {c.keys && <kbd className="rounded border border-line px-1.5 py-0.5 font-mono text-xs text-muted">{c.keys}</kbd>}
                   {i === active && <CornerDownLeft className="h-3.5 w-3.5 text-muted" />}
                 </div>
               </li>
             );
           })}
         </ul>
-        <div className="flex items-center gap-4 border-t border-line px-4 py-2 text-[11px] text-muted">
+        <div className="flex items-center gap-4 border-t border-line px-4 py-2 text-xs text-muted">
           <span>↑↓ chọn</span>
           <span>Enter chạy</span>
           <span className="ml-auto">{PALETTE_SHORTCUT} mở / đóng</span>

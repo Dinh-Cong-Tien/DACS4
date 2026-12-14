@@ -1,10 +1,10 @@
-import { AlertCircle, Eye, EyeOff, KeyRound, LogIn, Moon, Server, Sun, User } from 'lucide-react';
+import { AlertCircle, Eye, EyeOff, KeyRound, LogIn, Moon, Sun, User } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '../api/endpoints';
 import { apiError, configureHttp } from '../api/http';
 import { LogoMark } from '../components/Logo';
 import { Button, Callout, IconButton } from '../components/ui';
-import { loadSettings, normalizeServerUrl, saveSettings } from '../lib/settings';
+import { loadSettings } from '../lib/settings';
 import { useTheme } from '../lib/theme';
 import { useAuth } from '../store/authStore';
 import { useTerms } from '../store/termsStore';
@@ -13,15 +13,12 @@ export default function Login() {
   const t = useTerms();
   const reason = useAuth((s) => s.logoutReason);
   const theme = useTheme();
-  const [settings, setSettings] = useState(loadSettings);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [caps, setCaps] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [editServer, setEditServer] = useState(false);
-  const [serverDraft, setServerDraft] = useState(settings.serverUrl);
   const [version, setVersion] = useState('1.3.0');
   const userRef = useRef<HTMLInputElement>(null);
 
@@ -37,24 +34,8 @@ export default function Login() {
         ? 'Máy chủ từ chối phiên làm việc hiện tại. Vui lòng đăng nhập lại.'
         : null;
 
-  /** Trả về false nếu địa chỉ không hợp lệ (đã hiện lỗi). */
-  function applyServer(): boolean {
-    try {
-      const url = normalizeServerUrl(serverDraft);
-      setSettings(saveSettings({ serverUrl: url }));
-      setServerDraft(url);
-      setEditServer(false);
-      return true;
-    } catch {
-      setError('Địa chỉ máy chủ không hợp lệ. Ví dụ: http://192.168.1.10:8080');
-      return false;
-    }
-  }
-
   async function submit(e: FormEvent) {
     e.preventDefault();
-    // Địa chỉ mới sai → dừng, không âm thầm đăng nhập vào máy chủ cũ.
-    if (editServer && !applyServer()) return;
     if (!username.trim() || !password) {
       setError(!username.trim() && !password ? 'Vui lòng nhập tên đăng nhập và mật khẩu.' : !username.trim() ? 'Vui lòng nhập tên đăng nhập.' : 'Vui lòng nhập mật khẩu.');
       (username.trim() ? document.getElementById('p') : userRef.current)?.focus();
@@ -65,8 +46,8 @@ export default function Login() {
     configureHttp();
     try {
       const r = await api.login(username.trim(), password);
-      // Trang đầu tiên sau khi đăng nhập: Tổng quan.
-      window.location.hash = '#/overview';
+      // Về trang gốc → App chuyển tới trang đã mở lần trước theo vai trò (FT-09), mặc định Tổng quan.
+      window.location.hash = '#/';
       useAuth.getState().setSession(r.accessToken, r.user, r.expiresInSeconds, r.mustChangePassword === true);
     } catch (err) {
       const a = apiError(err);
@@ -76,7 +57,7 @@ export default function Login() {
           : a.status === 0
             ? a.error === 'TIMEOUT'
               ? `Máy chủ ${loadSettings().serverUrl} không phản hồi. Kiểm tra máy chủ đã chạy và mạng LAN, rồi thử lại.`
-              : `Không kết nối được tới máy chủ ${loadSettings().serverUrl}. Kiểm tra máy chủ đã chạy chưa, hoặc bấm "Thay đổi" bên dưới để sửa địa chỉ.`
+              : `Không kết nối được tới máy chủ ${loadSettings().serverUrl}. Kiểm tra máy chủ đã chạy chưa, hoặc liên hệ phòng IT kiểm tra cấu hình địa chỉ máy chủ.`
             : a.status >= 500
               ? `Máy chủ gặp lỗi (HTTP ${a.status}). Thử lại sau ít phút.`
               : a.message,
@@ -179,50 +160,6 @@ export default function Login() {
                 Đăng nhập
               </Button>
             </form>
-
-            <div className="border-t border-line bg-surface2/60 px-6 py-3 text-xs">
-              <div className="flex items-center justify-between gap-3">
-                <span className="flex items-center gap-2 font-medium text-muted">
-                  <Server className="h-3.5 w-3.5" /> Máy chủ
-                </span>
-                {!editServer && (
-                  <button type="button" className="link text-xs" onClick={() => setEditServer(true)}>
-                    Thay đổi
-                  </button>
-                )}
-              </div>
-              {editServer ? (
-                <div className="mt-2 flex gap-2">
-                  <input
-                    className="field h-8 font-mono text-xs"
-                    value={serverDraft}
-                    onChange={(e) => setServerDraft(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), applyServer())}
-                    aria-label="Địa chỉ máy chủ"
-                    placeholder="http://192.168.1.10:8080"
-                    spellCheck={false}
-                    autoFocus
-                  />
-                  <Button size="sm" type="button" onClick={applyServer}>
-                    Lưu
-                  </Button>
-                  <Button
-                    size="sm"
-                    type="button"
-                    variant="ghost"
-                    onClick={() => {
-                      setServerDraft(settings.serverUrl);
-                      setEditServer(false);
-                      setError(null);
-                    }}
-                  >
-                    Hủy
-                  </Button>
-                </div>
-              ) : (
-                <div className="mt-1 font-mono text-[12.5px] text-ink">{settings.serverUrl}</div>
-              )}
-            </div>
           </div>
         </div>
       </div>

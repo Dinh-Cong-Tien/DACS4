@@ -33,6 +33,24 @@ export const FONT_SCALE_PX: Record<FontScale, number> = { sm: 15, md: 16, lg: 17
 export type ThemePref = 'dark' | 'light' | 'system';
 
 const KEY = 'labmaster.settings';
+
+/**
+ * Địa chỉ Server do người triển khai đặt, người dùng không sửa được trong app (sửa nhầm → app hỏng):
+ * 1) biến môi trường LABMASTER_SERVER_URL hoặc file `labmaster.env` cạnh file .exe (Electron main đọc, preload chuyển vào),
+ * 2) VITE_SERVER_URL lúc build (`admin-app/.env.production`), 3) mặc định http://localhost:8080.
+ */
+export function configuredServerUrl(): string {
+  const candidates = [typeof window !== 'undefined' ? window.labmaster?.serverUrl : undefined, import.meta.env.VITE_SERVER_URL as string | undefined];
+  for (const c of candidates) {
+    if (!c) continue;
+    try {
+      return normalizeServerUrl(c);
+    } catch {
+      /* giá trị sai → thử nguồn kế tiếp */
+    }
+  }
+  return 'http://localhost:8080';
+}
 const DEFAULTS: AppSettings = {
   serverUrl: 'http://localhost:8080',
   nicAddress: '',
@@ -52,19 +70,21 @@ const DEFAULTS: AppSettings = {
 export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(KEY);
-    if (!raw) return { ...DEFAULTS };
+    if (!raw) return { ...DEFAULTS, serverUrl: configuredServerUrl() };
     // Bản cũ có cờ `demoMode` (chế độ trình diễn đã bỏ ở v1.3) → bỏ qua khóa lạ.
     const { demoMode: _legacy, ...rest } = JSON.parse(raw) as Partial<AppSettings> & { demoMode?: unknown };
-    return { ...DEFAULTS, ...rest };
+    // serverUrl cũ lưu trong máy (bản ≤ v1.20 cho sửa) bị bỏ qua
+    return { ...DEFAULTS, ...rest, serverUrl: configuredServerUrl() };
   } catch {
-    return { ...DEFAULTS };
+    return { ...DEFAULTS, serverUrl: configuredServerUrl() };
   }
 }
 
 export function saveSettings(patch: Partial<AppSettings>): AppSettings {
-  const next = { ...loadSettings(), ...patch };
+  const { serverUrl: _ignored, ...rest } = { ...loadSettings(), ...patch };
+  const next = { ...rest, serverUrl: configuredServerUrl() };
   try {
-    localStorage.setItem(KEY, JSON.stringify(next));
+    localStorage.setItem(KEY, JSON.stringify(rest));
   } catch {
     /* bộ nhớ bị chặn: vẫn dùng giá trị trong phiên */
   }

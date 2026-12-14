@@ -198,7 +198,7 @@ export function MetricChart({
           {Y_TICKS.map((v) => (
             <g key={v}>
               <line x1={PAD.l} x2={PAD.l + iw} y1={sy(v)} y2={sy(v)} stroke="rgb(var(--line))" strokeWidth={1} strokeDasharray={v === 0 ? undefined : '3 4'} />
-              <text x={PAD.l - 8} y={sy(v)} dy="0.32em" textAnchor="end" className="num fill-muted text-[10.5px]">
+              <text x={PAD.l - 8} y={sy(v)} dy="0.32em" textAnchor="end" className="num fill-muted text-xs">
                 {v}%
               </text>
             </g>
@@ -211,7 +211,7 @@ export function MetricChart({
             return (
               <g key={t}>
                 <line x1={x} x2={x} y1={PAD.t + ih} y2={PAD.t + ih + 4} stroke="rgb(var(--line-strong))" strokeWidth={1} />
-                <text x={x} y={height - 6} textAnchor={anchor} className="num fill-muted text-[10.5px]">
+                <text x={x} y={height - 6} textAnchor={anchor} className="num fill-muted text-xs">
                   {tickLabel(t, range)}
                 </text>
               </g>
@@ -225,7 +225,7 @@ export function MetricChart({
             return (
               <g key={`th-${g.value}`}>
                 <line x1={PAD.l} x2={PAD.l + iw} y1={y} y2={y} stroke="rgb(var(--crit))" strokeOpacity={0.5} strokeWidth={1} strokeDasharray="6 5" />
-                <text x={PAD.l + iw - 4} y={near ? y + 12 : y - 5} textAnchor="end" className="fill-muted text-[11px] font-semibold">
+                <text x={PAD.l + iw - 4} y={near ? y + 12 : y - 5} textAnchor="end" className="fill-muted text-xs font-semibold">
                   Ngưỡng {g.labels.join(', ')} · {g.value}%
                 </text>
               </g>

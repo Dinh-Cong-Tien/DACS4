@@ -2,6 +2,8 @@
 import { createPortal } from 'react-dom';
 import type { ExamDetail as Exam, ExamResults } from '../api/types';
 import { fmtDateTime, VIOLATION_LABEL } from '../lib/format';
+import { finalScoreOf } from '../lib/integrity';
+import { perMachineCount } from './ExamVariantsPanel';
 import { useTerms } from '../store/termsStore';
 
 /** Phổ điểm theo 5 khoảng (thang 10) – hàm thuần, có test. */
@@ -27,7 +29,9 @@ export function examPdfFileName(exam: Pick<Exam, 'id' | 'title'>): string {
 export function ExamPrintView({ exam, results }: { exam: Exam; results: ExamResults }) {
   const tm = useTerms();
   const subs = [...results.submissions].sort((a, b) => a.computerName.localeCompare(b.computerName, 'vi', { numeric: true }));
-  const scores = subs.map((s) => s.score);
+  // Điểm cuối cùng như màn hình chấm: điểm đã chỉnh tay > hủy bài (gian lận) = 0 > điểm máy chấm
+  const finals = subs.map((s) => finalScoreOf(s));
+  const scores = finals.filter((x): x is number => x != null);
   const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
   const buckets = scoreBuckets(scores);
   const maxBucket = Math.max(1, ...buckets.map((b) => b.count));
@@ -70,7 +74,7 @@ export function ExamPrintView({ exam, results }: { exam: Exam; results: ExamResu
           </tr>
           <tr>
             <th>Số câu</th>
-            <td>{exam.examData.questions.length}</td>
+            <td>{perMachineCount(exam.examData)}</td>
             <th>Người tạo</th>
             <td>{exam.createdByUsername ?? '—'}</td>
           </tr>
@@ -135,7 +139,9 @@ export function ExamPrintView({ exam, results }: { exam: Exam; results: ExamResu
                   <td style={right}>
                     {s.correctCount}/{s.totalQuestions}
                   </td>
-                  <td style={right}>{s.voidScore ? 'Hủy' : s.score.toFixed(2)}</td>
+                  <td style={right}>
+                    {s.finalScore == null && s.verdict === 'CHEATING' && s.voidScore ? 'Hủy (0)' : (finals[i]?.toFixed(2) ?? '—')}
+                  </td>
                   <td>
                     {fmtDateTime(s.submittedAt)}
                     {s.autoSubmitted ? ' (tự nộp)' : ''}

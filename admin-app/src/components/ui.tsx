@@ -376,13 +376,15 @@ export function StatCard({
             'truncate font-semibold leading-8',
             // Số → font terminal cỡ lớn; chữ (vd. "Đang phát", "Không có") → font thường, nhỏ hơn
             typeof value === 'string' && value !== '—' ? 'text-xl tracking-tight' : 'num text-2xl',
-            tone === 'warn' || tone === 'crit' ? TONE_TEXT[tone] : 'text-ink',
+            // Số 0 = không có gì cần nhìn → mờ; chỉ số > 0 mới mang màu cảnh báo
+            value === 0 ? 'text-muted' : tone === 'warn' || tone === 'crit' ? TONE_TEXT[tone] : 'text-ink',
           )}
         >
           {value}
         </div>
-        <div className="mt-0.5 flex min-h-[16px] items-center gap-2 text-xs text-muted">
-          <span className="min-w-0 flex-1 truncate" title={typeof hint === 'string' ? hint : undefined}>
+        <div className="mt-0.5 flex min-h-[16px] items-start gap-2 text-xs text-muted">
+          {/* Xuống tối đa 2 dòng thay vì cắt "…" khi ô hẹp (màn hình 1280 px) */}
+          <span className="line-clamp-2 min-w-0 flex-1 leading-snug" title={typeof hint === 'string' ? hint : undefined}>
             {hint}
           </span>
           {onClick && (
@@ -498,12 +500,15 @@ export function Segmented<K extends string>({
   onChange,
   className,
   label,
+  iconOnly,
 }: {
   items: (TabItem<K> & { title?: string })[];
   value: K;
   onChange: (k: K) => void;
   className?: string;
   label?: string;
+  /** Màn hình hẹp (< 1536 px) chỉ hiện biểu tượng, chữ vẫn có cho trình đọc màn hình và trong tooltip. */
+  iconOnly?: boolean;
 }) {
   return (
     <div className={cx('inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-line bg-surface2 p-0.5', className)} role="group" aria-label={label}>
@@ -520,10 +525,12 @@ export function Segmented<K extends string>({
               'inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-colors',
               'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent',
               active ? SEG_ACTIVE[it.tone ?? 'accent'] : 'text-muted hover:text-ink',
+              // Mục đếm = 0 (vd. "Đang thi 0") làm mờ để mắt bỏ qua; vẫn bấm được
+              !active && it.count === 0 && 'opacity-55',
             )}
           >
             {it.icon && <span className="[&>svg]:h-3.5 [&>svg]:w-3.5">{it.icon}</span>}
-            {it.label}
+            {iconOnly && it.icon ? <span className="sr-only 2xl:not-sr-only">{it.label}</span> : it.label}
             {it.count != null && <span className={cx('num text-2xs', active ? 'text-muted' : 'text-muted/70')}>{it.count}</span>}
           </button>
         );
@@ -835,13 +842,14 @@ interface Toast {
 }
 const useToasts = create<{ items: Toast[] }>(() => ({ items: [] }));
 let toastId = 1;
-const dismissToast = (id: number) => useToasts.setState((s) => ({ items: s.items.filter((t) => t.id !== id) }));
+export const dismissToast = (id: number) => useToasts.setState((s) => ({ items: s.items.filter((t) => t.id !== id) }));
 /** Thông báo nổi góc dưới phải. `opts.action`: 1 nút hành động (vd. "Hủy lệnh"); bấm xong thông báo tự đóng. */
-export function toast(kind: ToastKind, title: string, body?: string, opts?: { action?: ToastAction; ms?: number }) {
+export function toast(kind: ToastKind, title: string, body?: string, opts?: { action?: ToastAction; ms?: number }): number {
   const id = toastId++;
   const ms = opts?.ms ?? (kind === 'error' ? 7000 : kind === 'warning' ? 9000 : opts?.action ? 8000 : 4000);
   useToasts.setState((s) => ({ items: [...s.items, { id, kind, title, body, ms, action: opts?.action }].slice(-4) }));
   setTimeout(() => dismissToast(id), ms);
+  return id;
 }
 
 const TOAST_TONE: Record<ToastKind, Tone> = { success: 'ok', error: 'crit', info: 'accent', warning: 'warn' };
@@ -893,5 +901,23 @@ export function ToastHost() {
         );
       })}
     </div>
+  );
+}
+
+/**
+ * Cắt chữ ở GIỮA khi thiếu chỗ: "DESKTOP-93QR…RENQ" thay vì "DESKTOP-93QRE…" (hai máy cùng tiền tố vẫn phân biệt được).
+ * Giữ nguyên `tail` ký tự cuối, phần đầu tự co lại bằng CSS. Đủ chỗ → hiện đầy đủ, không có dấu …
+ */
+export function MiddleTruncate({ text, tail = 6, className }: { text: string; tail?: number; className?: string }) {
+  if (text.length <= tail + 4) return <span className={cx('block truncate', className)}>{text}</span>;
+  return (
+    <span className={cx('flex min-w-0', className)} aria-label={text}>
+      <span className="min-w-0 truncate" aria-hidden>
+        {text.slice(0, -tail)}
+      </span>
+      <span className="shrink-0" aria-hidden>
+        {text.slice(-tail)}
+      </span>
+    </span>
   );
 }

@@ -4,12 +4,12 @@ import type { Computer, RaisedHand, ResourceAlert } from '../api/types';
 import { groupAlerts, filterAlerts } from './alertGroups';
 import { isSnoozed } from './alertSnooze';
 import { buildAttention } from './attention';
-import { unconfirmed } from './commandFollowup';
+import { unconfirmed, undoTargets } from './commandFollowup';
 import { dbHealthNotice, DB_SLOW_MS } from './connectionStatus';
 import { NOTIFY_GAP_MS, shouldNotify } from './desktopNotify';
 import { columnsOf, nextIndex } from './gridNav';
-import { appendPage, mergeHead, nextPage } from './paging';
-import { runSteps, summarizeSteps } from './sessionScript';
+import { afterHead, afterMore, appendPage, mergeHead, nextPage } from './paging';
+import { mergeBlockPolicy, runSteps, summarizeSteps } from './sessionScript';
 import { examPdfFileName, scoreBuckets } from '../components/ExamPrintView';
 import { placeCard } from '../components/OnboardingTour';
 import { filterCommands } from '../components/CommandPalette';
@@ -162,8 +162,16 @@ describe('FT-12 tải thêm', () => {
     expect(appendPage([r(5), r(4)], [r(4), r(3)]).map((x) => x.id)).toEqual([5, 4, 3]);
     expect(mergeHead([r(7), r(6)], [r(6), r(5), r(4)], 2).map((x) => x.id)).toEqual([7, 6, 5, 4]);
     expect(mergeHead([r(7)], [r(6)], 2).map((x) => x.id)).toEqual([7]);
-    expect(nextPage(100, 100, 100)).toBe(1);
-    expect(nextPage(150, 100, 50)).toBeNull();
+    const head = afterHead(null, 100, 100);
+    expect(nextPage(head)).toBe(1);
+    const two = afterMore(head, 100, 100);
+    expect(nextPage(two)).toBe(2);
+    // tự làm mới trang đầu (có 5 dòng mới) không làm trang kế nhảy cóc, không làm hiện lại nút khi đã hết
+    expect(nextPage(afterHead(two, 100, 100))).toBe(2);
+    const end = afterMore(two, 40, 100);
+    expect(nextPage(end)).toBeNull();
+    expect(nextPage(afterHead(end, 100, 100))).toBeNull();
+    expect(nextPage(afterHead(null, 30, 100))).toBeNull();
   });
 });
 
@@ -180,5 +188,35 @@ describe('FT-15 hướng dẫn lần đầu', () => {
   it('hộp hướng dẫn nằm dưới phần tử, sát đáy thì lật lên trên, không tràn cửa sổ', () => {
     expect(placeCard({ top: 100, bottom: 140, left: 20 }, 1440, 900)).toEqual({ top: 152, left: 20 });
     expect(placeCard({ top: 800, bottom: 840, left: 1300 }, 1440, 900)).toEqual({ top: 598, left: 1088 });
+  });
+});
+
+describe('FT-04 undoTargets', () => {
+  const c = (id: number, status: Computer['status'], lockRequested = false) => ({ id, status, lockRequested });
+  it('Hoàn tác Khóa không mở khóa máy đã khóa sẵn hoặc đang thi', () => {
+    expect(undoTargets([c(1, 'ONLINE'), c(2, 'LOCKED'), c(3, 'IN_EXAM'), c(4, 'OFFLINE'), c(5, 'OFFLINE', true)], true)).toEqual([1, 4]);
+  });
+  it('Hoàn tác Mở khóa chỉ khóa lại máy trước đó đang khóa', () => {
+    expect(undoTargets([c(1, 'ONLINE'), c(2, 'LOCKED'), c(5, 'OFFLINE', true)], false)).toEqual([2, 5]);
+  });
+});
+
+describe('FT-06 mergeBlockPolicy', () => {
+  it('gộp vào danh sách đen hiện có, giữ thông báo; bỏ qua khi đang danh sách trắng', () => {
+    expect(mergeBlockPolicy({ mode: 'OFF', processes: ['x.exe'], message: 'm' }, ['zalo.exe'])).toEqual({ mode: 'BLACKLIST', processes: ['zalo.exe'], message: 'm' });
+    expect(mergeBlockPolicy({ mode: 'BLACKLIST', processes: ['Steam.exe'], message: 'Tập trung' }, ['steam.exe', 'zalo.exe'])).toEqual({
+      mode: 'BLACKLIST',
+      processes: ['Steam.exe', 'zalo.exe'],
+      message: 'Tập trung',
+    });
+    expect(mergeBlockPolicy({ mode: 'WHITELIST', processes: ['code.exe'], message: null }, ['zalo.exe'])).toBeNull();
+  });
+});
+
+describe('FT-06 mergeBlockPolicy – biên', () => {
+  it('đã chặn đủ → không gửi lại; không vượt 200 tiến trình', () => {
+    expect(mergeBlockPolicy({ mode: 'BLACKLIST', processes: ['zalo.exe'], message: null }, ['Zalo.exe'])).toBeNull();
+    const full = Array.from({ length: 199 }, (_, i) => `p${i}.exe`);
+    expect(mergeBlockPolicy({ mode: 'BLACKLIST', processes: full, message: null }, ['a.exe', 'b.exe'])!.processes).toHaveLength(200);
   });
 });

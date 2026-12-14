@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 // Renderer chỉ được gọi Node qua window.labmaster (docs/06 Mục 0).
 contextBridge.exposeInMainWorld('labmaster', {
+  /** Địa chỉ Server do người triển khai đặt (LABMASTER_SERVER_URL / labmaster.env cạnh .exe); null = dùng bản build. */
+  serverUrl: ipcRenderer.sendSync('labmaster:server-url') as string | null,
   listNetworkInterfaces: () => ipcRenderer.invoke('labmaster:list-nics'),
   getPrimaryScreenSourceId: () => ipcRenderer.invoke('labmaster:get-screen-source'),
   /** v1.11: màn hình + cửa sổ có thể trình chiếu (ảnh thu nhỏ 320×180, bỏ cửa sổ của Admin App). */

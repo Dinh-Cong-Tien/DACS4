@@ -123,7 +123,7 @@ function ResourceAlerts({ tabs }: { tabs: React.ReactNode }) {
     <Page>
       <PageHeader
         title="Cảnh báo tài nguyên"
-        subtitle="CPU, RAM hoặc ổ đĩa vượt ngưỡng liên tục. Tự đóng khi giảm dưới ngưỡng 5%."
+        subtitle="Máy có CPU, RAM hoặc ổ đĩa vượt ngưỡng liên tục – tự đóng khi giảm dưới ngưỡng 5%."
         meta={
           rows && filter === 'OPEN' ? (
             <>
@@ -151,7 +151,7 @@ function ResourceAlerts({ tabs }: { tabs: React.ReactNode }) {
       {tabs}
 
       <div className="space-y-4">
-        <RulesCard admin={admin} />
+        {!admin && <RulesCard admin={false} />}
         <div className="card min-w-0 overflow-hidden">
           <div className="flex flex-wrap items-center gap-3 border-b border-line p-4">
             <Segmented
@@ -224,6 +224,8 @@ function ResourceAlerts({ tabs }: { tabs: React.ReactNode }) {
             )
           )}
         </div>
+        {/* Quản trị viên: chỉnh ngưỡng – đặt sau bảng để cảnh báo thật luôn nằm trên cùng */}
+        {admin && <RulesCard admin />}
       </div>
     </Page>
   );
@@ -275,6 +277,23 @@ function RulesCard({ admin }: { admin: boolean }) {
       setBusy(null);
     }
   };
+
+  // Giảng viên chỉ xem → 1 dòng tóm tắt, không chiếm cả khối phía trên bảng cảnh báo
+  if (!editable && saved && !err) {
+    if (!saved.length) return null;
+    return (
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-line bg-surface2/50 px-4 py-2 text-xs text-muted" title="Chỉ quản trị viên được thay đổi ngưỡng cảnh báo">
+        <span className="flex items-center gap-1.5 font-medium text-ink/85">
+          <SlidersHorizontal className="h-3.5 w-3.5" /> Ngưỡng
+        </span>
+        {saved.map((r) => (
+          <span key={r.metric} className={cx('whitespace-nowrap', !r.enabled && 'line-through opacity-60')}>
+            <b className="font-semibold text-ink/85">{METRIC_LABEL[r.metric]}</b> {ruleSummary(r)}
+          </span>
+        ))}
+      </div>
+    );
+  }
 
   return (
     <Card

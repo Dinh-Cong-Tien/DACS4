@@ -54,8 +54,11 @@ function ConnectionBanner() {
         .health()
         .then((h) => alive && setDb(h))
         .catch((e) => {
-          if (e?.response?.status === 404) unsupported = true;
-          else if (alive) setDb({ db: 'DOWN' });
+          const st: number | undefined = e?.response?.status;
+          if (st === 404) unsupported = true;
+          // Chỉ lỗi 5xx mới là dấu hiệu CSDL hỏng (vd. bộ lọc JWT không đọc được tài khoản). 401/403 (hết phiên) hay
+          // rớt mạng không nói gì về CSDL → bỏ dòng báo, dòng "Mất kết nối" / đăng xuất đã lo phần đó.
+          else if (alive) setDb(st != null && st >= 500 ? { db: 'DOWN' } : null);
         });
     };
     poll();

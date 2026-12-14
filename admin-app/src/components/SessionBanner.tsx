@@ -15,7 +15,7 @@ import { applySessionEvent, useRoomExtras } from '../store/roomExtrasStore';
 import { useTerms } from '../store/termsStore';
 import type { ClassGroup } from '../api/types';
 import { useAuth } from '../store/authStore';
-import { END_LOCK_MESSAGE, loadScript, runSteps, saveScript, summarizeSteps, type SessionScript } from '../lib/sessionScript';
+import { END_LOCK_MESSAGE, loadScript, mergeBlockPolicy, runSteps, saveScript, summarizeSteps, type SessionScript } from '../lib/sessionScript';
 import { Button, Modal, cx, toast } from './ui';
 
 /** Lỗi API → Error có câu tiếng Việt (runSteps ghi lại message). */
@@ -89,7 +89,16 @@ export function StartSessionDialog({ open, onClose, roomId }: { open: boolean; o
           ? [{ label: 'Mở khóa cả phòng', run: async () => `${(await viaApi(api.command(ids, 'UNLOCK_SCREEN'))).dispatched.length} máy` }]
           : []),
         ...(script.start.blockApps && script.start.blockList.length
-          ? [{ label: 'Bật chặn ứng dụng', run: async () => void (await viaApi(api.saveAppPolicy(roomId, { mode: 'BLACKLIST', processes: script.start.blockList, message: null }))) }]
+          ? [
+              {
+                label: 'Bật chặn ứng dụng',
+                run: async () => {
+                  const next = mergeBlockPolicy(await viaApi(api.appPolicy(roomId)), script.start.blockList);
+                  if (!next) return 'phòng đã có chính sách chặn phù hợp';
+                  await viaApi(api.saveAppPolicy(roomId, next));
+                },
+              },
+            ]
           : []),
       ]);
       const sum = summarizeSteps(steps);
@@ -246,7 +255,8 @@ export function SessionBanner() {
       toast(sum.ok ? 'success' : 'warning', `Đã kết thúc ${tm.session}`, sum.body ? `${sum.body}. Đang mở báo cáo tổng kết.` : 'Đang mở báo cáo tổng kết.');
       navigate(`/sessions/${session.id}`);
     } catch (e) {
-      toast('error', `Không kết thúc được ${tm.session}`, errorMessage(e));
+      // Các bước kịch bản (khóa, tắt chặn…) có thể đã chạy dù chưa đóng được buổi → nói rõ để không bất ngờ
+      toast('error', `Không kết thúc được ${tm.session}`, `${errorMessage(e)}${script.end.lockAll || script.end.collectWorkspaces || script.end.policyOff ? '. Các bước đã chọn (thu bài / khóa / tắt chặn) có thể đã thực hiện – kiểm tra rồi bấm Kết thúc lại.' : ''}`);
     } finally {
       setEnding(false);
     }

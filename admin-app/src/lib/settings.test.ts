@@ -17,7 +17,8 @@ describe('settings (v1.3: bỏ chế độ trình diễn)', () => {
     mem.set('labmaster.settings', JSON.stringify({ serverUrl: 'http://10.0.0.5:8080', demoMode: true, theme: 'light' }));
     const s = loadSettings() as unknown as Record<string, unknown>;
     expect(s.demoMode).toBeUndefined();
-    expect(s.serverUrl).toBe('http://10.0.0.5:8080');
+    // Địa chỉ Server không còn lấy từ cài đặt người dùng (chỉ từ cấu hình triển khai)
+    expect(s.serverUrl).toBe('http://localhost:8080');
     expect(s.theme).toBe('light');
   });
   it('lưu không ghi lại demoMode', () => {

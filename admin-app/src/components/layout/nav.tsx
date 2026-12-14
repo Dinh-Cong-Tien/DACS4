@@ -1,4 +1,4 @@
-import { AlarmClock, BellRing, CalendarCheck, ClipboardList, Library, FolderKanban, GraduationCap, History, LayoutDashboard, LayoutGrid, ScrollText, Settings, UserCog } from 'lucide-react';
+import { AlarmClock, BellRing, CalendarCheck, ClipboardList, Library, FolderKanban, GraduationCap, History, House, MonitorDot, ScrollText, Settings, UserCog } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { getTerms } from '../../store/termsStore';
 import { trainingPath, type TrainingTab } from '../../lib/training';
@@ -16,8 +16,8 @@ export interface NavItem {
  * buổi → lớp & hệ thống. Trước đây "Điều hành" dồn 6 mục khác giai đoạn vào một nhóm.
  */
 export const NAV: NavItem[] = [
-  { to: '/overview', label: 'Tổng quan', icon: <LayoutDashboard />, group: 'Trong buổi' },
-  { to: '/monitor', label: 'Giám sát phòng máy', icon: <LayoutGrid />, group: 'Trong buổi' },
+  { to: '/overview', label: 'Tổng quan', icon: <House />, group: 'Trong buổi' },
+  { to: '/monitor', label: 'Giám sát phòng máy', icon: <MonitorDot />, group: 'Trong buổi' },
   { to: '/alerts', label: 'Cảnh báo', icon: <BellRing />, group: 'Trong buổi' },
   {
     to: '/exams',
@@ -50,14 +50,14 @@ export const NAV: NavItem[] = [
  * Điều hướng Quản trị viên (ROLE_ADMIN). UX-12: cùng trang → cùng nhãn ở 2 vai trò; "Lịch sử lệnh" nằm cạnh "Nhật ký hoạt động".
  */
 export const ADMIN_NAV: NavItem[] = [
-  { to: '/overview', label: 'Tổng quan', icon: <LayoutDashboard />, group: 'Toàn hệ thống' },
+  { to: '/overview', label: 'Tổng quan', icon: <House />, group: 'Toàn hệ thống' },
   { to: '/admin', label: 'Quản trị', icon: <UserCog />, group: 'Toàn hệ thống', adminOnly: true },
   { to: '/alerts', label: 'Cảnh báo', icon: <BellRing />, group: 'Toàn hệ thống' },
   // Chỉ xem dữ liệu giảng dạy của mọi phòng (phiên, bài kiểm tra, bài tập, lớp) – thao tác do giảng viên thực hiện.
   { to: '/training', label: 'Giám sát đào tạo', icon: <GraduationCap />, group: 'Đào tạo', adminOnly: true },
   // v1.17: ADMIN xem mọi câu hỏi (chỉ đọc).
   { to: '/question-bank', label: 'Ngân hàng câu hỏi', icon: <Library />, group: 'Đào tạo' },
-  { to: '/monitor', label: 'Giám sát phòng máy', icon: <LayoutGrid />, group: 'Vận hành' },
+  { to: '/monitor', label: 'Giám sát phòng máy', icon: <MonitorDot />, group: 'Vận hành' },
   { to: '/schedules', label: 'Hẹn giờ', icon: <AlarmClock />, group: 'Vận hành' },
   { to: '/audit', label: 'Nhật ký hoạt động', icon: <History />, group: 'Nhật ký', adminOnly: true },
   { to: '/history', label: 'Lịch sử lệnh', icon: <ScrollText />, group: 'Nhật ký' },

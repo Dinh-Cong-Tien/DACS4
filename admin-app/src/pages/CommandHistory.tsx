@@ -1,7 +1,7 @@
 // Trang "Lịch sử lệnh" (v1.3, docs/06 Mục 6.8): GET /commands/history – giảng viên thấy lệnh của mình,
 // quản trị viên thấy tất cả. Lọc theo loại lệnh, máy; tự làm mới.
 import { AlertTriangle, History, RefreshCw, Search, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/endpoints';
 import { errorMessage } from '../api/http';
 import { realtime } from '../api/realtime';
@@ -14,7 +14,7 @@ import { isAdmin, useAuth } from '../store/authStore';
 import { useComputers } from '../store/computerStore';
 import { useTerms } from '../store/termsStore';
 import { matchesText } from '../lib/textSearch';
-import { appendPage, mergeHead, nextPage } from '../lib/paging';
+import { afterHead, afterMore, appendPage, mergeHead, nextPage, type PageState } from '../lib/paging';
 
 const AUTO_MS = 15_000;
 
@@ -30,7 +30,9 @@ export default function CommandHistory() {
   const [computerId, setComputerId] = useState<number | ''>('');
   const [q, setQ] = useState('');
   const [limit, setLimit] = useState(100);
-  const [lastSize, setLastSize] = useState(0);
+  const [paging, setPaging] = useState<PageState | null>(null);
+  // Tăng khi đổi bộ lọc → bỏ kết quả "Tải thêm" của bộ lọc cũ còn đang chờ
+  const gen = useRef(0);
   const [moreBusy, setMoreBusy] = useState(false);
   const [auto, setAuto] = useState(true);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
@@ -45,7 +47,7 @@ export default function CommandHistory() {
       (l) => {
         // FT-12: tự làm mới chỉ thay trang đầu, giữ các trang cũ đã "Tải thêm"
         setRows((p) => mergeHead(l, p, limit));
-        setLastSize((s) => (s > l.length ? s : l.length));
+        setPaging((s) => afterHead(s, l.length, limit));
         setUpdatedAt(Date.now());
         setError(null);
         setLoading(false);
@@ -73,18 +75,21 @@ export default function CommandHistory() {
 
   // Đổi máy / số bản ghi → bỏ các trang đã tải của bộ lọc cũ
   useEffect(() => {
+    gen.current++;
     setRows(null);
-    setLastSize(0);
+    setPaging(null);
   }, [computerId, limit]);
   // FT-12: tải trang cũ hơn
-  const more = rows ? nextPage(rows.length, limit, lastSize) : null;
+  const more = rows ? nextPage(paging) : null;
   const loadMore = async () => {
-    if (more == null) return;
+    if (more == null || moreBusy) return;
+    const my = gen.current;
     setMoreBusy(true);
     try {
       const l = await api.commandHistory({ computerId: computerId === '' ? undefined : computerId, limit, page: more });
+      if (my !== gen.current) return;
       setRows((p) => appendPage(p ?? [], l));
-      setLastSize(l.length);
+      setPaging((s) => afterMore(s ?? { pages: 1, done: false }, l.length, limit));
     } catch (e) {
       setError(errorMessage(e));
     } finally {

@@ -121,14 +121,14 @@ export function ScreenThumb({
         )}
 
         {showImg && kind === "live" && (
-          <span className="absolute left-2 top-2 flex items-center gap-1.5 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-semibold leading-4 text-white/90 backdrop-blur">
+          <span className="absolute left-2 top-2 flex items-center gap-1.5 rounded-md bg-black/60 px-1.5 py-0.5 text-xs font-semibold leading-4 text-white/90 backdrop-blur">
             {/* Chấm tĩnh: lưới 30 ảnh mà chấm nào cũng nhấp nháy thì cảnh báo thật (viền đỏ) không còn nổi bật. */}
             <span className="inline-flex h-1.5 w-1.5 rounded-full bg-[#34d399]" />
             Trực tiếp
           </span>
         )}
         {showImg && kind === "recent" && (
-          <span className="num absolute left-2 top-2 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] leading-4 text-white/80 backdrop-blur">
+          <span className="num absolute left-2 top-2 rounded-md bg-black/60 px-1.5 py-0.5 text-xs leading-4 text-white/80 backdrop-blur">
             {age} giây trước
           </span>
         )}

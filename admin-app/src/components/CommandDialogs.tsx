@@ -7,12 +7,12 @@ import { fmtClock, fmtDelay, nameLookup, summarize, summarizeMessage, summarizeW
 import { powerText } from '../lib/format';
 import { useAuth } from '../store/authStore';
 import { useComputers } from '../store/computerStore';
-import { CONFIRM_AFTER_MS, UNDO_MS, unconfirmed } from '../lib/commandFollowup';
+import { CONFIRM_AFTER_MS, UNDO_MS, unconfirmed, undoTargets } from '../lib/commandFollowup';
 import { useTerms } from '../store/termsStore';
 import { statusDot } from './StatusPill';
 import { trackMessage, type MessageLevel } from '../store/messageReceiptStore';
 import { startWakeWatch } from '../store/wakeTrackerStore';
-import { Button, Modal, Segmented, cx, toast, type Tone } from './ui';
+import { Button, Modal, Segmented, cx, dismissToast, toast, type Tone } from './ui';
 
 const TITLE: Record<CommandType, string> = {
   LOCK_SCREEN: 'Khóa màn hình',
@@ -54,44 +54,58 @@ export async function wakeComputers(targets: Computer[]): Promise<boolean> {
 
 /**
  * FT-04 – gửi Khóa / Mở khóa và theo dõi kết quả: toast có nút Hoàn tác (10 giây, gửi lệnh ngược lại cho đúng các máy
- * vừa nhận lệnh); sau ~6 giây máy nào vẫn chưa đổi trạng thái → báo tên máy + nút "Thử lại máy lỗi".
+ * mà lệnh vừa đổi trạng thái – `targets` là ảnh chụp trạng thái TRƯỚC khi gửi lệnh); sau ~6 giây máy nào vẫn chưa đổi trạng thái → báo tên máy + nút "Thử lại máy lỗi".
  */
+/** Bản sao trạng thái hiện tại trong store (thẻ máy trong hộp thoại có thể đã cũ nếu hộp mở lâu). */
+function snapshot(targets: Computer[]): Computer[] {
+  const now = useComputers.getState().computers;
+  return targets.map((t) => ({ ...(now[t.id] ?? t) }));
+}
+
 export function lockFollowUp(command: 'LOCK_SCREEN' | 'UNLOCK_SCREEN', dispatched: number[], targets: Computer[], summary: string, lockMessage?: string) {
   const want = command === 'LOCK_SCREEN';
   const names = nameLookup(targets);
   let undone = false;
-  if (dispatched.length) {
-    toast('success', TITLE[command], summary, {
+  let warnId: number | null = null;
+  const undoIds = undoTargets(targets, want);
+  const tone = dispatched.length ? 'success' : 'warning';
+  if (undoIds.length) {
+    toast(tone, TITLE[command], summary, {
       ms: UNDO_MS,
       action: {
         label: 'Hoàn tác',
         onClick: () => {
           undone = true;
+          // Đã hoàn tác → báo "máy chưa khóa" (nếu đã hiện) không còn đúng, bỏ luôn để không bấm nhầm "Thử lại"
+          if (warnId != null) dismissToast(warnId);
           const back = want ? 'UNLOCK_SCREEN' : 'LOCK_SCREEN';
           void api
-            .command(dispatched, back, back === 'LOCK_SCREEN' ? lockMessage : undefined)
+            .command(undoIds, back, back === 'LOCK_SCREEN' ? lockMessage : undefined)
             .then((r) => toast('info', 'Đã hoàn tác', `${TITLE[back]}: ${summarize(r, names)}`))
             .catch((e) => toast('error', 'Không hoàn tác được', errorMessage(e)));
         },
       },
     });
   } else {
-    toast('warning', TITLE[command], summary);
-    return;
+    toast(tone, TITLE[command], summary);
   }
+  if (!dispatched.length) return;
   setTimeout(() => {
     if (undone) return;
     const failed = unconfirmed(useComputers.getState().computers, dispatched, want);
     if (!failed.length) return;
-    toast('warning', `${failed.length}/${dispatched.length} máy chưa ${want ? 'khóa' : 'mở khóa'}`, `Chưa nhận trạng thái mới từ: ${names(failed)}.`, {
+    warnId = toast('warning', `${failed.length}/${dispatched.length} máy chưa ${want ? 'khóa' : 'mở khóa'}`, `Chưa nhận trạng thái mới từ: ${names(failed)}.`, {
       ms: 15_000,
       action: {
         label: 'Thử lại máy lỗi',
-        onClick: () =>
+        onClick: () => {
+          if (undone) return;
+          const prev = snapshot(failed.map((id) => useComputers.getState().computers[id]).filter((c): c is Computer => !!c));
           void api
             .command(failed, command, want ? lockMessage : undefined)
-            .then((r) => lockFollowUp(command, r.dispatched, targets, summarize(r, names), lockMessage))
-            .catch((e) => toast('error', `${TITLE[command]} thất bại`, errorMessage(e))),
+            .then((r) => lockFollowUp(command, r.dispatched, prev, summarize(r, names), lockMessage))
+            .catch((e) => toast('error', `${TITLE[command]} thất bại`, errorMessage(e)));
+        },
       },
     });
   }, CONFIRM_AFTER_MS);
@@ -159,6 +173,8 @@ export function CommandDialog({
 
   const run = async () => {
     setBusy(true);
+    // Trạng thái máy NGAY TRƯỚC khi gửi lệnh (cho Hoàn tác): khi phản hồi REST về, Agent có thể đã kịp báo LOCKED qua STOMP
+    const before = snapshot(targets);
     try {
       const r = await api.command(
         targets.map((t) => t.id),
@@ -183,7 +199,7 @@ export function CommandDialog({
         });
       } else if (command === 'LOCK_SCREEN' || command === 'UNLOCK_SCREEN') {
         const msg = command === 'LOCK_SCREEN' ? message.trim().slice(0, 200) : undefined;
-        lockFollowUp(command, r.dispatched, targets, r.autoUnlockAt ? `${base} · tự mở khóa lúc ${fmtClock(r.autoUnlockAt)}` : base, msg);
+        lockFollowUp(command, r.dispatched, before, r.autoUnlockAt ? `${base} · tự mở khóa lúc ${fmtClock(r.autoUnlockAt)}` : base, msg);
       } else {
         toast('success', TITLE[command], base);
       }

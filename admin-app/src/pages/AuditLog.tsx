@@ -1,5 +1,5 @@
 import { AlertTriangle, History, RefreshCw, Search, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/endpoints';
 import { errorMessage } from '../api/http';
 import type { AuditLog as Log } from '../api/types';
@@ -10,7 +10,7 @@ import { AUDIT_ACTION_LABEL, AUDIT_ACTION_TONE, fmtAgo, fmtDateTime } from '../l
 import { useRoomNameOf } from '../store/computerStore';
 import { useTerms } from '../store/termsStore';
 import { matchesText } from '../lib/textSearch';
-import { appendPage, nextPage } from '../lib/paging';
+import { afterHead, afterMore, appendPage, nextPage, type PageState } from '../lib/paging';
 
 export default function AuditLog() {
   const t = useTerms();
@@ -21,15 +21,19 @@ export default function AuditLog() {
   const [q, setQ] = useState('');
   const [action, setAction] = useState('');
   const [limit, setLimit] = useState(100);
-  const [lastSize, setLastSize] = useState(0);
+  const [paging, setPaging] = useState<PageState | null>(null);
+  // Tăng mỗi lần tải lại từ đầu → bỏ kết quả "Tải thêm" cũ còn đang chờ
+  const gen = useRef(0);
   const [moreBusy, setMoreBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
+    const my = ++gen.current;
     try {
       const l = await api.auditLogs(limit);
+      if (my !== gen.current) return;
       setRows(l);
-      setLastSize(l.length);
+      setPaging(afterHead(null, l.length, limit));
       setError(null);
     } catch (e) {
       setError(errorMessage(e));
@@ -55,14 +59,16 @@ export default function AuditLog() {
   }, [rows, q, action]);
   const filtered = !!action || !!q.trim();
   // FT-12: tải trang cũ hơn
-  const more = rows ? nextPage(rows.length, limit, lastSize) : null;
+  const more = rows ? nextPage(paging) : null;
   const loadMore = async () => {
-    if (more == null) return;
+    if (more == null || moreBusy) return;
+    const my = gen.current;
     setMoreBusy(true);
     try {
       const l = await api.auditLogs(limit, more);
+      if (my !== gen.current) return;
       setRows((p) => appendPage(p ?? [], l));
-      setLastSize(l.length);
+      setPaging((s) => afterMore(s ?? { pages: 1, done: false }, l.length, limit));
     } catch (e) {
       setError(errorMessage(e));
     } finally {

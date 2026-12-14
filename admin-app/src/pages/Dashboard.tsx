@@ -6,7 +6,7 @@ import type { CommandType, Computer, ComputerStatus } from '../api/types';
 import { BroadcastButton, BroadcastSelectedButton, ShowcaseDialog } from '../components/BroadcastControl';
 import { CommandDialog, MessageDialog, wakeComputers } from '../components/CommandDialogs';
 import { openLaunch, openSendFile } from '../components/ClassroomActionDialogs';
-import { AttentionQueue } from '../components/AttentionQueue';
+import { AttentionQueue, revealComputer } from '../components/AttentionQueue';
 import { OnboardingTour } from '../components/OnboardingTour';
 import { EmptyRoomGuide } from '../components/EmptyRoomGuide';
 import { ComputerCard, MenuItem, isLockOn } from '../components/ComputerCard';
@@ -100,8 +100,9 @@ export default function Dashboard() {
     if (!statusParam) return;
     const f = FILTERS.find((x) => x.key === statusParam)?.key;
     if (f) {
+      // Lọc tạm theo liên kết – không ghi đè bộ lọc đã nhớ (FT-09), lần mở app sau vẫn về bộ lọc người dùng chọn
       setViewState('grid');
-      setFilter(f);
+      setFilterState(f);
       setQuery('');
     }
     setParams({}, { replace: true });
@@ -333,17 +334,25 @@ export default function Dashboard() {
         admin={admin}
         onRemote={setRemote}
         onShowOffline={() => {
-          setView('grid');
-          setFilter('OFFLINE');
+          setViewState('grid');
+          setFilterState('OFFLINE');
           setQuery('');
+        }}
+        onReveal={(id) => {
+          // Thẻ đang bị ẩn (bộ lọc / tìm kiếm / Sơ đồ phòng) → hiện lại toàn bộ lưới rồi mới cuộn tới
+          if (view === 'grid' && visible.some((c) => c.id === id)) return revealComputer(id);
+          setViewState('grid');
+          setFilterState('ALL');
+          setQuery('');
+          setTimeout(() => revealComputer(id), 80);
         }}
       />
 
       {/* Thanh công cụ (UX-03): [tìm kiếm · lọc trạng thái] | [kiểu xem phòng · kiểu thẻ] */}
-      <div className="mb-4 flex flex-wrap items-center gap-2">
+      <div className="mb-4 flex flex-wrap items-center gap-2 lg:flex-nowrap">
         {view === 'grid' && (
         <>
-        <div className="relative w-full min-w-[10rem] sm:w-auto sm:max-w-xs sm:flex-1 sm:basis-40">
+        <div className="relative w-full min-w-[9rem] sm:w-auto sm:max-w-xs sm:flex-1 sm:basis-40">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
           <input
             ref={searchRef}
@@ -368,6 +377,7 @@ export default function Dashboard() {
           )}
         </div>
         <Segmented
+          className="min-w-0"
           label="Lọc theo trạng thái"
           value={filter}
           onChange={setFilter}
@@ -375,8 +385,9 @@ export default function Dashboard() {
         />
         </>
         )}
-        <div className="ml-auto flex items-center gap-2.5">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           <Segmented
+            iconOnly
             label="Kiểu hiển thị phòng"
             value={view}
             onChange={setView}
@@ -385,20 +396,7 @@ export default function Dashboard() {
               { key: 'map', label: 'Sơ đồ phòng', icon: <MapIcon />, title: 'Vị trí máy theo chỗ ngồi thật trong phòng' },
             ]}
           />
-          <Segmented
-            label="Kiểu hiển thị thẻ máy"
-            value={screens ? 'screen' : 'metrics'}
-            onChange={(k) => setScreensMode(k === 'screen')}
-            items={[
-              {
-                key: 'screen',
-                label: 'Màn hình',
-                icon: <Monitor />,
-                title: 'Hiện ảnh màn hình thu nhỏ của từng máy (tự giãn nhịp chụp khi phòng đông máy, tạm dừng khi cửa sổ bị ẩn)',
-              },
-              { key: 'metrics', label: 'Chỉ số', icon: <Gauge />, title: 'Chỉ hiện CPU, RAM, ổ đĩa (không nhận ảnh màn hình)' },
-            ]}
-          />
+          <CardModeSwitch screens={screens} onChange={setScreensMode} />
         </div>
       </div>
 
@@ -428,7 +426,6 @@ export default function Dashboard() {
           <span className="num">
             {visible.length === all.length ? `${all.length} máy` : `${visible.length} / ${all.length} máy`}
           </span>
-          {screens && <span className="ml-auto"><ThumbBandwidth /></span>}
         </div>
       )}
 
@@ -499,7 +496,8 @@ export default function Dashboard() {
           className={cx(
             'grid gap-3 pb-6',
             // Có ảnh màn hình → thẻ rộng hơn để nhìn rõ (≈ 4 cột ở 1440 px, 6 cột ở 1920 px).
-            screens ? 'grid-cols-[repeat(auto-fill,minmax(250px,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(240px,1fr))]',
+            // Thẻ máy ngoại tuyến (không có ảnh) giữ chiều cao tự nhiên, không bị kéo dãn theo thẻ có ảnh cùng hàng
+            screens ? 'grid-cols-[repeat(auto-fill,minmax(250px,1fr))] items-start' : 'grid-cols-[repeat(auto-fill,minmax(240px,1fr))]',
           )}
         >
           {visible.map((c) => (
@@ -527,13 +525,16 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* Thanh hành động hàng loạt – dính đáy vùng cuộn */}
+      {/* Thanh hành động hàng loạt – thanh công cụ ngang trọn chiều rộng, dính đáy vùng cuộn */}
       {selected.size > 0 && (
-        <div className="pointer-events-none sticky bottom-5 z-30 flex justify-center">
-          <div className="pointer-events-auto flex animate-fadeIn items-center gap-1.5 rounded-xl border border-line-strong/70 bg-surface py-1.5 pl-3.5 pr-1.5 shadow-pop">
-            <span className="mr-2 text-sm text-muted">
+        <div className="sticky bottom-0 z-30 -mx-5 -mb-5 animate-fadeIn border-t border-line-strong/70 bg-surface/95 px-5 py-2.5 shadow-[0_-8px_24px_-12px_rgba(0,0,0,0.45)] backdrop-blur lg:-mx-7 lg:-mb-6 lg:px-7" role="toolbar" aria-label="Thao tác với máy đã chọn">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm text-muted">
               Đã chọn <b className="num text-ink">{selected.size}</b> máy
             </span>
+            <button onClick={() => setSelected(new Set())} className="link mr-auto text-xs" title="Bỏ chọn (Esc)">
+              Bỏ chọn
+            </button>
             {!admin && (
               <BroadcastSelectedButton
                 hideButton
@@ -543,13 +544,13 @@ export default function Dashboard() {
                 onStarted={() => setSelected(new Set())}
               />
             )}
-            <Button size="sm" title="Khóa máy đang chọn (phím L)" icon={<Lock className="h-3.5 w-3.5" />} onClick={() => setCmd({ command: 'LOCK_SCREEN', targets: selectedList })}>
+            <Button size="sm" variant="primary" title="Khóa máy đang chọn (phím L)" icon={<Lock className="h-3.5 w-3.5" />} onClick={() => setCmd({ command: 'LOCK_SCREEN', targets: selectedList })}>
               Khóa
             </Button>
             <Button size="sm" title="Mở khóa máy đang chọn (phím U)" icon={<Unlock className="h-3.5 w-3.5" />} onClick={() => setCmd({ command: 'UNLOCK_SCREEN', targets: selectedList })}>
               Mở khóa
             </Button>
-            <Button size="sm" variant="soft" title="Gửi tin nhắn tới máy đang chọn (phím M)" icon={<MessageSquareText className="h-3.5 w-3.5" />} onClick={() => setMsgTargets(selectedList)}>
+            <Button size="sm" title="Gửi tin nhắn tới máy đang chọn (phím M)" icon={<MessageSquareText className="h-3.5 w-3.5" />} onClick={() => setMsgTargets(selectedList)}>
               Gửi tin nhắn
             </Button>
             {/* Hick: chỉ 3 thao tác hay dùng nằm ngoài; phần còn lại (ít dùng / nguy hiểm) gom vào "Thêm". */}
@@ -568,9 +569,6 @@ export default function Dashboard() {
               onBroadcast={admin ? undefined : () => setPickSource(true)}
               broadcastBusy={broadcastBusy}
             />
-            <button onClick={() => setSelected(new Set())} className="ml-1 rounded-md p-1.5 text-muted transition-colors hover:bg-surface3 hover:text-ink" title="Bỏ chọn (Esc)" aria-label="Bỏ chọn tất cả">
-              <X className="h-4 w-4" />
-            </button>
           </div>
         </div>
       )}
@@ -627,7 +625,7 @@ function BulkMoreMenu({
     <div ref={ref} className="relative">
       <Button
         size="sm"
-        variant="soft"
+        variant="ghost"
         icon={<MoreHorizontal className="h-3.5 w-3.5" />}
         loading={waking}
         aria-haspopup="menu"
@@ -656,7 +654,7 @@ function BulkMoreMenu({
           <MenuItem icon={<FileUp />} onClick={pick(onSendFile)} title="Gửi 1 file tới các máy đã chọn (lưu vào Desktop\TaiLieu)">
             Gửi file
           </MenuItem>
-          <MenuGroup>Phiên</MenuGroup>
+          <MenuGroup>Máy ngoại tuyến</MenuGroup>
           <MenuItem
             icon={<Zap />}
             disabled={!offlineCount}
@@ -665,17 +663,18 @@ function BulkMoreMenu({
           >
             Bật máy{offlineCount ? ` · ${offlineCount}` : ''}
           </MenuItem>
-          <MenuItem icon={<LogOut />} onClick={pick(() => onCommand('LOGOFF'))} title="Đăng xuất phiên Windows (máy vẫn bật)">
-            Đăng xuất
+          {/* Đăng xuất tách khỏi Bật máy (dễ bấm nhầm) – nhóm riêng cùng các lệnh làm gián đoạn, luôn qua hộp xác nhận */}
+          <MenuGroup>Phiên Windows &amp; nguồn điện</MenuGroup>
+          <MenuItem icon={<LogOut />} danger onClick={pick(() => onCommand('LOGOFF'))} title="Đăng xuất phiên Windows (máy vẫn bật) – sẽ hỏi xác nhận">
+            Đăng xuất Windows…
           </MenuItem>
           {admin && (
             <>
-              <MenuGroup>Nguồn điện</MenuGroup>
               <MenuItem icon={<RotateCcw />} danger onClick={pick(() => onCommand('REBOOT'))}>
-                Khởi động lại
+                Khởi động lại…
               </MenuItem>
               <MenuItem icon={<Power />} danger onClick={pick(() => onCommand('SHUTDOWN'))}>
-                Tắt máy
+                Tắt máy…
               </MenuItem>
             </>
           )}
@@ -721,11 +720,25 @@ function MenuGroup({ children }: { children: ReactNode }) {
 }
 
 /** v1.7: băng thông lưới màn hình (component riêng: cập nhật mỗi giây mà không render lại cả lưới thẻ máy). */
-function ThumbBandwidth() {
+/** Màn hình / Chỉ số. Băng thông ảnh thu nhỏ nằm trong tooltip (thông tin kỹ thuật, không chiếm chỗ trên thanh công cụ). */
+function CardModeSwitch({ screens, onChange }: { screens: boolean; onChange: (on: boolean) => void }) {
   const kbps = useThumbs((s) => s.kbps);
   return (
-    <span className="num whitespace-nowrap" title="Dung lượng ảnh màn hình thu nhỏ nhận được (trung bình 10 giây)">
-      ≈ {kbps} KB/s
-    </span>
+    <Segmented
+      iconOnly
+      label="Kiểu hiển thị thẻ máy"
+      value={screens ? 'screen' : 'metrics'}
+      onChange={(k) => onChange(k === 'screen')}
+      items={[
+        {
+          key: 'screen',
+          label: 'Màn hình',
+          icon: <Monitor />,
+          title: `Màn hình: ảnh thu nhỏ của từng máy (tự giãn nhịp chụp khi phòng đông máy, tạm dừng khi cửa sổ bị ẩn)${screens ? `
+Đang nhận ≈ ${kbps} KB/s` : ''}`,
+        },
+        { key: 'metrics', label: 'Chỉ số', icon: <Gauge />, title: 'Chỉ số: CPU, RAM, ổ đĩa (không nhận ảnh màn hình)' },
+      ]}
+    />
   );
 }

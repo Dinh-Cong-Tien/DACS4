@@ -14,6 +14,10 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
 
     List<AuditLog> findAllByOrderByCreatedAtDescIdDesc(Pageable pageable);
 
+    /** v1.21: lần đăng nhập gần nhất của từng tài khoản → [userId, max(createdAt)]. */
+    @Query("select a.userId, max(a.createdAt) from AuditLog a where a.action = 'LOGIN' and a.userId is not null group by a.userId")
+    List<Object[]> lastLoginByUser();
+
     /** Lịch sử lệnh (v1.3): lọc theo danh sách action, người thực hiện (null = mọi người), máy (null = mọi máy). */
     @Query("select a from AuditLog a where a.action in :actions "
             + "and (:userId is null or a.userId = :userId) "
