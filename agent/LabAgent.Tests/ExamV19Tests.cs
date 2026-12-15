@@ -218,7 +218,7 @@ public class ExamV19Tests
     {
         ExamSession old = OldSession();
         Assert.False(old.ShouldLockKeyboard(pastStudentInfo: false));
-        Assert.True(old.ShouldLockKeyboard(pastStudentInfo: true));
+        Assert.False(old.ShouldLockKeyboard(pastStudentInfo: true)); // v1.22: không khóa bàn phím khi làm bài
 
         ExamSession withShort = V19Session();
         Assert.False(withShort.ShouldLockKeyboard(pastStudentInfo: false));

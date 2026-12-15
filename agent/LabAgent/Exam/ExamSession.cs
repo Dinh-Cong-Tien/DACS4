@@ -209,7 +209,10 @@ public sealed class ExamSession
     /// Strict exam (v1.8.9 → v1.9): khóa TOÀN BỘ bàn phím vật lý khi đã qua màn hình nhập thông tin, trừ khi đề có câu
     /// SHORT (khi đó vẫn gõ được; phím tắt và input giả lập vẫn bị chặn như cũ).
     /// </summary>
-    public bool ShouldLockKeyboard(bool pastStudentInfo) => pastStudentInfo && !HasTextQuestions;
+    /// <summary>v1.22: bàn phím KHÔNG bị khóa khi làm bài (theo yêu cầu người dùng) – chỉ chặn phím thoát (Alt+Tab, Win…).</summary>
+    public const bool LockKeyboardOnQuestions = false;
+
+    public bool ShouldLockKeyboard(bool pastStudentInfo) => LockKeyboardOnQuestions && pastStudentInfo && !HasTextQuestions;
 
     public QuestionKind KindOf(int questionId)
         => _kinds.TryGetValue(questionId, out QuestionKind kind) ? kind : QuestionKind.Single;
