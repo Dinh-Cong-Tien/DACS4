@@ -1,0 +1,9 @@
+BÀI: Đảo ngược chuỗi
+
+Đọc một dòng chuỗi s (độ dài ≤ 1000, có thể có khoảng trắng). In ra chuỗi đảo ngược.
+
+Ví dụ:
+  Vào: hello world
+  Ra : dlrow olleh
+
+Làm trong file src/Main.java (lớp Main, đọc từ bàn phím, in ra màn hình).

@@ -1,0 +1,9 @@
+BÀI: Kiểm tra số nguyên tố
+
+Đọc số nguyên n (1 ≤ n ≤ 10^9). In "YES" nếu n là số nguyên tố, ngược lại in "NO".
+
+Ví dụ:
+  Vào: 7
+  Ra : YES
+
+Làm trong file src/Main.java (lớp Main, đọc từ bàn phím, in ra màn hình).

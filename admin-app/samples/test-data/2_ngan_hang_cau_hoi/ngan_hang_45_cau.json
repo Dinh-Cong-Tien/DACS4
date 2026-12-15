@@ -1,0 +1,567 @@
+{
+  "questions": [
+    {
+      "topic": "Mạng máy tính",
+      "difficulty": "EASY",
+      "type": "SINGLE",
+      "question": "Giao thức nào cung cấp kết nối tin cậy ở tầng Transport?",
+      "options": [
+        "A. UDP",
+        "B. TCP",
+        "C. IP",
+        "D. ICMP"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "topic": "Mạng máy tính",
+      "difficulty": "EASY",
+      "type": "SINGLE",
+      "question": "Cổng mặc định của HTTP là?",
+      "options": [
+        "A. 21",
+        "B. 25",
+        "C. 80",
+        "D. 443"
+      ],
+      "correctAnswer": "C",
+      "points": 1
+    },
+    {
+      "topic": "Mạng máy tính",
+      "difficulty": "EASY",
+      "type": "SINGLE",
+      "question": "Thiết bị nào hoạt động ở tầng 2 (Data Link)?",
+      "options": [
+        "A. Hub",
+        "B. Switch",
+        "C. Router",
+        "D. Repeater"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "topic": "Mạng máy tính",
+      "difficulty": "EASY",
+      "type": "TRUE_FALSE",
+      "question": "Địa chỉ IPv4 có độ dài 32 bit.",
+      "correctAnswer": "A",
+      "points": 0.5
+    },
+    {
+      "topic": "Mạng máy tính",
+      "difficulty": "EASY",
+      "type": "SHORT",
+      "question": "Viết tắt của giao thức cấp phát IP động?",
+      "correctAnswer": [
+        "DHCP"
+      ],
+      "points": 1
+    },
+    {
+      "topic": "Mạng máy tính",
+      "difficulty": "EASY",
+      "type": "SINGLE",
+      "question": "Lệnh nào kiểm tra kết nối tới một máy trong mạng?",
+      "options": [
+        "A. ping",
+        "B. ls",
+        "C. cd",
+        "D. mkdir"
+      ],
+      "correctAnswer": "A",
+      "points": 1
+    },
+    {
+      "topic": "Mạng máy tính",
+      "difficulty": "MEDIUM",
+      "type": "SINGLE",
+      "question": "Mạng 192.168.1.0/24 có tối đa bao nhiêu host dùng được?",
+      "options": [
+        "A. 254",
+        "B. 255",
+        "C. 256",
+        "D. 128"
+      ],
+      "correctAnswer": "A",
+      "points": 1.5
+    },
+    {
+      "topic": "Mạng máy tính",
+      "difficulty": "MEDIUM",
+      "type": "MULTIPLE",
+      "question": "Chọn TẤT CẢ giao thức thuộc tầng Application.",
+      "options": [
+        "A. HTTP",
+        "B. TCP",
+        "C. DNS",
+        "D. IP"
+      ],
+      "correctAnswer": "AC",
+      "points": 2
+    },
+    {
+      "topic": "Mạng máy tính",
+      "difficulty": "MEDIUM",
+      "type": "SINGLE",
+      "question": "DNS mặc định dùng cổng nào?",
+      "options": [
+        "A. 53",
+        "B. 67",
+        "C. 110",
+        "D. 143"
+      ],
+      "correctAnswer": "A",
+      "points": 1
+    },
+    {
+      "topic": "Mạng máy tính",
+      "difficulty": "MEDIUM",
+      "type": "TRUE_FALSE",
+      "question": "Địa chỉ 10.0.0.5 là địa chỉ IP công cộng (public).",
+      "correctAnswer": "B",
+      "points": 0.5
+    },
+    {
+      "topic": "Mạng máy tính",
+      "difficulty": "MEDIUM",
+      "type": "SHORT",
+      "question": "Cổng mặc định của HTTPS là bao nhiêu?",
+      "correctAnswer": [
+        "443",
+        "cổng 443"
+      ],
+      "points": 1
+    },
+    {
+      "topic": "Mạng máy tính",
+      "difficulty": "MEDIUM",
+      "type": "SINGLE",
+      "question": "Subnet mask /26 tương ứng với?",
+      "options": [
+        "A. 255.255.255.0",
+        "B. 255.255.255.128",
+        "C. 255.255.255.192",
+        "D. 255.255.255.224"
+      ],
+      "correctAnswer": "C",
+      "points": 1.5
+    },
+    {
+      "topic": "Mạng máy tính",
+      "difficulty": "HARD",
+      "type": "SINGLE",
+      "question": "Mạng 172.16.0.0/20 có bao nhiêu host dùng được?",
+      "options": [
+        "A. 4094",
+        "B. 4096",
+        "C. 2046",
+        "D. 8190"
+      ],
+      "correctAnswer": "A",
+      "points": 2
+    },
+    {
+      "topic": "Mạng máy tính",
+      "difficulty": "HARD",
+      "type": "MULTIPLE",
+      "question": "Chọn TẤT CẢ đặc điểm của UDP.",
+      "options": [
+        "A. Không thiết lập kết nối",
+        "B. Đảm bảo thứ tự gói tin",
+        "C. Header 8 byte",
+        "D. Có cơ chế gửi lại"
+      ],
+      "correctAnswer": "AC",
+      "points": 2
+    },
+    {
+      "topic": "Mạng máy tính",
+      "difficulty": "HARD",
+      "type": "SHORT",
+      "question": "Dải địa chỉ multicast IPv4 bắt đầu từ octet đầu tiên bằng bao nhiêu?",
+      "correctAnswer": [
+        "224"
+      ],
+      "points": 1.5
+    },
+    {
+      "topic": "Lập trình Java",
+      "difficulty": "EASY",
+      "type": "SINGLE",
+      "question": "Từ khóa dùng để kế thừa lớp trong Java?",
+      "options": [
+        "A. implements",
+        "B. extends",
+        "C. inherits",
+        "D. super"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "topic": "Lập trình Java",
+      "difficulty": "EASY",
+      "type": "SINGLE",
+      "question": "Kiểu nào KHÔNG phải kiểu nguyên thủy?",
+      "options": [
+        "A. int",
+        "B. boolean",
+        "C. String",
+        "D. double"
+      ],
+      "correctAnswer": "C",
+      "points": 1
+    },
+    {
+      "topic": "Lập trình Java",
+      "difficulty": "EASY",
+      "type": "SINGLE",
+      "question": "Phương thức bắt đầu chương trình Java là?",
+      "options": [
+        "A. start()",
+        "B. main()",
+        "C. run()",
+        "D. init()"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "topic": "Lập trình Java",
+      "difficulty": "EASY",
+      "type": "TRUE_FALSE",
+      "question": "Java phân biệt chữ hoa và chữ thường.",
+      "correctAnswer": "A",
+      "points": 0.5
+    },
+    {
+      "topic": "Lập trình Java",
+      "difficulty": "EASY",
+      "type": "SHORT",
+      "question": "Từ khóa tạo đối tượng mới trong Java?",
+      "correctAnswer": [
+        "new"
+      ],
+      "points": 1
+    },
+    {
+      "topic": "Lập trình Java",
+      "difficulty": "EASY",
+      "type": "SINGLE",
+      "question": "Kết quả của 7 / 2 trong Java (kiểu int)?",
+      "options": [
+        "A. 3",
+        "B. 3.5",
+        "C. 4",
+        "D. Lỗi biên dịch"
+      ],
+      "correctAnswer": "A",
+      "points": 1
+    },
+    {
+      "topic": "Lập trình Java",
+      "difficulty": "MEDIUM",
+      "type": "MULTIPLE",
+      "question": "Chọn TẤT CẢ tính chất của lập trình hướng đối tượng.",
+      "options": [
+        "A. Đóng gói",
+        "B. Kế thừa",
+        "C. Biên dịch",
+        "D. Đa hình"
+      ],
+      "correctAnswer": "ABD",
+      "points": 2
+    },
+    {
+      "topic": "Lập trình Java",
+      "difficulty": "MEDIUM",
+      "type": "SINGLE",
+      "question": "Collection nào không cho phép phần tử trùng?",
+      "options": [
+        "A. ArrayList",
+        "B. LinkedList",
+        "C. HashSet",
+        "D. Vector"
+      ],
+      "correctAnswer": "C",
+      "points": 1
+    },
+    {
+      "topic": "Lập trình Java",
+      "difficulty": "MEDIUM",
+      "type": "TRUE_FALSE",
+      "question": "Một lớp Java có thể kế thừa trực tiếp nhiều lớp cha.",
+      "correctAnswer": "B",
+      "points": 0.5
+    },
+    {
+      "topic": "Lập trình Java",
+      "difficulty": "MEDIUM",
+      "type": "SINGLE",
+      "question": "Từ khóa nào ngăn một lớp bị kế thừa?",
+      "options": [
+        "A. static",
+        "B. final",
+        "C. abstract",
+        "D. private"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "topic": "Lập trình Java",
+      "difficulty": "MEDIUM",
+      "type": "SHORT",
+      "question": "Tên lớp ngoại lệ khi truy cập chỉ số mảng ngoài phạm vi? (chỉ ghi tên lớp)",
+      "correctAnswer": [
+        "ArrayIndexOutOfBoundsException"
+      ],
+      "points": 1
+    },
+    {
+      "topic": "Lập trình Java",
+      "difficulty": "MEDIUM",
+      "type": "SINGLE",
+      "question": "Giá trị mặc định của biến thành viên kiểu boolean?",
+      "options": [
+        "A. true",
+        "B. false",
+        "C. null",
+        "D. 0"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "topic": "Lập trình Java",
+      "difficulty": "HARD",
+      "type": "SINGLE",
+      "question": "Kết quả của \"a\" + 1 + 2 trong Java?",
+      "options": [
+        "A. a3",
+        "B. a12",
+        "C. 3a",
+        "D. Lỗi biên dịch"
+      ],
+      "correctAnswer": "B",
+      "points": 2
+    },
+    {
+      "topic": "Lập trình Java",
+      "difficulty": "HARD",
+      "type": "MULTIPLE",
+      "question": "Chọn TẤT CẢ phát biểu đúng về interface (Java 8+).",
+      "options": [
+        "A. Có thể có phương thức default",
+        "B. Có thể có phương thức static",
+        "C. Có thể có constructor",
+        "D. Một lớp có thể implements nhiều interface"
+      ],
+      "correctAnswer": "ABD",
+      "points": 2
+    },
+    {
+      "topic": "Lập trình Java",
+      "difficulty": "HARD",
+      "type": "SHORT",
+      "question": "Độ phức tạp trung bình của HashMap.get() là? (dạng O(...))",
+      "correctAnswer": [
+        "O(1)"
+      ],
+      "points": 1.5
+    },
+    {
+      "topic": "Cơ sở dữ liệu",
+      "difficulty": "EASY",
+      "type": "SINGLE",
+      "question": "Câu lệnh SQL lấy dữ liệu từ bảng?",
+      "options": [
+        "A. GET",
+        "B. SELECT",
+        "C. FETCH",
+        "D. READ"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "topic": "Cơ sở dữ liệu",
+      "difficulty": "EASY",
+      "type": "SINGLE",
+      "question": "Câu lệnh thêm dòng mới vào bảng?",
+      "options": [
+        "A. ADD",
+        "B. INSERT",
+        "C. UPDATE",
+        "D. PUT"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "topic": "Cơ sở dữ liệu",
+      "difficulty": "EASY",
+      "type": "SINGLE",
+      "question": "Khóa chính (PRIMARY KEY) có thể nhận giá trị NULL không?",
+      "options": [
+        "A. Có",
+        "B. Không",
+        "C. Tùy hệ quản trị",
+        "D. Chỉ khi là số"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "topic": "Cơ sở dữ liệu",
+      "difficulty": "EASY",
+      "type": "TRUE_FALSE",
+      "question": "DELETE FROM sv; xóa toàn bộ dòng của bảng sv.",
+      "correctAnswer": "A",
+      "points": 0.5
+    },
+    {
+      "topic": "Cơ sở dữ liệu",
+      "difficulty": "EASY",
+      "type": "SHORT",
+      "question": "Mệnh đề SQL dùng để sắp xếp kết quả?",
+      "correctAnswer": [
+        "ORDER BY"
+      ],
+      "points": 1
+    },
+    {
+      "topic": "Cơ sở dữ liệu",
+      "difficulty": "EASY",
+      "type": "SINGLE",
+      "question": "Hàm đếm số dòng trong SQL?",
+      "options": [
+        "A. SUM()",
+        "B. COUNT()",
+        "C. MAX()",
+        "D. AVG()"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "topic": "Cơ sở dữ liệu",
+      "difficulty": "MEDIUM",
+      "type": "SINGLE",
+      "question": "Mệnh đề lọc nhóm sau GROUP BY?",
+      "options": [
+        "A. WHERE",
+        "B. HAVING",
+        "C. ORDER BY",
+        "D. LIMIT"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "topic": "Cơ sở dữ liệu",
+      "difficulty": "MEDIUM",
+      "type": "MULTIPLE",
+      "question": "Chọn TẤT CẢ loại JOIN có trong SQL chuẩn.",
+      "options": [
+        "A. INNER JOIN",
+        "B. LEFT JOIN",
+        "C. MIDDLE JOIN",
+        "D. FULL OUTER JOIN"
+      ],
+      "correctAnswer": "ABD",
+      "points": 2
+    },
+    {
+      "topic": "Cơ sở dữ liệu",
+      "difficulty": "MEDIUM",
+      "type": "TRUE_FALSE",
+      "question": "Một bảng có thể có nhiều khóa ngoại (FOREIGN KEY).",
+      "correctAnswer": "A",
+      "points": 0.5
+    },
+    {
+      "topic": "Cơ sở dữ liệu",
+      "difficulty": "MEDIUM",
+      "type": "SINGLE",
+      "question": "Dạng chuẩn nào loại bỏ phụ thuộc bắc cầu?",
+      "options": [
+        "A. 1NF",
+        "B. 2NF",
+        "C. 3NF",
+        "D. Không dạng nào"
+      ],
+      "correctAnswer": "C",
+      "points": 1.5
+    },
+    {
+      "topic": "Cơ sở dữ liệu",
+      "difficulty": "MEDIUM",
+      "type": "SHORT",
+      "question": "Từ khóa loại bỏ dòng trùng trong kết quả SELECT?",
+      "correctAnswer": [
+        "DISTINCT"
+      ],
+      "points": 1
+    },
+    {
+      "topic": "Cơ sở dữ liệu",
+      "difficulty": "MEDIUM",
+      "type": "SINGLE",
+      "question": "Lệnh xóa hẳn một bảng?",
+      "options": [
+        "A. DELETE TABLE",
+        "B. DROP TABLE",
+        "C. REMOVE TABLE",
+        "D. TRUNCATE ROW"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "topic": "Cơ sở dữ liệu",
+      "difficulty": "HARD",
+      "type": "SINGLE",
+      "question": "Thuộc tính nào của ACID đảm bảo giao dịch thực hiện trọn vẹn hoặc không gì cả?",
+      "options": [
+        "A. Atomicity",
+        "B. Consistency",
+        "C. Isolation",
+        "D. Durability"
+      ],
+      "correctAnswer": "A",
+      "points": 2
+    },
+    {
+      "topic": "Cơ sở dữ liệu",
+      "difficulty": "HARD",
+      "type": "MULTIPLE",
+      "question": "Chọn TẤT CẢ mức cô lập (isolation level) chuẩn SQL.",
+      "options": [
+        "A. READ UNCOMMITTED",
+        "B. READ COMMITTED",
+        "C. WRITE LOCKED",
+        "D. SERIALIZABLE"
+      ],
+      "correctAnswer": "ABD",
+      "points": 2
+    },
+    {
+      "topic": "Cơ sở dữ liệu",
+      "difficulty": "HARD",
+      "type": "SHORT",
+      "question": "Cấu trúc chỉ mục mặc định của hầu hết hệ quản trị CSDL quan hệ?",
+      "correctAnswer": [
+        "B-tree",
+        "B tree",
+        "Btree",
+        "B+ tree",
+        "B+tree"
+      ],
+      "points": 1.5
+    }
+  ]
+}

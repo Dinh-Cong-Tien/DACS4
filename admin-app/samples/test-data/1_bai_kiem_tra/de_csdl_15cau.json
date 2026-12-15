@@ -1,0 +1,179 @@
+{
+  "questions": [
+    {
+      "id": 1,
+      "type": "SINGLE",
+      "question": "Câu lệnh SQL lấy dữ liệu từ bảng?",
+      "options": [
+        "A. GET",
+        "B. SELECT",
+        "C. FETCH",
+        "D. READ"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "id": 2,
+      "type": "SINGLE",
+      "question": "Câu lệnh thêm dòng mới vào bảng?",
+      "options": [
+        "A. ADD",
+        "B. INSERT",
+        "C. UPDATE",
+        "D. PUT"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "id": 3,
+      "type": "SINGLE",
+      "question": "Khóa chính (PRIMARY KEY) có thể nhận giá trị NULL không?",
+      "options": [
+        "A. Có",
+        "B. Không",
+        "C. Tùy hệ quản trị",
+        "D. Chỉ khi là số"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "id": 4,
+      "type": "TRUE_FALSE",
+      "question": "DELETE FROM sv; xóa toàn bộ dòng của bảng sv.",
+      "correctAnswer": "A",
+      "points": 0.5
+    },
+    {
+      "id": 5,
+      "type": "SHORT",
+      "question": "Mệnh đề SQL dùng để sắp xếp kết quả?",
+      "correctAnswer": [
+        "ORDER BY"
+      ],
+      "points": 1
+    },
+    {
+      "id": 6,
+      "type": "SINGLE",
+      "question": "Hàm đếm số dòng trong SQL?",
+      "options": [
+        "A. SUM()",
+        "B. COUNT()",
+        "C. MAX()",
+        "D. AVG()"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "id": 7,
+      "type": "SINGLE",
+      "question": "Mệnh đề lọc nhóm sau GROUP BY?",
+      "options": [
+        "A. WHERE",
+        "B. HAVING",
+        "C. ORDER BY",
+        "D. LIMIT"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "id": 8,
+      "type": "MULTIPLE",
+      "question": "Chọn TẤT CẢ loại JOIN có trong SQL chuẩn.",
+      "options": [
+        "A. INNER JOIN",
+        "B. LEFT JOIN",
+        "C. MIDDLE JOIN",
+        "D. FULL OUTER JOIN"
+      ],
+      "correctAnswer": "ABD",
+      "points": 2
+    },
+    {
+      "id": 9,
+      "type": "TRUE_FALSE",
+      "question": "Một bảng có thể có nhiều khóa ngoại (FOREIGN KEY).",
+      "correctAnswer": "A",
+      "points": 0.5
+    },
+    {
+      "id": 10,
+      "type": "SINGLE",
+      "question": "Dạng chuẩn nào loại bỏ phụ thuộc bắc cầu?",
+      "options": [
+        "A. 1NF",
+        "B. 2NF",
+        "C. 3NF",
+        "D. Không dạng nào"
+      ],
+      "correctAnswer": "C",
+      "points": 1.5
+    },
+    {
+      "id": 11,
+      "type": "SHORT",
+      "question": "Từ khóa loại bỏ dòng trùng trong kết quả SELECT?",
+      "correctAnswer": [
+        "DISTINCT"
+      ],
+      "points": 1
+    },
+    {
+      "id": 12,
+      "type": "SINGLE",
+      "question": "Lệnh xóa hẳn một bảng?",
+      "options": [
+        "A. DELETE TABLE",
+        "B. DROP TABLE",
+        "C. REMOVE TABLE",
+        "D. TRUNCATE ROW"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "id": 13,
+      "type": "SINGLE",
+      "question": "Thuộc tính nào của ACID đảm bảo giao dịch thực hiện trọn vẹn hoặc không gì cả?",
+      "options": [
+        "A. Atomicity",
+        "B. Consistency",
+        "C. Isolation",
+        "D. Durability"
+      ],
+      "correctAnswer": "A",
+      "points": 2
+    },
+    {
+      "id": 14,
+      "type": "MULTIPLE",
+      "question": "Chọn TẤT CẢ mức cô lập (isolation level) chuẩn SQL.",
+      "options": [
+        "A. READ UNCOMMITTED",
+        "B. READ COMMITTED",
+        "C. WRITE LOCKED",
+        "D. SERIALIZABLE"
+      ],
+      "correctAnswer": "ABD",
+      "points": 2
+    },
+    {
+      "id": 15,
+      "type": "SHORT",
+      "question": "Cấu trúc chỉ mục mặc định của hầu hết hệ quản trị CSDL quan hệ?",
+      "correctAnswer": [
+        "B-tree",
+        "B tree",
+        "Btree",
+        "B+ tree",
+        "B+tree"
+      ],
+      "points": 1.5
+    }
+  ]
+}

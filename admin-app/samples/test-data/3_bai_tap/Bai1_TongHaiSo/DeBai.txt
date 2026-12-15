@@ -1,0 +1,9 @@
+BÀI: Tổng hai số
+
+Đọc 2 số nguyên a, b (|a|,|b| ≤ 10^9) trên một dòng, in ra a + b.
+
+Ví dụ:
+  Vào: 3 4
+  Ra : 7
+
+Làm trong file src/Main.java (lớp Main, đọc từ bàn phím, in ra màn hình).

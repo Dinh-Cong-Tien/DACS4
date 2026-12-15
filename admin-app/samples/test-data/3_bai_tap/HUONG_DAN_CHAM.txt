@@ -1,0 +1,32 @@
+HƯỚNG DẪN TEST BÀI TẬP (Bài tập → Tạo bài tập)
+=============================================
+
+--- Bai1_TongHaiSo (Tổng hai số) ---
+1. Tạo bài tập: chọn THƯ MỤC "Bai1_TongHaiSo" (hoặc file Bai1_TongHaiSo.zip), thời gian 15 phút.
+2. Tab Chấm tự động: Ngôn ngữ Java, Điểm tối đa 10, Thời gian 2000 ms, So sánh LINES. Nhập các test:
+   Test 1: Tên "Ví dụ" | Input: 3 4 | Output mong đợi: 7 | Điểm: 1
+   Test 2: Tên "Số âm" | Input: -5 2 | Output mong đợi: -3 | Điểm: 1
+   Test 3: Tên "Số 0" | Input: 0 0 | Output mong đợi: 0 | Điểm: 1
+   Test 4: Tên "Số lớn" | Input: 1000000000 1000000000 | Output mong đợi: 2000000000 | Điểm: 2
+3. "Chạy lời giải mẫu": dán nội dung loi_giai/Bai1_TongHaiSo/Main.java → mọi test phải PASSED.
+
+--- Bai2_SoNguyenTo (Kiểm tra số nguyên tố) ---
+1. Tạo bài tập: chọn THƯ MỤC "Bai2_SoNguyenTo" (hoặc file Bai2_SoNguyenTo.zip), thời gian 15 phút.
+2. Tab Chấm tự động: Ngôn ngữ Java, Điểm tối đa 10, Thời gian 2000 ms, So sánh LINES. Nhập các test:
+   Test 1: Tên "Ví dụ" | Input: 7 | Output mong đợi: YES | Điểm: 1
+   Test 2: Tên "Số 1" | Input: 1 | Output mong đợi: NO | Điểm: 1
+   Test 3: Tên "Số 2" | Input: 2 | Output mong đợi: YES | Điểm: 1
+   Test 4: Tên "Hợp số" | Input: 91 | Output mong đợi: NO | Điểm: 1
+   Test 5: Tên "Số lớn (thời gian)" | Input: 999999937 | Output mong đợi: YES | Điểm: 2
+3. "Chạy lời giải mẫu": dán nội dung loi_giai/Bai2_SoNguyenTo/Main.java → mọi test phải PASSED.
+
+--- Bai3_DaoChuoi (Đảo ngược chuỗi) ---
+1. Tạo bài tập: chọn THƯ MỤC "Bai3_DaoChuoi" (hoặc file Bai3_DaoChuoi.zip), thời gian 15 phút.
+2. Tab Chấm tự động: Ngôn ngữ Java, Điểm tối đa 10, Thời gian 2000 ms, So sánh LINES. Nhập các test:
+   Test 1: Tên "Ví dụ" | Input: hello world | Output mong đợi: dlrow olleh | Điểm: 1
+   Test 2: Tên "Một ký tự" | Input: a | Output mong đợi: a | Điểm: 1
+   Test 3: Tên "Đối xứng" | Input: abcba | Output mong đợi: abcba | Điểm: 1
+   Test 4: Tên "Có số" | Input: Java 17 | Output mong đợi: 71 avaJ | Điểm: 1
+3. "Chạy lời giải mẫu": dán nội dung loi_giai/Bai3_DaoChuoi/Main.java → mọi test phải PASSED.
+
+Để thử bài sai: trên máy sinh viên giữ nguyên file mẫu (chưa làm) rồi Thu bài → điểm 0 / WRONG_ANSWER.

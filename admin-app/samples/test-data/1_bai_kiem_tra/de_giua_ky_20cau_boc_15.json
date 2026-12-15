@@ -1,0 +1,236 @@
+{
+  "pickCount": 15,
+  "questions": [
+    {
+      "id": 1,
+      "type": "SINGLE",
+      "question": "Giao thức nào cung cấp kết nối tin cậy ở tầng Transport?",
+      "options": [
+        "A. UDP",
+        "B. TCP",
+        "C. IP",
+        "D. ICMP"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "id": 2,
+      "type": "SINGLE",
+      "question": "Cổng mặc định của HTTP là?",
+      "options": [
+        "A. 21",
+        "B. 25",
+        "C. 80",
+        "D. 443"
+      ],
+      "correctAnswer": "C",
+      "points": 1
+    },
+    {
+      "id": 3,
+      "type": "SINGLE",
+      "question": "Thiết bị nào hoạt động ở tầng 2 (Data Link)?",
+      "options": [
+        "A. Hub",
+        "B. Switch",
+        "C. Router",
+        "D. Repeater"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "id": 4,
+      "type": "TRUE_FALSE",
+      "question": "Địa chỉ IPv4 có độ dài 32 bit.",
+      "correctAnswer": "A",
+      "points": 0.5
+    },
+    {
+      "id": 5,
+      "type": "SHORT",
+      "question": "Viết tắt của giao thức cấp phát IP động?",
+      "correctAnswer": [
+        "DHCP"
+      ],
+      "points": 1
+    },
+    {
+      "id": 6,
+      "type": "SINGLE",
+      "question": "Lệnh nào kiểm tra kết nối tới một máy trong mạng?",
+      "options": [
+        "A. ping",
+        "B. ls",
+        "C. cd",
+        "D. mkdir"
+      ],
+      "correctAnswer": "A",
+      "points": 1
+    },
+    {
+      "id": 7,
+      "type": "SINGLE",
+      "question": "Mạng 192.168.1.0/24 có tối đa bao nhiêu host dùng được?",
+      "options": [
+        "A. 254",
+        "B. 255",
+        "C. 256",
+        "D. 128"
+      ],
+      "correctAnswer": "A",
+      "points": 1.5
+    },
+    {
+      "id": 8,
+      "type": "MULTIPLE",
+      "question": "Chọn TẤT CẢ giao thức thuộc tầng Application.",
+      "options": [
+        "A. HTTP",
+        "B. TCP",
+        "C. DNS",
+        "D. IP"
+      ],
+      "correctAnswer": "AC",
+      "points": 2
+    },
+    {
+      "id": 9,
+      "type": "SINGLE",
+      "question": "DNS mặc định dùng cổng nào?",
+      "options": [
+        "A. 53",
+        "B. 67",
+        "C. 110",
+        "D. 143"
+      ],
+      "correctAnswer": "A",
+      "points": 1
+    },
+    {
+      "id": 10,
+      "type": "TRUE_FALSE",
+      "question": "Địa chỉ 10.0.0.5 là địa chỉ IP công cộng (public).",
+      "correctAnswer": "B",
+      "points": 0.5
+    },
+    {
+      "id": 11,
+      "type": "SHORT",
+      "question": "Cổng mặc định của HTTPS là bao nhiêu?",
+      "correctAnswer": [
+        "443",
+        "cổng 443"
+      ],
+      "points": 1
+    },
+    {
+      "id": 12,
+      "type": "SINGLE",
+      "question": "Subnet mask /26 tương ứng với?",
+      "options": [
+        "A. 255.255.255.0",
+        "B. 255.255.255.128",
+        "C. 255.255.255.192",
+        "D. 255.255.255.224"
+      ],
+      "correctAnswer": "C",
+      "points": 1.5
+    },
+    {
+      "id": 13,
+      "type": "SINGLE",
+      "question": "Từ khóa dùng để kế thừa lớp trong Java?",
+      "options": [
+        "A. implements",
+        "B. extends",
+        "C. inherits",
+        "D. super"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "id": 14,
+      "type": "SINGLE",
+      "question": "Kiểu nào KHÔNG phải kiểu nguyên thủy?",
+      "options": [
+        "A. int",
+        "B. boolean",
+        "C. String",
+        "D. double"
+      ],
+      "correctAnswer": "C",
+      "points": 1
+    },
+    {
+      "id": 15,
+      "type": "SINGLE",
+      "question": "Phương thức bắt đầu chương trình Java là?",
+      "options": [
+        "A. start()",
+        "B. main()",
+        "C. run()",
+        "D. init()"
+      ],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "id": 16,
+      "type": "TRUE_FALSE",
+      "question": "Java phân biệt chữ hoa và chữ thường.",
+      "correctAnswer": "A",
+      "points": 0.5
+    },
+    {
+      "id": 17,
+      "type": "SHORT",
+      "question": "Từ khóa tạo đối tượng mới trong Java?",
+      "correctAnswer": [
+        "new"
+      ],
+      "points": 1
+    },
+    {
+      "id": 18,
+      "type": "SINGLE",
+      "question": "Kết quả của 7 / 2 trong Java (kiểu int)?",
+      "options": [
+        "A. 3",
+        "B. 3.5",
+        "C. 4",
+        "D. Lỗi biên dịch"
+      ],
+      "correctAnswer": "A",
+      "points": 1
+    },
+    {
+      "id": 19,
+      "type": "MULTIPLE",
+      "question": "Chọn TẤT CẢ tính chất của lập trình hướng đối tượng.",
+      "options": [
+        "A. Đóng gói",
+        "B. Kế thừa",
+        "C. Biên dịch",
+        "D. Đa hình"
+      ],
+      "correctAnswer": "ABD",
+      "points": 2
+    },
+    {
+      "id": 20,
+      "type": "SINGLE",
+      "question": "Collection nào không cho phép phần tử trùng?",
+      "options": [
+        "A. ArrayList",
+        "B. LinkedList",
+        "C. HashSet",
+        "D. Vector"
+      ],
+      "correctAnswer": "C",
+      "points": 1
+    }
+  ]
+}
