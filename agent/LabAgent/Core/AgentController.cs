@@ -946,6 +946,9 @@ internal sealed class AgentController : IDisposable
     // ApplyState → Forms (UI thread). Priority: EXAM > LOCKED > BROADCAST > NORMAL.
     // =====================================================================
 
+    /// <summary>v1.22: false – thi không tự đóng ứng dụng khác (docs/04 §3a (1)).</summary>
+    internal const bool ExamClosesOtherApps = false;
+
     private void ApplyForms()
     {
         if (_disposed)
@@ -953,7 +956,9 @@ internal sealed class AgentController : IDisposable
             return;
         }
 
-        _focus.SetExamLockdown(_state.IsKioskModeActive); // v1.8.9: đang thi → đóng mọi ứng dụng khác (UltraViewer, Zalo…)
+        // v1.22: KHÔNG còn đóng ứng dụng khác khi thi – chúng chạy bình thường; sinh viên chuyển sang cửa sổ khác thì Kiosk
+        // báo FOCUS_LOST (1 lần / 10 s) và tự giành lại focus. Chính sách phòng (Chế độ tập trung) vẫn áp dụng như ngoài giờ thi.
+        _focus.SetExamLockdown(ExamClosesOtherApps && _state.IsKioskModeActive);
         UpdateWorkspaceVisibility(); // v1.10: the exercise timer hides during a Kiosk exam
         UpdateChatUi();              // v1.11: chat window closed, hand badge hidden, tray items hidden during a Kiosk exam
         ApplyRemoteIndicator(); // first: hidden before a lock screen is built, never over the Lock / Kiosk

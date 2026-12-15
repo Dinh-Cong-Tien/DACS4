@@ -32,8 +32,12 @@ public interface ExamRepository extends JpaRepository<Exam, Integer> {
 
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query(value = "UPDATE exams SET status = 'ACTIVE', started_at = now() WHERE id = :id AND status = 'DRAFT'", nativeQuery = true)
-    int activate(@Param("id") Integer id);
+    @Query(value = "UPDATE exams SET status = 'ACTIVE', started_at = :at WHERE id = :id AND status = 'DRAFT'", nativeQuery = true)
+    int activateAt(@Param("id") Integer id, @Param("at") java.time.LocalDateTime at);
+
+    /** v1.22: giờ bắt đầu lấy theo đồng hồ của Server (không dùng now() của CSDL – CSDL Neon chạy giờ UTC,
+     *  Server hiểu started_at là giờ địa phương → hạn nộp lệch 7 tiếng → ca thi tự thu bài ngay khi bắt đầu). */
+    default int activate(Integer id) { return activateAt(id, java.time.LocalDateTime.now()); }
 
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
@@ -42,8 +46,10 @@ public interface ExamRepository extends JpaRepository<Exam, Integer> {
 
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query(value = "UPDATE exams SET status = 'FINISHED', ended_at = now() WHERE id = :id AND status = 'ENDING'", nativeQuery = true)
-    int markFinished(@Param("id") Integer id);
+    @Query(value = "UPDATE exams SET status = 'FINISHED', ended_at = :at WHERE id = :id AND status = 'ENDING'", nativeQuery = true)
+    int markFinishedAt(@Param("id") Integer id, @Param("at") java.time.LocalDateTime at);
+
+    default int markFinished(Integer id) { return markFinishedAt(id, java.time.LocalDateTime.now()); }
 
     /** v1.13: ca thi của các phòng bắt đầu trong [from, to] (lọc tiếp theo từng buổi trong bộ nhớ). */
     @Query("select e from Exam e where e.roomId in :rooms and e.startedAt >= :from and e.startedAt <= :to "

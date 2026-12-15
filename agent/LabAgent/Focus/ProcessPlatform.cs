@@ -6,8 +6,13 @@ using LabAgent.Logging;
 
 namespace LabAgent.Focus;
 
-/// <summary>One running process as seen by the focus mode. <see cref="Name"/> is lower case with <c>.exe</c>.</summary>
-public sealed record ProcessEntry(int Pid, string Name, int SessionId);
+/// <summary>
+/// One running process as seen by the focus mode. <see cref="Name"/> is lower case with <c>.exe</c>.
+/// v1.22: <see cref="SystemComponent"/> = a Windows / driver component that merely runs in the user's session (image under
+/// <c>%WINDIR%</c>, Windows Defender, or owned by another account such as SYSTEM) – never closed by the exam lockdown:
+/// the student cannot have started it and killing it fails with ACCESS_DENIED (false "KHÔNG tắt được…" alarms).
+/// </summary>
+public sealed record ProcessEntry(int Pid, string Name, int SessionId, bool SystemComponent = false);
 
 public enum KillStatus
 {
@@ -61,7 +66,8 @@ internal sealed class WindowsProcessPlatform : IProcessPlatform
             {
                 try
                 {
-                    list.Add(new ProcessEntry(p.Id, ToExeName(p.ProcessName), p.SessionId));
+                    string name = ToExeName(p.ProcessName);
+                    list.Add(new ProcessEntry(p.Id, name, p.SessionId, IsSystemComponentCached(p.Id, name)));
                 }
                 catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or NotSupportedException)
                 {
@@ -70,8 +76,127 @@ internal sealed class WindowsProcessPlatform : IProcessPlatform
             }
         }
 
+        lock (_systemCache)
+        {
+            if (_systemCache.Count > list.Count * 2 + 64)
+            {
+                var alive = new HashSet<int>(list.Select(e => e.Pid));
+                foreach (int pid in _systemCache.Keys.Where(k => !alive.Contains(k)).ToList())
+                {
+                    _systemCache.Remove(pid);
+                }
+            }
+        }
+
         return list;
     }
+
+    // ------------------------------------------------------------------ v1.22: Windows / driver components
+
+    private readonly Dictionary<int, (string Name, bool System)> _systemCache = new();
+
+    private static readonly string WindowsDir = NormalizeDir(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+
+    private static readonly string[] SystemDirs =
+    {
+        WindowsDir,
+        NormalizeDir(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Microsoft", "Windows Defender")),
+        NormalizeDir(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Windows Defender")),
+    };
+
+    private static string NormalizeDir(string dir) =>
+        string.IsNullOrEmpty(dir) ? "|none|" : dir.TrimEnd('\\') + "\\";
+
+    private bool IsSystemComponentCached(int pid, string name)
+    {
+        lock (_systemCache)
+        {
+            if (_systemCache.TryGetValue(pid, out var hit) && hit.Name == name)
+            {
+                return hit.System;
+            }
+        }
+
+        bool system = IsSystemComponent(pid);
+        lock (_systemCache)
+        {
+            _systemCache[pid] = (name, system);
+        }
+
+        return system;
+    }
+
+    /// <summary>
+    /// Image under %WINDIR% / Windows Defender, or the process token's user differs from ours (SYSTEM, LOCAL SERVICE…),
+    /// or we may not even query it (protected process). A tool the student started – even "Run as administrator" –
+    /// runs under the student's own account outside those folders and is still closed / reported.
+    /// </summary>
+    private static bool IsSystemComponent(int pid)
+    {
+        IntPtr h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
+        if (h == IntPtr.Zero)
+        {
+            return Marshal.GetLastWin32Error() == ERROR_ACCESS_DENIED;
+        }
+
+        try
+        {
+            var path = new StringBuilder(1024);
+            int size = path.Capacity;
+            if (QueryFullProcessImageName(h, 0, path, ref size))
+            {
+                string image = path.ToString(0, size);
+                foreach (string dir in SystemDirs)
+                {
+                    if (image.StartsWith(dir, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            if (!OpenProcessToken(h, TOKEN_QUERY, out IntPtr token))
+            {
+                return Marshal.GetLastWin32Error() == ERROR_ACCESS_DENIED;
+            }
+
+            try
+            {
+                using var identity = new System.Security.Principal.WindowsIdentity(token);
+                using var me = System.Security.Principal.WindowsIdentity.GetCurrent();
+                return identity.User != null && me.User != null && !identity.User.Equals(me.User);
+            }
+            finally
+            {
+                CloseHandle(token);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug($"Focus: system-component probe of PID {pid} failed: {ex.Message}");
+            return false;
+        }
+        finally
+        {
+            CloseHandle(h);
+        }
+    }
+
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    private const uint TOKEN_QUERY = 0x0008;
+    private const int ERROR_ACCESS_DENIED = 5;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool QueryFullProcessImageName(IntPtr hProcess, int dwFlags, StringBuilder lpExeName, ref int lpdwSize);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr handle);
 
     public IReadOnlyDictionary<int, string> VisibleMainWindows()
     {

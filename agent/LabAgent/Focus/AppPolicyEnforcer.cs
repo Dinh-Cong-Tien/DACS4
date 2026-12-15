@@ -293,7 +293,7 @@ public sealed class AppPolicyEnforcer : IDisposable
             }
 
             bool visible = windows?.ContainsKey(p.Pid) ?? false;
-            bool kill = lockdown ? DecideLockdown(p.Name, p.Pid, _ownPid, _ownName) : Decide(policy, p.Name, visible, p.Pid, _ownPid, _ownName);
+            bool kill = lockdown ? !p.SystemComponent && DecideLockdown(p.Name, p.Pid, _ownPid, _ownName) : Decide(policy, p.Name, visible, p.Pid, _ownPid, _ownName);
             if (kill)
             {
                 targets.Add(p);

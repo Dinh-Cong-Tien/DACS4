@@ -470,6 +470,23 @@ public class FocusModeTests
 
     // =====================================================================
 
+    [Fact]
+    public void ExamLockdown_v122_SkipsWindowsAndDriverComponents_StillClosesStudentApps()
+    {
+        var h = new Harness();
+        h.Platform.Add(901, "unsecapp.exe", Session, system: true);         // WMI (C:\Windows\System32\wbem)
+        h.Platform.Add(902, "rtkauduservice64.exe", Session, system: true); // driver Realtek chạy quyền SYSTEM
+        h.Platform.Add(903, "code.exe", Session);
+        h.Platform.Add(904, "chrome.exe", Session);
+        h.Platform.Outcomes[901] = KillOutcome.Failed("Không đủ quyền (ACCESS_DENIED)");
+        h.Enforcer.SetExamLockdown(true);
+
+        h.Enforcer.Scan();
+
+        Assert.Equal(new[] { 903, 904 }, h.Platform.Killed.OrderBy(x => x).ToArray());
+        Assert.DoesNotContain(h.Reports, r => r.ProcessName is "unsecapp.exe" or "rtkauduservice64.exe");
+    }
+
     private sealed class Harness
     {
         public readonly FakePlatform Platform = new();
@@ -509,7 +526,7 @@ public class FocusModeTests
         public readonly List<int> Killed = new();
         public bool ThrowOnList;
 
-        public void Add(int pid, string name, int session) => _processes.Add(new ProcessEntry(pid, name, session));
+        public void Add(int pid, string name, int session, bool system = false) => _processes.Add(new ProcessEntry(pid, name, session, system));
 
         public IReadOnlyList<ProcessEntry> ListProcesses()
             => ThrowOnList ? throw new InvalidOperationException("boom") : _processes.ToArray();
