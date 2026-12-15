@@ -96,6 +96,16 @@ import type {
 const V1 = '/api/v1';
 
 export const api = {
+  /** v1.22 (docs/03 Mục 7.9): app giảng viên gửi ảnh màn hình máy mình. */
+  uploadMyScreen: (jpeg: ArrayBuffer, host: string) =>
+    http.post(`${V1}/me/screen`, jpeg, { headers: { 'Content-Type': 'image/jpeg', 'X-Client-Host': host }, timeout: 15_000 }).then(() => undefined),
+  /** v1.22: ảnh màn hình mới nhất của tài khoản (ADMIN); capturedAt / host từ header. */
+  userScreen: (id: number) =>
+    http.get<Blob>(`${V1}/users/${id}/screen`, { responseType: 'blob', timeout: 15_000 }).then((r) => ({
+      blob: r.data,
+      capturedAt: (r.headers['x-captured-at'] as string | undefined) ?? null,
+      host: (r.headers['x-client-host'] as string | undefined) ?? null,
+    })),
   login: (username: string, password: string) =>
     http.post<LoginResponse>(`${V1}/auth/login`, { username, password }).then((r) => r.data),
   me: () => http.get<MeResponse>(`${V1}/auth/me`).then((r) => r.data),

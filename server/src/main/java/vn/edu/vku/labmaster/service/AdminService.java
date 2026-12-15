@@ -112,6 +112,21 @@ public class AdminService {
 
     // ------------------------------------------------------------------ users
 
+    private PresenceService presence;
+
+    private StaffScreenService staffScreens;
+
+    /** v1.22: xóa tài khoản → bỏ ảnh màn hình đã lưu. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setStaffScreenService(StaffScreenService staffScreens) {
+        this.staffScreens = staffScreens;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPresenceService(PresenceService presence) {
+        this.presence = presence;
+    }
+
     public List<UserDto> users() {
         Map<Integer, List<Integer>> byUser = access.roomIdsByUser();
         Map<Integer, java.time.LocalDateTime> lastLogin = new java.util.HashMap<>();
@@ -125,7 +140,8 @@ public class AdminService {
                 .map(u -> {
                     UserDto d = toDto(u, byUser.getOrDefault(u.getId(), List.of()));
                     boolean must = pwPolicy != null && pwPolicy.required(u, pending);
-                    return new UserDto(d.id(), d.username(), d.fullName(), d.role(), d.createdAt(), d.roomIds(), lastLogin.get(u.getId()), must);
+                    return new UserDto(d.id(), d.username(), d.fullName(), d.role(), d.createdAt(), d.roomIds(), lastLogin.get(u.getId()), must,
+                            presence == null ? null : presence.of(u.getId()));
                 }).toList();
     }
 
@@ -215,6 +231,7 @@ public class AdminService {
                     "Tài khoản đã có dữ liệu (" + vn.edu.vku.labmaster.service.Terms.current().exam() + " / nhật ký) nên không xóa được – hãy đặt lại mật khẩu để vô hiệu hóa");
         }
         access.invalidate(id, "DELETE_USER " + u.getUsername()); // phiên STOMP đang mở mất mọi frame ngay
+        if (staffScreens != null) staffScreens.forget(id); // v1.22
         audit.log(actor.id(), null, "DELETE_USER", u.getUsername());
     }
 

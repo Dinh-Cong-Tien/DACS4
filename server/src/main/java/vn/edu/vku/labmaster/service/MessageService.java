@@ -31,6 +31,9 @@ import java.util.stream.Collectors;
  * v1.11 – Tin nhắn 2 chiều (docs/03 Mục 16, docs/05 Mục 11). Lưu tin TEACHER (1 dòng / máy đã gửi được, cùng
  * message_id) và tin STUDENT (0x0037), "Đã hiểu" (MESSAGE_ACK → read_at), giảng viên đánh dấu đã đọc, và thống kê
  * {@code communication} của báo cáo buổi. Sự kiện realtime: /topic/rooms/{roomId}/messages ({@code NEW} / {@code READ}).
+ * <p>v1.22 – hai hội thoại tách biệt theo {@code audience}: TEACHER (người dùng ↔ giảng viên; sự kiện gắn header phòng → giảng
+ * viên được phân công, quản trị viên bị {@code RoomOutboundInterceptor} lọc bỏ) và ADMIN (người dùng ↔ quản trị viên; sự kiện
+ * không gắn header phòng → chỉ quản trị viên nhận).
  */
 @Service
 public class MessageService {
@@ -91,6 +94,12 @@ public class MessageService {
      */
     public void recordTeacher(String messageId, Collection<Computer> recipients, Integer senderUserId, String senderName,
                               String level, String body, String replyTo) {
+        recordTeacher(messageId, recipients, senderUserId, senderName, level, body, replyTo, ChatMessage.AUDIENCE_TEACHER);
+    }
+
+    /** v1.22: như trên, {@code audience} = ADMIN khi người gửi là quản trị viên (hội thoại riêng với quản trị viên). */
+    public void recordTeacher(String messageId, Collection<Computer> recipients, Integer senderUserId, String senderName,
+                              String level, String body, String replyTo, String audience) {
         if (recipients == null || recipients.isEmpty() || body == null) return;
         LocalDateTime at = now();
         Map<Integer, Integer> sessionByRoom = new HashMap<>();
@@ -105,6 +114,7 @@ public class MessageService {
                 m.setSenderUserId(senderUserId);
                 m.setSenderName(clip(senderName, 100));
                 m.setLevel(level == null ? "INFO" : level);
+                m.setAudience(audience);
                 ChatMessage saved = messages.save(m);
                 publishNew(saved, c.getComputerName());
             } catch (Exception e) {
@@ -121,7 +131,7 @@ public class MessageService {
         LocalDateTime at = now();
         rows.forEach(r -> r.setReadAt(at));
         messages.saveAll(rows);
-        publishRead(rows.get(0).getRoomId(), computerId, rows.stream().map(ChatMessage::getId).toList());
+        publishRead(rows.get(0).getRoomId(), computerId, rows.stream().map(ChatMessage::getId).toList(), rows.get(0).getAudience());
     }
 
     // ------------------------------------------------------------------ máy → giảng viên
@@ -149,6 +159,7 @@ public class MessageService {
         StudentIdentity.Who who = identity.resolve(sid, c, textOrNull(n, "studentCode"), textOrNull(n, "studentName"));
         ChatMessage m = new ChatMessage(c.getRoomId(), cid, sid, ChatMessage.STUDENT, clip(text, MAX_BODY), now());
         m.setReplyTo(validId(textOrNull(n, "replyTo")));
+        m.setAudience(audienceOf(textOrNull(n, "to"))); // v1.22: "ADMIN" = nhắn quản trị viên, khác/thiếu = giảng viên
         m.setStudentCode(who.code());
         m.setStudentName(who.name());
         ChatMessage saved = messages.save(m);
@@ -161,8 +172,14 @@ public class MessageService {
 
     /** 16.1: {@code limit} (1–500) tin mới nhất trước mốc {@code before}, trả cũ → mới. */
     public List<MessageDto> list(Integer roomId, Integer computerId, Integer sessionId, Long before, Integer limit) {
+        return list(roomId, computerId, sessionId, before, limit, ChatMessage.AUDIENCE_TEACHER);
+    }
+
+    /** v1.22: chỉ tin của hội thoại {@code audience} (TEACHER / ADMIN). */
+    public List<MessageDto> list(Integer roomId, Integer computerId, Integer sessionId, Long before, Integer limit, String audience) {
         int lim = limit == null ? DEFAULT_LIMIT : Math.max(1, Math.min(limit, MAX_LIMIT));
-        List<ChatMessage> page = new ArrayList<>(messages.findPage(roomId, computerId, sessionId, before, PageRequest.of(0, lim)));
+        List<ChatMessage> page = new ArrayList<>(messages.findPage(roomId, computerId, sessionId, before, audienceOf(audience),
+                PageRequest.of(0, lim)));
         Collections.reverse(page);
         Map<Integer, String> names = new HashMap<>();
         Set<Integer> ids = page.stream().map(ChatMessage::getComputerId).collect(Collectors.toSet());
@@ -172,16 +189,22 @@ public class MessageService {
 
     /** 16.2: đánh dấu đã đọc mọi tin STUDENT chưa đọc (của máy / cả phòng) → READ (1 sự kiện / máy). @return số dòng. */
     public int markRead(Integer roomId, Integer computerId) {
+        return markRead(roomId, computerId, ChatMessage.AUDIENCE_TEACHER);
+    }
+
+    /** v1.22: chỉ tin của hội thoại {@code audience} – giảng viên đọc không làm tin gửi quản trị viên thành "đã đọc" và ngược lại. */
+    public int markRead(Integer roomId, Integer computerId, String audience) {
+        String aud = audienceOf(audience);
         List<ChatMessage> rows = computerId == null
-                ? messages.findByRoomIdAndDirectionAndReadAtIsNull(roomId, ChatMessage.STUDENT)
-                : messages.findByRoomIdAndComputerIdAndDirectionAndReadAtIsNull(roomId, computerId, ChatMessage.STUDENT);
+                ? messages.findByRoomIdAndDirectionAndAudienceAndReadAtIsNull(roomId, ChatMessage.STUDENT, aud)
+                : messages.findByRoomIdAndComputerIdAndDirectionAndAudienceAndReadAtIsNull(roomId, computerId, ChatMessage.STUDENT, aud);
         if (rows.isEmpty()) return 0;
         LocalDateTime at = now();
         rows.forEach(r -> r.setReadAt(at));
         messages.saveAll(rows);
         Map<Integer, List<Long>> byComputer = new TreeMap<>();
         for (ChatMessage r : rows) byComputer.computeIfAbsent(r.getComputerId(), k -> new ArrayList<>()).add(r.getId());
-        byComputer.forEach((cid, ids) -> publishRead(roomId, cid, ids));
+        byComputer.forEach((cid, ids) -> publishRead(roomId, cid, ids, aud));
         return rows.size();
     }
 
@@ -215,22 +238,32 @@ public class MessageService {
     static MessageDto toDto(ChatMessage m, String computerName) {
         return new MessageDto(m.getId(), m.getRoomId(), m.getComputerId(), computerName, m.getSessionId(), m.getDirection(),
                 m.getMessageId(), m.getReplyTo(), m.getSenderName(), m.getStudentCode(), m.getStudentName(), m.getLevel(),
-                m.getBody(), m.getReadAt(), m.getCreatedAt());
+                m.getBody(), m.getReadAt(), m.getCreatedAt(), m.getAudience());
+    }
+
+    /** v1.22: "ADMIN" → ADMIN, mọi giá trị khác (kể cả null) → TEACHER. */
+    public static String audienceOf(String s) {
+        return s != null && ChatMessage.AUDIENCE_ADMIN.equalsIgnoreCase(s.strip()) ? ChatMessage.AUDIENCE_ADMIN : ChatMessage.AUDIENCE_TEACHER;
+    }
+
+    /** v1.22: hội thoại ADMIN → không gắn header phòng (chỉ quản trị viên nhận); TEACHER → header phòng (giảng viên phòng đó). */
+    private void publish(Integer roomId, String audience, Object ev) {
+        publisher.send(topic(roomId), ChatMessage.AUDIENCE_ADMIN.equals(audience) ? null : roomId, ev);
     }
 
     private void publishNew(ChatMessage m, String computerName) {
         Map<String, Object> ev = new LinkedHashMap<>();
         ev.put("event", "NEW");
         ev.put("message", toDto(m, computerName));
-        publisher.send(topic(m.getRoomId()), m.getRoomId(), ev);
+        publish(m.getRoomId(), m.getAudience(), ev);
     }
 
-    private void publishRead(Integer roomId, Integer computerId, List<Long> ids) {
+    private void publishRead(Integer roomId, Integer computerId, List<Long> ids, String audience) {
         Map<String, Object> ev = new LinkedHashMap<>();
         ev.put("event", "READ");
         ev.put("computerId", computerId);
         ev.put("ids", ids);
-        publisher.send(topic(roomId), roomId, ev);
+        publish(roomId, audience, ev);
     }
 
     static String topic(Integer roomId) {

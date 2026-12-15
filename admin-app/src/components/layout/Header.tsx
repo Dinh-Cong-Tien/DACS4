@@ -362,9 +362,19 @@ export function Header() {
           Lệnh nhanh
           <kbd className="rounded border border-line px-1 font-mono text-xs">Ctrl K</kbd>
         </button>
+        {/* v1.22: minh bạch – app giảng viên đang gửi ảnh màn hình cho quản trị viên (chỉ trong Electron) */}
+        {!admin && typeof window !== 'undefined' && window.labmaster?.captureStaffScreen && (
+          <span
+            className="hidden items-center gap-1 rounded-full px-2 py-1 text-xs text-muted lg:inline-flex"
+            title="Khi bạn đăng nhập trên máy tính, quản trị viên có thể xem màn hình máy này (ảnh cập nhật mỗi 5 giây)."
+          >
+            <Monitor className="h-3.5 w-3.5" aria-hidden />
+            QTV xem được màn hình
+          </span>
+        )}
         <ConnectionPill />
         <ThemeMenu />
-        {!admin && <MessagesButton />}
+        <MessagesButton />
         <AlertBell />
         <UserMenu />
       </div>

@@ -26,6 +26,8 @@ declare global {
     /** v1.8.1: cập nhật IP các máy nhận (máy khác mạng được gửi thẳng) mà không mở lại socket. */
     broadcastSetTargets?(targets: string[]): Promise<number | void>;
     appVersion(): Promise<string>;
+    /** v1.22: ảnh màn hình chính (JPEG 1280×720) + tên máy – app giảng viên gửi cho quản trị viên. Bản cũ không có. */
+    captureStaffScreen?(): Promise<{ jpeg: ArrayBuffer; host: string } | null>;
     /** v1.12 (IPC `labmaster:clipboard-read-text`): văn bản trong clipboard máy giảng viên, cắt ở 65 536 ký tự. Bản cũ không có. */
     clipboardReadText?(): Promise<{ text: string; truncated: boolean }>;
     /** v1.12 (IPC `labmaster:clipboard-write-text`): ghi văn bản vào clipboard máy giảng viên (≤ 65 536 ký tự). */

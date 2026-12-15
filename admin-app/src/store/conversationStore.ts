@@ -223,17 +223,23 @@ function onHandEvent(e: HandEvent) {
   }
 }
 
-/** Gắn trong AppShell: nạp hàng chờ + tin gần đây của phòng, đăng ký 2 topic v1.11, tải lại mỗi lần kết nối lại. */
-export function useConversationFeed(roomId: number | null) {
+/**
+ * Gắn trong AppShell: nạp hàng chờ + tin gần đây của phòng, đăng ký 2 topic v1.11, tải lại mỗi lần kết nối lại.
+ * v1.22: `withHands = false` (quản trị viên) → chỉ hội thoại riêng của quản trị viên (Server lọc), không có hàng chờ giơ tay.
+ */
+export function useConversationFeed(roomId: number | null, withHands = true) {
   useEffect(() => {
     set({ roomId, messages: [], hands: [], unread: {}, unreadTotal: 0, drawerComputerId: null, unsupported: false });
     if (roomId == null) return;
     let cancelled = false;
     const u1 = realtime.subscribe(`/topic/rooms/${roomId}/messages`, onMessageEvent);
-    const u2 = realtime.subscribe(`/topic/rooms/${roomId}/hands`, onHandEvent);
+    const u2 = withHands ? realtime.subscribe(`/topic/rooms/${roomId}/hands`, onHandEvent) : () => {};
     const load = async () => {
       try {
-        const [hands, messages] = await Promise.all([api.roomHands(roomId), api.roomMessages(roomId, { limit: 300 })]);
+        const [hands, messages] = await Promise.all([
+          withHands ? api.roomHands(roomId) : Promise.resolve([] as RaisedHand[]),
+          api.roomMessages(roomId, { limit: 300 }),
+        ]);
         if (cancelled) return;
         set({ hands: orderHands(hands), unsupported: false });
         setMessages(mergeMessages(get().messages, messages));
@@ -249,5 +255,5 @@ export function useConversationFeed(roomId: number | null) {
       u2();
       off();
     };
-  }, [roomId]);
+  }, [roomId, withHands]);
 }

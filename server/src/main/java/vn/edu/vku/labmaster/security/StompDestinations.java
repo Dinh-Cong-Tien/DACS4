@@ -24,7 +24,8 @@ public final class StompDestinations {
      */
     public static final Set<String> GLOBAL_TOPICS = Set.of(
             "/topic/computers/status", "/topic/computers/metrics", "/topic/alerts", "/topic/broadcast",
-            "/topic/app-blocks", "/topic/schedules", "/topic/computers/events");
+            "/topic/app-blocks", "/topic/schedules", "/topic/computers/events",
+            "/topic/presence"); // v1.21: không gắn header phòng → chỉ ADMIN nhận
 
     /**
      * Topic theo phòng: thumbnails (v1.2); v1.6: layout (sơ đồ), session (buổi học), app-policy (chế độ tập trung);

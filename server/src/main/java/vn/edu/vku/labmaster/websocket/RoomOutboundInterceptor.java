@@ -56,13 +56,23 @@ public class RoomOutboundInterceptor implements ChannelInterceptor {
             log.debug("Bỏ frame {} cho session {}: không rõ user / user đã bị xóa", destination(h), sessionId);
             return false;
         }
-        if (a.admin()) return true;
-        Integer roomId = StompDestinations.parseRoomHeader(roomHeader(h));
+        String roomHdr = roomHeader(h);
+        // v1.22: tin nhắn có header phòng = hội thoại người dùng ↔ GIẢNG VIÊN → quản trị viên không nhận (hội thoại của quản
+        // trị viên được gửi KHÔNG có header phòng → chỉ quản trị viên nhận, giảng viên bị lọc ở dưới).
+        if (a.admin()) return !(roomHdr != null && isRoomMessages(destination(h)));
+        Integer roomId = StompDestinations.parseRoomHeader(roomHdr);
         if (roomId == null) {
             log.debug("Bỏ frame {} thiếu header phòng cho user {}", destination(h), userId);
             return false;
         }
         return a.canAccess(roomId);
+    }
+
+    private static final java.util.regex.Pattern ROOM_MESSAGES = java.util.regex.Pattern.compile("^/topic/rooms/\\d+/messages$");
+
+    /** v1.22: /topic/rooms/{roomId}/messages (tin nhắn 2 chiều). */
+    public static boolean isRoomMessages(String destination) {
+        return destination != null && ROOM_MESSAGES.matcher(destination).matches();
     }
 
     private static String destination(Map<String, Object> h) {

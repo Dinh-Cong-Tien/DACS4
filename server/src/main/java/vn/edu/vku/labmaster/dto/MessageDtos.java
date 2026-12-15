@@ -6,10 +6,11 @@ import java.time.LocalDateTime;
 public final class MessageDtos {
     private MessageDtos() {}
 
-    /** 16.1 – 1 dòng bảng messages. */
+    /** 16.1 – 1 dòng bảng messages. v1.22 {@code audience}: TEACHER (hội thoại với giảng viên) / ADMIN (với quản trị viên). */
     public record MessageDto(Long id, Integer roomId, Integer computerId, String computerName, Integer sessionId,
                              String direction, String messageId, String replyTo, String senderName, String studentCode,
-                             String studentName, String level, String body, LocalDateTime readAt, LocalDateTime createdAt) {}
+                             String studentName, String level, String body, LocalDateTime readAt, LocalDateTime createdAt,
+                             String audience) {}
 
     /** 16.2 – {"computerId":12} hoặc {} = cả phòng. */
     public record MarkReadRequest(Integer computerId) {}

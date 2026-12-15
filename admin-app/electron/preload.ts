@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('labmaster', {
   broadcastPrepare: () => ipcRenderer.invoke('labmaster:broadcast-prepare'),
   broadcastSetTargets: (targets: string[]) => ipcRenderer.invoke('labmaster:broadcast-targets', targets),
   appVersion: () => ipcRenderer.invoke('labmaster:app-version'),
+  captureStaffScreen: () => ipcRenderer.invoke('labmaster:capture-staff-screen'), // v1.22
   /** v1.12: clipboard văn bản của máy này (≤ 65 536 ký tự) – cửa sổ Điều khiển. */
   clipboardReadText: () => ipcRenderer.invoke('labmaster:clipboard-read-text'),
   clipboardWriteText: (text: string) => ipcRenderer.invoke('labmaster:clipboard-write-text', text),

@@ -29,7 +29,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        registry.addEndpoint("/ws-lab").setAllowedOriginPatterns("*");
+        registry.addEndpoint("/ws-lab").setAllowedOriginPatterns("*")
+                .addInterceptors(new vn.edu.vku.labmaster.websocket.ClientInfoHandshakeInterceptor()); // v1.21: User-Agent → loại thiết bị
     }
 
     @Override

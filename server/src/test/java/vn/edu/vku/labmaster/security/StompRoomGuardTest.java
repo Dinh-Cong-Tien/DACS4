@@ -118,9 +118,13 @@ class StompRoomGuardTest {
     RoomOutboundInterceptor outbound = new RoomOutboundInterceptor(access, sessions);
 
     private static Message<byte[]> out(SimpMessageType type, String session, String roomHeader, String... extra) {
+        return outTo("/topic/computers/status", type, session, roomHeader, extra);
+    }
+
+    private static Message<byte[]> outTo(String dest, SimpMessageType type, String session, String roomHeader, String... extra) {
         SimpMessageHeaderAccessor acc = SimpMessageHeaderAccessor.create(type);
         acc.setSessionId(session);
-        acc.setDestination("/topic/computers/status");
+        acc.setDestination(dest);
         if (roomHeader != null) acc.addNativeHeader(ComputerStatusPublisher.ROOM_HEADER, roomHeader);
         for (String e : extra) acc.addNativeHeader(ComputerStatusPublisher.ROOM_HEADER, e);
         return MessageBuilder.createMessage(new byte[0], acc.getMessageHeaders());
@@ -153,5 +157,24 @@ class StompRoomGuardTest {
 
         sessions.remove("t"); // DISCONNECT → không còn frame nào
         assertThat(outbound.preSend(out(SimpMessageType.MESSAGE, "t", "1"), null)).isNull();
+    }
+
+    @Test
+    void outbound_v122_messages_teacherAndAdminConversationsSeparated() {
+        sessions.put("t", 2);
+        sessions.put("adm", 1);
+        when(access.access(2)).thenReturn(new RoomAccessService.Access(true, false, Set.of(1), Long.MAX_VALUE));
+        when(access.access(1)).thenReturn(new RoomAccessService.Access(true, true, Set.of(), Long.MAX_VALUE));
+        String dest = "/topic/rooms/1/messages";
+        // hội thoại với giảng viên (có header phòng): giảng viên phòng 1 nhận, quản trị viên KHÔNG
+        assertThat(outbound.preSend(outTo(dest, SimpMessageType.MESSAGE, "t", "1"), null)).isNotNull();
+        assertThat(outbound.preSend(outTo(dest, SimpMessageType.MESSAGE, "adm", "1"), null)).isNull();
+        // hội thoại với quản trị viên (không header): chỉ quản trị viên
+        assertThat(outbound.preSend(outTo(dest, SimpMessageType.MESSAGE, "adm", null), null)).isNotNull();
+        assertThat(outbound.preSend(outTo(dest, SimpMessageType.MESSAGE, "t", null), null)).isNull();
+        // topic khác của phòng (giơ tay) không đổi: quản trị viên vẫn nhận
+        assertThat(outbound.preSend(outTo("/topic/rooms/1/hands", SimpMessageType.MESSAGE, "adm", "1"), null)).isNotNull();
+        assertThat(RoomOutboundInterceptor.isRoomMessages("/topic/rooms/12/messages")).isTrue();
+        assertThat(RoomOutboundInterceptor.isRoomMessages("/topic/rooms/12/messages/x")).isFalse();
     }
 }

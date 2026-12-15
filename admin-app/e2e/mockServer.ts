@@ -182,9 +182,9 @@ export async function installMock(
       );
     if (p === '/users')
       return json(route, [
-        { id: 1, username: 'admin', fullName: 'Quản trị viên IT', role: 'ROLE_ADMIN', createdAt: iso(50000), roomIds: [1], lastLoginAt: iso(1), mustChangePassword: true },
-        { id: 2, username: 'teacher', fullName: 'Giảng viên Thực hành', role: 'ROLE_TEACHER', createdAt: iso(50000), roomIds: [1], lastLoginAt: iso(300), mustChangePassword: true },
-        { id: 3, username: 'gv.nam', fullName: 'Nguyễn Văn Nam (K22)', role: 'ROLE_TEACHER', createdAt: iso(40000), roomIds: [1], lastLoginAt: null, mustChangePassword: false },
+        { id: 1, username: 'admin', fullName: 'Quản trị viên IT', role: 'ROLE_ADMIN', createdAt: iso(50000), roomIds: [1], lastLoginAt: iso(1), mustChangePassword: true, presence: { userId: 1, online: true, desktopSessions: 1, mobileSessions: 0, onlineSince: iso(1), lastSeenAt: null } },
+        { id: 2, username: 'teacher', fullName: 'Giảng viên Thực hành', role: 'ROLE_TEACHER', createdAt: iso(50000), roomIds: [1], lastLoginAt: iso(300), mustChangePassword: true, presence: { userId: 2, online: true, desktopSessions: 0, mobileSessions: 1, onlineSince: iso(12), lastSeenAt: null } },
+        { id: 3, username: 'gv.nam', fullName: 'Nguyễn Văn Nam (K22)', role: 'ROLE_TEACHER', createdAt: iso(40000), roomIds: [1], lastLoginAt: null, mustChangePassword: false, presence: { userId: 3, online: false, desktopSessions: 0, mobileSessions: 0, onlineSince: null, lastSeenAt: null } },
       ]);
     if (p === '/alert-rules') return json(route, []);
     if (p.startsWith('/rooms/1/app-policy')) return json(route, { roomId: 1, mode: 'OFF', processes: [], message: null, exceptions: [] });

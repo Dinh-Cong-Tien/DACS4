@@ -94,7 +94,7 @@ export const useBroadcast = create<BroadcastState>(() => ({
   startedAt: null,
   fps: 0,
   kbps: 0,
-  quality: 0.75,
+  quality: 0.8,
   lastFrameKb: 0,
   skipped: 0,
   dispatched: 0,
@@ -119,18 +119,18 @@ let pausedFrame: ArrayBuffer | null = null;
 let pausedSentAt = 0;
 export const PAUSE_BANNER = () => `${getTerms().Manager} đang tạm dừng trình chiếu – vui lòng chờ`;
 
-/** v1.8.3: khung phát Full HD 1920×1080, tối đa 20 khung/giây (trước 1280×720, 10 fps). */
+/** v1.22: khung phát Full HD 1920×1080, tối đa 30 khung/giây (v1.8.3: 20 fps; trước 1280×720, 10 fps). */
 export const BC_W = 1920;
 export const BC_H = 1080;
-export const BC_FPS = 20;
+export const BC_FPS = 30;
 // Ngân sách tính theo byte THẬT trên dây (header + parity FEC) → ≤ ~21 Mbps (v1.8.5; v1.8.3: 12,6; trước 4,6 Mbps). Màn hình đứng yên
 // gần như không tốn (bộ phát hiện thay đổi bỏ khung trùng); chỉ khi màn hình đổi liên tục mới chạm ngân sách.
-const BUDGET_BYTES_PER_SEC = 2560 * 1024;
+const BUDGET_BYTES_PER_SEC = 3584 * 1024; // v1.22: ~30 Mbps (trước 2,5 MB/s) – AIMD tự hạ nếu máy nhận báo mất gói
 /**
  * v1.8.5: có máy KHÁC MẠNG (gửi thẳng qua Tailscale / Internet – UDP không tự giảm tốc như TCP, gửi quá đường truyền là
  * mất gói, mất khung) → ngân sách ~8 Mbps. Chất lượng vẫn ≥ 0.6 nên chữ vẫn nét, chỉ giảm fps khi màn hình đổi nhiều.
  */
-const REMOTE_BUDGET_BYTES_PER_SEC = 1024 * 1024;
+const REMOTE_BUDGET_BYTES_PER_SEC = 2048 * 1024; // v1.22: ~16 Mbps (trước 1 MB/s → chỉ 5–10 khung/giây Full HD)
 /** Số máy đang được gửi thẳng (main process trả về khi bắt đầu / đồng bộ danh sách máy). */
 let remoteTargets = 0;
 /** v1.8.8: trần theo loại mạng (LAN / có máy khác mạng). */
@@ -143,7 +143,9 @@ const budget = () => Math.min(maxBudget(), rate.budget);
 const setRemote = (n: number | void) => {
   remoteTargets = typeof n === 'number' ? n : 0;
 };
-/** Chất lượng JPEG thích ứng 0.6–0.85 (v1.8.5: chữ phải nét) giữ khung ≈ 100–200 KB; màn hình đổi liên tục thì giảm fps, không giảm độ nét. */
+/** Chất lượng JPEG thích ứng 0.7–0.9 (v1.22; v1.8.5: 0.6–0.85 – chữ phải nét) giữ khung ≈ 100–200 KB; màn hình đổi liên tục thì giảm fps, không giảm độ nét. */
+const Q_MIN = 0.7;
+const Q_MAX = 0.9;
 const FRAME_HIGH = 200 * 1024;
 const FRAME_LOW = 100 * 1024;
 const detector = new FrameChangeDetector();
@@ -482,11 +484,11 @@ function startFrameLoop(src: FrameSource) {
     const t = performance.now();
     sent = sent.filter((s) => t - s.t < 1000);
     const wire = wireBytes(buf.byteLength);
-    // Chất lượng thích ứng (1080p, v1.8.5): > 200KB giảm 0.05 (≥ 0.6); < 100KB tăng 0.05 (≤ 0.85).
+    // Chất lượng thích ứng (1080p, v1.22): > 200KB giảm 0.05 (≥ 0.7); < 100KB tăng 0.05 (≤ 0.9).
     // v1.19: tính cả khi khung bị bỏ vì ngân sách → khung sau nhỏ lại (trước đây chỉ khung ĐÃ gửi mới hạ chất lượng)
     let nq = q;
-    if (buf.byteLength > FRAME_HIGH) nq = Math.max(0.6, q - 0.05);
-    else if (buf.byteLength < FRAME_LOW) nq = Math.min(0.85, q + 0.05);
+    if (buf.byteLength > FRAME_HIGH) nq = Math.max(Q_MIN, q - 0.05);
+    else if (buf.byteLength < FRAME_LOW) nq = Math.min(Q_MAX, q + 0.05);
     set({ quality: Math.round(nq * 100) / 100, lastFrameKb: Math.round(buf.byteLength / 102.4) / 10 });
     if (!admitFrame(sent.reduce((a, s) => a + s.bytes, 0), 0, wire, budget())) return false;
     deliveredSeq = seq;
@@ -636,7 +638,7 @@ export async function startBroadcast(roomId: number, targets: number[] | null = 
       dispatched: r.dispatched,
       group: r.group,
       port: r.port,
-      quality: 0.75,
+      quality: 0.8,
       ...captureState(cap),
     });
     if (cap) lastCapture = cap;

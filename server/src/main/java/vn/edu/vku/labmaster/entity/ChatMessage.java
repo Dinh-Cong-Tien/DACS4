@@ -9,12 +9,19 @@ import java.time.temporal.ChronoUnit;
  * Tin nhắn 2 chiều (v1.11 – bảng messages, docs/03 Mục 16). 1 dòng / (tin, máy): tin TEACHER gửi N máy = N dòng cùng
  * {@code message_id}; tin STUDENT có {@code reply_to} = messageId đang trả lời. {@code read_at}: TEACHER = máy bấm
  * "Đã hiểu", STUDENT = giảng viên đã đọc. Không quan hệ JPA, chỉ cột id. Tên lớp tránh trùng {@code Message} của Spring.
+ * <p>v1.22 {@code audience}: hội thoại thuộc phía nào – {@link #AUDIENCE_TEACHER} (người dùng ↔ giảng viên) hay
+ * {@link #AUDIENCE_ADMIN} (người dùng ↔ quản trị viên). Hai hội thoại tách biệt: giảng viên chỉ thấy TEACHER, quản trị viên
+ * chỉ thấy ADMIN.
  */
 @Entity
 @Table(name = "messages")
 public class ChatMessage {
     public static final String TEACHER = "TEACHER";
     public static final String STUDENT = "STUDENT";
+    /** v1.22 – hội thoại với giảng viên (mặc định, gồm mọi tin trước v1.22). */
+    public static final String AUDIENCE_TEACHER = "TEACHER";
+    /** v1.22 – hội thoại với quản trị viên. */
+    public static final String AUDIENCE_ADMIN = "ADMIN";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -56,6 +63,9 @@ public class ChatMessage {
     @Column(nullable = false, length = 500)
     private String body;
 
+    @Column(nullable = false, length = 8)
+    private String audience = AUDIENCE_TEACHER;
+
     @Column(name = "read_at")
     private LocalDateTime readAt;
 
@@ -95,6 +105,9 @@ public class ChatMessage {
     public void setStudentCode(String studentCode) { this.studentCode = studentCode; }
     public String getStudentName() { return studentName; }
     public void setStudentName(String studentName) { this.studentName = studentName; }
+    public String getAudience() { return audience; }
+    public void setAudience(String audience) { this.audience = AUDIENCE_ADMIN.equals(audience) ? AUDIENCE_ADMIN : AUDIENCE_TEACHER; }
+    public boolean isAdminAudience() { return AUDIENCE_ADMIN.equals(audience); }
     public String getLevel() { return level; }
     public void setLevel(String level) { this.level = level; }
     public String getBody() { return body; }

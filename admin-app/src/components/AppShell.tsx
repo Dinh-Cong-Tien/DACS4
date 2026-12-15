@@ -20,6 +20,7 @@ import { setTerms } from '../store/termsStore';
 import { onWakeStatus } from '../store/wakeTrackerStore';
 import { useRoomExtrasFeed } from '../store/roomExtrasStore';
 import { useConversationFeed } from '../store/conversationStore';
+import { useStaffScreenUpload } from '../store/staffScreen';
 import { MessagesDrawer } from './Conversation';
 import { AlertStack } from './AlertPopup';
 import { ClassroomActionHost } from './ClassroomActionDialogs';
@@ -215,8 +216,11 @@ export default function AppShell() {
   // v1.6: chế độ tập trung (F5) + buổi học (F4) của phòng đang xem – sống ở mọi trang (badge, banner).
   useRoomExtrasFeed(roomsLoaded ? roomId : null);
   // v1.11: tin nhắn 2 chiều & giơ tay của phòng đang xem (thẻ máy, nút Tin nhắn, bảng Cần hỗ trợ).
-  // Hội thoại / giơ tay là việc giảng dạy → ADMIN không nạp (không chuông, không thông báo "Trả lời").
-  useConversationFeed(roomsLoaded && !admin ? roomId : null);
+  // v1.22: tin nhắn tách theo người nhận – ADMIN có hội thoại RIÊNG với máy (Server chỉ trả tin của quản trị viên);
+  // giơ tay vẫn là việc giảng dạy → ADMIN không nạp hàng chờ.
+  useConversationFeed(roomsLoaded ? roomId : null, !admin);
+  // v1.22: app giảng viên gửi ảnh màn hình máy mình cho quản trị viên (không cần LabAgent) – docs/03 Mục 7.9
+  useStaffScreenUpload(!admin);
 
   return (
     <div className="flex h-full">
@@ -233,7 +237,7 @@ export default function AppShell() {
       <ClassroomActionHost />
       <ChangePasswordDialog open={mustChangePassword} forced onClose={() => {}} />
       {!mustChangePassword && <CommandPalette />}
-      {!admin && <MessagesDrawer />}
+      <MessagesDrawer />
       {/* v1.7: bảng theo dõi góc dưới trái (bật máy, đã xem tin nhắn) */}
       <div className="pointer-events-none fixed bottom-5 left-5 z-[55] flex flex-col gap-2.5">
         <WakeTracker />

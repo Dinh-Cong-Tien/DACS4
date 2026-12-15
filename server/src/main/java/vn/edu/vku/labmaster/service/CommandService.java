@@ -216,6 +216,7 @@ public class CommandService {
             p.put("durationSeconds", duration);
             p.put("messageId", messageId);
             p.put("level", level);
+            if (user.isAdmin()) p.put("audience", vn.edu.vku.labmaster.entity.ChatMessage.AUDIENCE_ADMIN); // v1.22: hội thoại với quản trị viên
             payload = vn.edu.vku.labmaster.tcp.Json.bytes(p);
         } else if (opcode == Opcode.LOCK_MACHINE) {
             payload = vn.edu.vku.labmaster.tcp.Json.bytes(lockPayload(message, from, lockMinutes == null ? null : lockMinutes * 60));
@@ -287,7 +288,9 @@ public class CommandService {
             Set<Integer> sentIds = new HashSet<>(dispatched);
             List<Computer> recipients = targets.stream().filter(t -> sentIds.contains(t.getId())).toList();
             try {
-                messages.recordTeacher(messageId, recipients, user.id(), from, level, message, replyTo);
+                messages.recordTeacher(messageId, recipients, user.id(), from, level, message, replyTo,
+                        user.isAdmin() ? vn.edu.vku.labmaster.entity.ChatMessage.AUDIENCE_ADMIN
+                                : vn.edu.vku.labmaster.entity.ChatMessage.AUDIENCE_TEACHER); // v1.22
             } catch (Exception e) {
                 log.warn("Không lưu được tin nhắn {}: {}", messageId, e.toString());
             }

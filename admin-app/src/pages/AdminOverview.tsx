@@ -25,6 +25,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { usePresenceFeed } from '../store/presenceStore';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api/endpoints';
 import { errorMessage } from '../api/http';
@@ -145,6 +146,10 @@ export default function AdminOverview() {
     const unassignedTeachers = teachers.filter((u) => !u.roomIds || u.roomIds.length === 0);
     return { total: list.length, admins: admins.length, teachers: teachers.length, unassignedTeachers };
   }, [users]);
+  // v1.21: số tài khoản đang mở app (máy tính / điện thoại)
+  const livePresence = usePresenceFeed(users);
+  const presenceKnown = !!users?.some((u) => u.presence !== undefined);
+  const onlineUsers = (users ?? []).filter((u) => (livePresence[u.id] ?? u.presence)?.online).length;
 
   const unassignedRooms = useMemo(
     () => rooms.filter((r) => !r.teacherUsernames || r.teacherUsernames.length === 0),
@@ -259,7 +264,7 @@ export default function AdminOverview() {
           tone={userStats.unassignedTeachers.length ? 'warn' : 'info'}
           hint={
             users
-              ? `${userStats.admins} quản trị viên · ${userStats.teachers} giảng viên${userStats.unassignedTeachers.length ? ` (${userStats.unassignedTeachers.length} chưa gán phòng)` : ''}`
+              ? `${userStats.admins} quản trị viên · ${userStats.teachers} giảng viên${userStats.unassignedTeachers.length ? ` (${userStats.unassignedTeachers.length} chưa gán phòng)` : ''}${presenceKnown ? ` · ${onlineUsers} đang trực tuyến` : ''}`
               : 'Đang tải tài khoản...'
           }
           onClick={() => navigate('/admin?tab=users')}

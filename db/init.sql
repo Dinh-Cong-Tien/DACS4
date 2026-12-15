@@ -386,6 +386,8 @@ CREATE TABLE IF NOT EXISTS messages (
     student_name VARCHAR(100) NULL,
     level VARCHAR(8) NULL CHECK (level IN ('INFO', 'WARNING', 'URGENT')),
     body VARCHAR(500) NOT NULL,
+    -- v1.22: hội thoại với giảng viên (TEACHER) hay quản trị viên (ADMIN) – hai hội thoại tách biệt
+    audience VARCHAR(8) NOT NULL DEFAULT 'TEACHER' CHECK (audience IN ('TEACHER', 'ADMIN')),
     read_at TIMESTAMP NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

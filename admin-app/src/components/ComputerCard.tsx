@@ -344,12 +344,10 @@ export function ComputerMenuItems({
       <MenuItem icon={<FileUp />} onClick={pick(() => openSendFile([c]))} disabled={offline || inExam} title={offline ? 'Máy đang ngoại tuyến' : inExam ? `Máy đang trong ${t.exam}` : 'Gửi 1 file, lưu vào Desktop\\TaiLieu'}>
         Gửi file
       </MenuItem>
-      {/* Hội thoại 2 chiều = thao tác giảng dạy → ẩn với ADMIN (Server 403 khi trả lời / đánh dấu đã đọc). */}
-      {!admin && (
-        <MenuItem icon={<MessagesSquare />} onClick={pick(() => openConversation(c.id))} title="Xem hội thoại 2 chiều với máy này và trả lời">
-          Hội thoại
-        </MenuItem>
-      )}
+      {/* v1.22: ADMIN có hội thoại riêng với máy (tách khỏi hội thoại của giảng viên) */}
+      <MenuItem icon={<MessagesSquare />} onClick={pick(() => openConversation(c.id))} title="Xem hội thoại 2 chiều với máy này và trả lời">
+        Hội thoại
+      </MenuItem>
       {!admin && handlers.onShowcase && (
         <MenuItem icon={<Presentation />} onClick={pick(() => handlers.onShowcase!(c))} disabled={c.status !== 'ONLINE'} title={showcaseTitle}>
           Trình chiếu màn hình máy này
@@ -607,7 +605,6 @@ export const ComputerCard = memo(function ComputerCard({
           <Action icon={<ListTree />} label="Tiến trình" compact onClick={() => onProcesses(c)} title="Xem và tắt tiến trình đang chạy" />
         )}
         </div>
-        {!admin && (
         <button
           onClick={(e) => {
             e.stopPropagation();
@@ -627,7 +624,6 @@ export const ComputerCard = memo(function ComputerCard({
             </span>
           )}
         </button>
-        )}
         <div className="relative" ref={menuRef}>
           <button
             onClick={(e) => {

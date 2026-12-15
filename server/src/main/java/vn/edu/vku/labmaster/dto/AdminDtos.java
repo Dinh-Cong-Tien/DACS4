@@ -14,11 +14,20 @@ public final class AdminDtos {
      * mustChangePassword = còn dùng mật khẩu mặc định / mật khẩu do quản trị viên cấp (FT-01).
      */
     public record UserDto(Integer id, String username, String fullName, String role, LocalDateTime createdAt,
-                          List<Integer> roomIds, LocalDateTime lastLoginAt, boolean mustChangePassword) {
+                          List<Integer> roomIds, LocalDateTime lastLoginAt, boolean mustChangePassword,
+                          UserPresence presence) {
         public UserDto(Integer id, String username, String fullName, String role, LocalDateTime createdAt, List<Integer> roomIds) {
-            this(id, username, fullName, role, createdAt, roomIds, null, false);
+            this(id, username, fullName, role, createdAt, roomIds, null, false, null);
         }
     }
+
+    /**
+     * v1.21: tài khoản đang mở app hay không. {@code onlineSince} = kết nối sớm nhất còn mở; {@code lastSeenAt} = lúc
+     * kết nối cuối cùng đóng (chỉ khi ngoại tuyến; null = chưa thấy kể từ khi Server khởi động). Cũng là payload của
+     * {@code /topic/presence} (chỉ ADMIN nhận).
+     */
+    public record UserPresence(Integer userId, boolean online, int desktopSessions, int mobileSessions,
+                               LocalDateTime onlineSince, LocalDateTime lastSeenAt) {}
 
     /** GET/PUT /users/{id}/rooms (v1.5). */
     public record UserRooms(Integer userId, List<Integer> roomIds) {}

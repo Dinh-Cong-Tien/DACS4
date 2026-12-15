@@ -287,7 +287,8 @@ public sealed record ShowMessagePayload(
     [property: JsonPropertyName("from")] string? From,
     [property: JsonPropertyName("durationSeconds")] double? DurationSeconds,
     [property: JsonPropertyName("messageId")] string? MessageId = null,
-    [property: JsonPropertyName("level")] string? Level = null);
+    [property: JsonPropertyName("level")] string? Level = null,
+    [property: JsonPropertyName("audience")] string? Audience = null); // v1.22: "ADMIN" = tin của quản trị viên
 
 /// <summary>v1.7 <c>0x0032 REBOOT</c> / <c>0x0033 SHUTDOWN</c> optional payload: countdown, teacher, note.</summary>
 public sealed record PowerPayload(
@@ -312,8 +313,14 @@ public enum MessageLevel
 /// reboot / shutdown countdown, which reuses the same popup.
 /// </summary>
 public sealed record TeacherMessage(string Message, string From, int DurationSeconds, string? MessageId = null,
-    MessageLevel Level = MessageLevel.Info, string? PowerAction = null)
+    MessageLevel Level = MessageLevel.Info, string? PowerAction = null, bool FromAdmin = false)
 {
+    /// <summary>v1.22: SHOW_MESSAGE.audience value of an administrator's message (own conversation, docs/01 §3).</summary>
+    public const string AdminAudience = "ADMIN";
+
+    /// <summary>v1.22: who sent it, for titles – the administrator or the manager term (giảng viên / người quản lý).</summary>
+    public string Sender => FromAdmin ? Core.AgentTerms.AdminLabel : Core.AgentTerms.Current.Manager;
+
     public const int MaxMessageIdLength = 40;
     public const int MaxPowerDelaySeconds = 600;
     public const string RebootAction = "REBOOT";
@@ -337,9 +344,9 @@ public sealed record TeacherMessage(string Message, string From, int DurationSec
         LogoffAction => "Máy sắp đăng xuất",
         _ => Level switch
         {
-            MessageLevel.Urgent => $"Thông báo khẩn từ {Core.AgentTerms.Current.Manager}",
-            MessageLevel.Warning => $"Nhắc nhở từ {Core.AgentTerms.Current.Manager}",
-            _ => $"Thông báo từ {Core.AgentTerms.Current.Manager}",
+            MessageLevel.Urgent => $"Thông báo khẩn từ {Sender}",
+            MessageLevel.Warning => $"Nhắc nhở từ {Sender}",
+            _ => $"Thông báo từ {Sender}",
         },
     };
 
@@ -429,7 +436,8 @@ public sealed record TeacherMessage(string Message, string From, int DurationSec
 
         string from = Clean(payload!.From, MaxFromLength, keepLineBreaks: false);
         return new TeacherMessage(message, from.Length == 0 ? DefaultFrom : from, ClampDuration(payload.DurationSeconds),
-            CleanMessageId(payload.MessageId), ParseLevel(payload.Level));
+            CleanMessageId(payload.MessageId), ParseLevel(payload.Level),
+            FromAdmin: string.Equals(payload.Audience?.Trim(), AdminAudience, StringComparison.OrdinalIgnoreCase));
     }
 
     public static int ClampDuration(double? seconds)

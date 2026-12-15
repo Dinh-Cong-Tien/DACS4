@@ -10,7 +10,10 @@ spring:
   jpa:
     hibernate.ddl-auto: validate
     open-in-view: false
-  sql.init.mode: never
+  sql.init:                 # v1.22: tự nâng cấp CSDL đang chạy (chỉ câu lệnh IF NOT EXISTS) trước khi Hibernate kiểm tra schema
+    mode: always
+    schema-locations: classpath:db/upgrade.sql
+    continue-on-error: true
   servlet:
     multipart:              # v1.10 – tải file đề bài tập thực hành (docs/05 Mục 10)
       max-file-size: 50MB

@@ -30,6 +30,12 @@ public class WsEventListener {
     private final BroadcastService broadcast;
     private final ThumbnailService thumbnails;
     private final StompSessionUsers sessionUsers;
+    private vn.edu.vku.labmaster.service.PresenceService presence;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPresenceService(vn.edu.vku.labmaster.service.PresenceService presence) {
+        this.presence = presence;
+    }
 
     public WsEventListener(RemoteSessionManager remote, BroadcastService broadcast, ThumbnailService thumbnails,
                            StompSessionUsers sessionUsers) {
@@ -45,6 +51,12 @@ public class WsEventListener {
         StompHeaderAccessor acc = StompHeaderAccessor.wrap(event.getMessage());
         String clientId = clientId(acc);
         String sessionId = acc.getSessionId();
+        if (presence != null) {
+            // v1.21: chỉ session đã xác thực (có trong sessionUsers) mới tính là "trực tuyến"
+            Map<String, Object> attrs = acc.getSessionAttributes();
+            Object ua = attrs == null ? null : attrs.get(vn.edu.vku.labmaster.service.PresenceService.USER_AGENT_ATTR);
+            presence.connected(sessionId, sessionUsers.get(sessionId), ua == null ? null : ua.toString());
+        }
         if (clientId == null || sessionId == null) return;
         clientSessions.put(clientId, sessionId);
         broadcast.onClientConnected(clientId);
@@ -57,6 +69,7 @@ public class WsEventListener {
         String clientId = clientId(acc);
         String sessionId = event.getSessionId();
         sessionUsers.remove(sessionId); // v1.5: session đã đóng → không còn frame nào được gửi cho nó
+        if (presence != null) presence.disconnected(sessionId);
         if (clientId == null || sessionId == null) return;
         if (clientSessions.remove(clientId, sessionId)) {
             remote.removeClient(clientId);

@@ -31,6 +31,9 @@ public sealed record AgentTerms(
     public static event Action? Changed;
 
     public string ManagerCap => Cap(Manager);
+
+    /// <summary>v1.22: the administrator (own conversation, tray "Nhắn quản trị viên…") – not part of the terminology presets.</summary>
+    public const string AdminLabel = "quản trị viên";
     public string UserCap => Cap(User);
     public string SessionCap => Cap(Session);
     public string ExamCap => Cap(Exam);

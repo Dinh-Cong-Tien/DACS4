@@ -67,7 +67,7 @@ public class SecurityConfig {
         c.setAllowedHeaders(List.of("*"));
         c.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         // v1.10: Admin App đọc tên file tải về (bài tập thực hành) từ Content-Disposition
-        c.setExposedHeaders(List.of("Content-Disposition"));
+        c.setExposedHeaders(List.of("Content-Disposition", "X-Captured-At", "X-Client-Host")); // v1.22: ảnh màn hình giảng viên
         c.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource src = new UrlBasedCorsConfigurationSource();
         src.registerCorsConfiguration("/**", c);

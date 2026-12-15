@@ -345,7 +345,7 @@ Lịch sử lệnh điều khiển, đọc từ `audit_logs`, **chỉ** các act
 
 | Method | Đường dẫn | Body | Kết quả |
 | :--- | :--- | :--- | :--- |
-| GET | `/api/v1/users` | – | `[{id, username, fullName, role, createdAt, roomIds, lastLoginAt, mustChangePassword}]` (v1.5: `roomIds` = phòng được phân công; với ROLE_ADMIN không có tác dụng. v1.21: `lastLoginAt` = lần `LOGIN` gần nhất trong `audit_logs`, `null` = chưa đăng nhập; `mustChangePassword` = còn dùng mật khẩu mặc định / do quản trị viên cấp → bị buộc đổi ở lần đăng nhập tới) |
+| GET | `/api/v1/users` | – | `[{id, username, fullName, role, createdAt, roomIds, lastLoginAt, mustChangePassword, presence}]` (v1.5: `roomIds` = phòng được phân công; với ROLE_ADMIN không có tác dụng. v1.21: `lastLoginAt` = lần `LOGIN` gần nhất trong `audit_logs`, `null` = chưa đăng nhập; `mustChangePassword` = còn dùng mật khẩu mặc định / do quản trị viên cấp → bị buộc đổi ở lần đăng nhập tới; `presence = {userId, online, desktopSessions, mobileSessions, onlineSince, lastSeenAt}` – tài khoản đang mở app: "trực tuyến" = còn ≥ 1 kết nối STOMP đã xác thực, loại thiết bị suy từ User-Agent lúc bắt tay WebSocket (Electron / trình duyệt máy tính → máy tính, còn lại → điện thoại); `lastSeenAt` = lúc kết nối cuối đóng, chỉ giữ trong bộ nhớ (null sau khi Server khởi động lại). Thay đổi đẩy tức thời lên `/topic/presence` (cùng payload, không gắn header phòng → chỉ ADMIN nhận); mất mạng được phát hiện qua heart-beat 10 s) |
 | GET | `/api/v1/users/{id}/rooms` | – | (v1.5) `{userId, roomIds:[...]}`. User không tồn tại → 404 |
 | PUT | `/api/v1/users/{id}/rooms` | `{roomIds:[...]}` | (v1.5) **Thay thế toàn bộ** phân công trong 1 transaction → `{userId, roomIds}`. Id phòng không tồn tại → 400; trùng lặp bỏ qua; `roomIds` thiếu → 400 (gỡ hết = `[]`). Ghi audit `ASSIGN_ROOMS` (`"user=teacher rooms=[1,2]"`), xóa cache quyền và **thu hồi ngay** Remote / lưới / buổi phát không còn được phép (`docs/07` Mục 6) |
 | POST | `/api/v1/users` | `{username, fullName, password, role}` | 201 + user. `username` 3–50 ký tự `[a-zA-Z0-9._-]`, lưu chữ thường; mật khẩu 8–72 ký tự và ≤ 72 byte UTF-8 (BCrypt); trùng → 409 |
@@ -360,6 +360,11 @@ Lịch sử lệnh điều khiển, đọc từ `audit_logs`, **chỉ** các act
 Mọi thao tác ghi `audit_logs` (`CREATE_USER`, `UPDATE_USER`, `DELETE_USER`, `CREATE_ROOM`, `UPDATE_ROOM`, `DELETE_ROOM`, `MOVE_COMPUTER`, `DELETE_COMPUTER`, `ASSIGN_ROOMS`). v1.5: tài khoản TEACHER mới và phòng mới **chưa** có phân công; đổi role, xóa user, xóa phòng, chuyển máy → xóa cache quyền + thu hồi ngay. Chuyển máy phát `/topic/computers/status` **2 lần** (nhãn phòng cũ và phòng mới) để giáo viên của cả hai phòng cập nhật. Admin App: trang **Quản trị** (chỉ hiện với `ROLE_ADMIN`).
 
 ---
+
+### 7.9 Màn hình máy giảng viên (v1.22) — không cần LabAgent
+App giảng viên (Electron, đăng nhập TEACHER) chụp màn hình chính 1280×720 JPEG (chất lượng 60) **mỗi 5 s** và gửi lên; thanh trên của app giảng viên ghi "QTV xem được màn hình". Server chỉ giữ **ảnh mới nhất / tài khoản trong bộ nhớ** (mất khi khởi động lại, xóa khi xóa tài khoản).
+- `POST /api/v1/me/screen` — ANY. Body = JPEG thô (`Content-Type: image/jpeg`, ≤ 1 MB, phải bắt đầu `FF D8`), header tùy chọn `X-Client-Host` (tên máy). → 204. Người gọi là ADMIN → bỏ qua (204). Sai → 400.
+- `GET /api/v1/users/{id}/screen` — ADMIN. → 200 `image/jpeg`, header `X-Captured-At` (ISO, giờ Server) và `X-Client-Host`. Chưa có ảnh → 404 `NO_SCREEN`. Admin App (Quản trị → Tài khoản → nút **Màn hình** của giảng viên) tải lại mỗi 3 s; kèm trạng thái trực tuyến (Mục 7, `presence`).
 
 ## 8. CẢNH BÁO TÀI NGUYÊN (v1.3)
 
@@ -626,8 +631,10 @@ Tên file: `MaSV`, `HoTen`, `TenBai` bỏ dấu tiếng Việt, ký tự ngoài 
 
 Giảng viên nhắn máy (đã có: `POST /api/v1/computers/commands` `SEND_MESSAGE`, Mục 2.3); **v1.11 lưu lại mọi tin** vào bảng `messages` (1 dòng / máy nhận, cùng `message_id`) và người dùng trên máy trạm **trả lời / nhắn giảng viên** (`docs/01` `0x0037`) và **giơ tay** khi cần hỗ trợ (`0x0038`/`0x0039`). Tin và giơ tay gắn với buổi học đang mở của phòng (`session_id`).
 
+**v1.22 – hai hội thoại tách biệt theo người nhận** (cột `messages.audience`): **TEACHER** = người dùng ↔ giảng viên (mọi tin trước v1.22), **ADMIN** = người dùng ↔ quản trị viên. Tin của người gửi là ADMIN (16.3 hoặc `SEND_MESSAGE`) → `audience = ADMIN`, gói `SHOW_MESSAGE` có `"audience":"ADMIN"`; người dùng chọn **"Nhắn quản trị viên…"** trên khay → `STUDENT_MESSAGE` có `"to":"ADMIN"` (`docs/01`). Giảng viên chỉ đọc / trả lời / đánh dấu đã đọc hội thoại TEACHER; quản trị viên chỉ hội thoại ADMIN. Báo cáo buổi (16.5) chỉ đếm hội thoại TEACHER. Server tự thêm cột khi khởi động (`server/src/main/resources/db/upgrade.sql`, chạy tay: `db/migrations/v1_22_message_audience.sql`).
+
 ### 16.1 `GET /api/v1/rooms/{roomId}/messages?computerId=&sessionId=&before=&limit=100`
-Tin nhắn của phòng, **cũ → mới** (lấy `limit` 1–500 tin mới nhất trước mốc `before` – id). Lọc `computerId` (hội thoại 1 máy) / `sessionId` (trong buổi).
+Tin nhắn của phòng, **cũ → mới** (lấy `limit` 1–500 tin mới nhất trước mốc `before` – id). Lọc `computerId` (hội thoại 1 máy) / `sessionId` (trong buổi). v1.22: chỉ hội thoại của người gọi (ADMIN → `audience = ADMIN`, TEACHER → `TEACHER`); mỗi dòng có thêm `"audience"`.
 ```json
 [ { "id": 912, "roomId": 1, "computerId": 12, "computerName": "LAB01-PC12", "sessionId": 40, "direction": "STUDENT",
     "messageId": null, "replyTo": "m-0a1b2c3d4e5f", "senderName": null, "studentCode": "2251220001", "studentName": "Nguyễn Văn An",
@@ -635,10 +642,10 @@ Tin nhắn của phòng, **cũ → mới** (lấy `limit` 1–500 tin mới nh�
 ```
 `readAt`: tin TEACHER = lúc máy bấm "Đã hiểu"; tin STUDENT = lúc giảng viên đánh dấu đã đọc (16.2).
 
-### 16.2 `POST /api/v1/rooms/{roomId}/messages/read` body `{"computerId":12}` (hoặc `{}` = cả phòng) — TEACHING (v1.14)
-Đánh dấu mọi tin STUDENT chưa đọc (của máy / phòng) là đã đọc → `{"updated": 3}`. Đẩy sự kiện `READ`.
+### 16.2 `POST /api/v1/rooms/{roomId}/messages/read` body `{"computerId":12}` (hoặc `{}` = cả phòng) — ROOM (v1.22; v1.14–v1.21: TEACHING)
+Đánh dấu mọi tin STUDENT chưa đọc (của máy / phòng) **trong hội thoại của người gọi** là đã đọc → `{"updated": 3}`. Đẩy sự kiện `READ`.
 
-### 16.3 `POST /api/v1/computers/{id}/messages` body `{"body":"…","level":"INFO","replyTo":"…"}` — trả lời 1 máy — TEACHING (v1.14; thông báo của ADMIN đi qua `SEND_MESSAGE` Mục 2.3)
+### 16.3 `POST /api/v1/computers/{id}/messages` body `{"body":"…","level":"INFO","replyTo":"…"}` — trả lời 1 máy — ROOM (v1.22: ADMIN trả lời trong hội thoại ADMIN; v1.14–v1.21: TEACHING)
 Như `SEND_MESSAGE` cho đúng 1 máy (1–500 ký tự; máy offline → 409 `COMPUTER_OFFLINE`; được gửi cả khi máy `IN_EXAM`). → `{"messageId":"m-…"}`. Ghi audit `SEND_MESSAGE`.
 
 ### 16.4 Giơ tay
@@ -1024,7 +1031,7 @@ Trường `file` (1 file, 1 byte – 50 MB) + `targetComputerIds` (`"1,2,3"` ho�
 - **Endpoint:** `ws://<server>:8080/ws-lab` — **WebSocket thuần, KHÔNG dùng SockJS**.
 - **Xác thực:** frame `CONNECT` mang header `Authorization: Bearer <token>` và header `clientId: <UUID>` (Mục 2.6). Server kiểm tra trong `ChannelInterceptor`; sai → từ chối CONNECT.
 - **Phân quyền theo phòng (v1.5) – 2 lớp, cả hai bắt buộc:**
-  1. **SUBSCRIBE (inbound):** chỉ các destination trong bảng dưới (so khớp **chính xác** bằng regex, id chỉ gồm chữ số; mọi ký tự đại diện `*`, `**`, `{}` hay đường dẫn lạ → từ chối). `/topic/rooms/{roomId}/thumbnails` (v1.6: cả `/layout`, `/session`, `/app-policy`) → phải được phân công `roomId`; `/topic/remote/{computerId}` → phòng **hiện tại** của máy; `/topic/exams/{examId}/*` (`submissions`, `alerts`, `status`; v1.15: `evidence`, `integrity`) → phòng của ca thi; `/topic/workspaces/{id}/progress` (v1.10; v1.16: và `/grading`) → phòng của bài tập; các topic toàn cục (`/topic/computers/status`, `/topic/computers/metrics`, `/topic/alerts`, `/topic/broadcast`; v1.6: `/topic/app-blocks`, `/topic/schedules`; v1.7: `/topic/computers/events`) → cho đăng ký, lọc ở lớp 2. Bị từ chối → frame `ERROR` với `message` bắt đầu bằng `FORBIDDEN` (không chứa "token"/"unauthorized" → Admin App không hiểu nhầm là hết phiên) và **Spring đóng kết nối STOMP** → Admin App chỉ đăng ký topic của phòng có trong `/auth/me`.
+  1. **SUBSCRIBE (inbound):** chỉ các destination trong bảng dưới (so khớp **chính xác** bằng regex, id chỉ gồm chữ số; mọi ký tự đại diện `*`, `**`, `{}` hay đường dẫn lạ → từ chối). `/topic/rooms/{roomId}/thumbnails` (v1.6: cả `/layout`, `/session`, `/app-policy`) → phải được phân công `roomId`; `/topic/remote/{computerId}` → phòng **hiện tại** của máy; `/topic/exams/{examId}/*` (`submissions`, `alerts`, `status`; v1.15: `evidence`, `integrity`) → phòng của ca thi; `/topic/workspaces/{id}/progress` (v1.10; v1.16: và `/grading`) → phòng của bài tập; các topic toàn cục (`/topic/computers/status`, `/topic/computers/metrics`, `/topic/alerts`, `/topic/broadcast`; v1.6: `/topic/app-blocks`, `/topic/schedules`; v1.7: `/topic/computers/events`; v1.21: `/topic/presence`) → cho đăng ký, lọc ở lớp 2. Bị từ chối → frame `ERROR` với `message` bắt đầu bằng `FORBIDDEN` (không chứa "token"/"unauthorized" → Admin App không hiểu nhầm là hết phiên) và **Spring đóng kết nối STOMP** → Admin App chỉ đăng ký topic của phòng có trong `/auth/me`.
   2. **Chiều ra (`clientOutboundChannel`):** **mọi** frame `MESSAGE` tới `/topic/**` do Server gắn native header **`lm-room-id: <roomId>`** (phòng của sự kiện; client nhìn thấy header này nhưng không cần dùng). Trước khi gửi xuống từng session, Server tra user của session: user không còn tồn tại → bỏ frame; ADMIN → giữ; TEACHER → chỉ giữ khi được phân công `lm-room-id`; frame **thiếu** header → chỉ ADMIN nhận (fail-closed). Thu hồi phân công có hiệu lực **ngay** với cả subscription đã mở. CONNECTED / RECEIPT / ERROR / heartbeat không bị lọc.
 - **SEND (v1.5):** client chỉ được SEND tới `/app/remote/{computerId}/input` (v1.8.7: và `/ack`; v1.12: `/monitor`, `/clipboard`, `/clipboard-get`; v1.18: `/quality`); SEND tới `/topic/**` (giả mạo sự kiện, tự đặt `lm-room-id`) → `ERROR FORBIDDEN`. Input chỉ được chuyển cho Agent khi user được phân công phòng hiện tại của máy **và** chính `clientId` của session đó đang mở phiên Remote (`POST /remote/start`) dưới cùng user; ngược lại bỏ qua + log WARN.
 - **Broker:** Simple broker, prefix `/topic`; app prefix `/app`; heartbeat 10000/10000 ms.
@@ -1045,7 +1052,7 @@ Trường `file` (1 file, 1 byte – 50 MB) + `targetComputerIds` (`"1,2,3"` ho�
 | `/topic/exams/{examId}/status` | S→Admin | `{"examId":7,"roomId":1,"status":"ENDING","timestamp":"..."}` | Mỗi lần ca đổi `ACTIVE`/`ENDING`/`FINISHED` (kể cả do hẹn giờ) |
 | `/topic/workspaces/{workspaceId}/progress` | S→Admin | `{"workspaceId":5,"status":"RUNNING","deadlineAt":"...","row":{...như Mục 15.3...}}` | (v1.10) Mỗi lần một máy đổi trạng thái (đã nhận đề / lỗi / đã nộp) hoặc bài tập đổi trạng thái / gia hạn (`row` = `null`). Phân quyền như ca thi: chỉ người được phân công phòng của bài tập |
 | `/topic/workspaces/{workspaceId}/grading` | S→Admin | `{"type":"GRADE","workspaceId":5,"computerId":12,"status":"DONE","score":7.5,"finalScore":8.5,"passed":3,"total":4}` / `{"workspaceId":5,"type":"SIMILARITY_DONE"}` | (v1.16) `GRADE`: mỗi lần trạng thái chấm 1 bài đổi (xếp hàng / đang chấm / xong) hoặc sửa điểm tay. `SIMILARITY_DONE`: phân tích độ giống xong **hoặc lỗi** → Admin tải lại Mục 20.9. Phân quyền như `/progress` |
-| `/topic/rooms/{roomId}/messages` | S→Admin | `{"event":"NEW","message":{...như Mục 16.1...}}` / `{"event":"READ","computerId":12,"ids":[912]}` | (v1.11) Mỗi tin mới (cả 2 chiều) và mỗi lần đọc / "Đã hiểu" |
+| `/topic/rooms/{roomId}/messages` | S→Admin | `{"event":"NEW","message":{...như Mục 16.1...}}` / `{"event":"READ","computerId":12,"ids":[912]}` | (v1.11) Mỗi tin mới (cả 2 chiều) và mỗi lần đọc / "Đã hiểu". v1.22: sự kiện hội thoại TEACHER gắn header phòng → giảng viên của phòng (quản trị viên bị lọc); hội thoại ADMIN không gắn header → chỉ quản trị viên |
 | `/topic/rooms/{roomId}/hands` | S→Admin | `{"event":"RAISED","hand":{...Mục 16.4...}}` / `{"event":"LOWERED","computerId":12,"reason":"TEACHER"}` | (v1.11) Hàng chờ giơ tay đổi |
 | `/topic/remote/{computerId}/info` | S→Admin | `{"type":"MONITORS",…}` / `{"type":"CLIPBOARD",…}` / v1.18 `{"type":"QUALITY",…}` | (v1.12) Mục 17.4 |
 | `/topic/remote/{computerId}` | S→Admin | `{"computerId":1,"seq":1024,"jpegBase64":"/9j/4AAQ..."}` | Frame remote. **JPEG mã hóa Base64** trong JSON |

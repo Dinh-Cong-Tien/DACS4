@@ -462,12 +462,40 @@ class V111MessagesHandsTest {
         ChatMessage b = new ChatMessage(1, 2, null, "STUDENT", "b", T0);
         ChatMessage c = new ChatMessage(1, 2, null, "STUDENT", "c", T0);
         for (ChatMessage m : List.of(a, b, c)) ReflectionTestUtils.setField(m, "id", nextId++);
-        when(msgRepo.findByRoomIdAndDirectionAndReadAtIsNull(1, "STUDENT")).thenReturn(List.of(a, b, c));
-        when(msgRepo.findByRoomIdAndComputerIdAndDirectionAndReadAtIsNull(1, 9, "STUDENT")).thenReturn(List.of());
+        when(msgRepo.findByRoomIdAndDirectionAndAudienceAndReadAtIsNull(1, "STUDENT", "TEACHER")).thenReturn(List.of(a, b, c));
+        when(msgRepo.findByRoomIdAndComputerIdAndDirectionAndAudienceAndReadAtIsNull(1, 9, "STUDENT", "TEACHER")).thenReturn(List.of());
         assertThat(messages.markRead(1, 9)).isZero();
         assertThat(messages.markRead(1, null)).isEqualTo(3);
         assertThat(List.of(a, b, c)).allSatisfy(m -> assertThat(m.getReadAt()).isNotNull());
         verify(publisher, times(2)).send(eq("/topic/rooms/1/messages"), eq(1), argThat(m -> "READ".equals(((Map<?, ?>) m).get("event"))));
+    }
+
+    @Test
+    void v122_adminConversation_separateFromTeacher() throws Exception {
+        Computer c = pc(1, 1, true);
+        AuthUser admin = new AuthUser(7, "admin", "ROLE_ADMIN");
+        CommandService cmd = commandService();
+        // quản trị viên nhắn → hội thoại ADMIN, gói SHOW_MESSAGE có audience, sự kiện KHÔNG gắn header phòng (chỉ admin)
+        cmd.sendMessage(c, "Máy em cần cập nhật", null, null, admin);
+        assertThat(msgTable).hasSize(1);
+        assertThat(msgTable.get(0).getAudience()).isEqualTo("ADMIN");
+        assertThat(s(1).last(Opcode.SHOW_MESSAGE).json().get("audience").asText()).isEqualTo("ADMIN");
+        verify(publisher).send(eq("/topic/rooms/1/messages"), isNull(), argThat(m -> "NEW".equals(((Map<?, ?>) m).get("event"))));
+        // giảng viên nhắn → TEACHER, gói không có audience, sự kiện gắn header phòng
+        cmd.sendMessage(c, "Chào em", null, null, teacher);
+        assertThat(msgTable.get(1).getAudience()).isEqualTo("TEACHER");
+        assertThat(s(1).last(Opcode.SHOW_MESSAGE).json().has("audience")).isFalse();
+        verify(publisher).send(eq("/topic/rooms/1/messages"), eq(1), argThat(m -> "NEW".equals(((Map<?, ?>) m).get("event"))));
+        // người dùng nhắn quản trị viên ("to":"ADMIN") / giảng viên (mặc định)
+        ChatMessage toAdmin = messages.onStudentMessage(s(1), json("{\"text\":\"Em cần hỗ trợ máy\",\"to\":\"ADMIN\"}"));
+        assertThat(toAdmin.getAudience()).isEqualTo("ADMIN");
+        assertThat(MessageService.audienceOf("admin")).isEqualTo("ADMIN");
+        assertThat(MessageService.audienceOf(null)).isEqualTo("TEACHER");
+        assertThat(MessageService.audienceOf("STUDENT")).isEqualTo("TEACHER");
+        // đánh dấu đã đọc theo hội thoại
+        when(msgRepo.findByRoomIdAndDirectionAndAudienceAndReadAtIsNull(1, "STUDENT", "ADMIN")).thenReturn(List.of(toAdmin));
+        assertThat(messages.markRead(1, null, "ADMIN")).isEqualTo(1);
+        verify(publisher).send(eq("/topic/rooms/1/messages"), isNull(), argThat(m -> "READ".equals(((Map<?, ?>) m).get("event"))));
     }
 
     // ================================================================== báo cáo

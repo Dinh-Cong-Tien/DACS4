@@ -4,6 +4,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import vn.edu.vku.labmaster.dto.MessageDtos.*;
+import vn.edu.vku.labmaster.entity.ChatMessage;
 import vn.edu.vku.labmaster.entity.Computer;
 import vn.edu.vku.labmaster.security.AuthUser;
 import vn.edu.vku.labmaster.security.RoomAccessService;
@@ -16,6 +17,8 @@ import java.util.List;
 /**
  * v1.11 – Tin nhắn 2 chiều & Giơ tay (docs/03 Mục 16.1–16.4). Mọi endpoint: ADMIN hoặc TEACHER được phân công phòng
  * (phòng / máy không tồn tại → 404, không được phân công → 403 ROOM_FORBIDDEN).
+ * <p>v1.22 – tin nhắn tách theo người nhận: giảng viên chỉ đọc / trả lời hội thoại TEACHER, quản trị viên chỉ đọc / trả lời
+ * hội thoại ADMIN của mình (không còn bị chặn bởi {@code requireTeaching}). Giơ tay vẫn là thao tác giảng dạy.
  */
 @RestController
 @RequestMapping("/api/v1")
@@ -42,26 +45,29 @@ public class MessageController {
                                  @RequestParam(required = false) Integer limit,
                                  @AuthenticationPrincipal AuthUser user) {
         access.requireRoom(user, roomId);
-        return messages.list(roomId, computerId, sessionId, before, limit);
+        return messages.list(roomId, computerId, sessionId, before, limit, audience(user));
     }
 
     /** 16.2 – {"computerId":12} hoặc {} (cả phòng) → {"updated": n}. */
     @PostMapping("/rooms/{roomId}/messages/read")
     public MarkReadResult markRead(@PathVariable Integer roomId, @RequestBody(required = false) MarkReadRequest req,
                                    @AuthenticationPrincipal AuthUser user) {
-        RoomAccessService.requireTeaching(user); // v1.14 TEACHING: ADMIN chỉ đọc
         access.requireRoom(user, roomId);
-        return new MarkReadResult(messages.markRead(roomId, req == null ? null : req.computerId()));
+        return new MarkReadResult(messages.markRead(roomId, req == null ? null : req.computerId(), audience(user)));
     }
 
     /** 16.3 – trả lời 1 máy (như SEND_MESSAGE; offline → 409 COMPUTER_OFFLINE; audit SEND_MESSAGE). */
     @PostMapping("/computers/{id}/messages")
     public SendMessageResult send(@PathVariable Integer id, @RequestBody(required = false) SendMessageRequest req,
                                   @AuthenticationPrincipal AuthUser user) {
-        RoomAccessService.requireTeaching(user); // v1.14 TEACHING: ADMIN chỉ đọc
-        Computer c = access.requireComputer(user, id);
+        Computer c = access.requireComputer(user, id); // v1.22: ADMIN trả lời trong hội thoại ADMIN của mình
         return new SendMessageResult(commands.sendMessage(c, req == null ? null : req.body(),
                 req == null ? null : req.level(), req == null ? null : req.replyTo(), user));
+    }
+
+    /** v1.22: hội thoại của người đang đăng nhập – ADMIN ↔ quản trị viên, TEACHER ↔ giảng viên. */
+    static String audience(AuthUser user) {
+        return user != null && user.isAdmin() ? ChatMessage.AUDIENCE_ADMIN : ChatMessage.AUDIENCE_TEACHER;
     }
 
     /** 16.4 – hàng chờ giơ tay đang mở của phòng, cũ → mới. */

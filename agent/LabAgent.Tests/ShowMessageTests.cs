@@ -18,6 +18,17 @@ public class ShowMessageTests
     }
 
     [Fact]
+    public void V122_AdminAudience_MarksMessageFromAdmin()
+    {
+        TeacherMessage? admin = Parse("{ \"message\": \"Máy sẽ cập nhật lúc 17h\", \"from\": \"Quản trị\", \"audience\": \"ADMIN\" }");
+        Assert.True(admin!.FromAdmin);
+        Assert.Equal("Thông báo từ quản trị viên", admin.Title);
+        TeacherMessage? teacher = Parse("{ \"message\": \"x\", \"from\": \"GV\" }");
+        Assert.False(teacher!.FromAdmin);
+        Assert.False(Parse("{ \"message\": \"x\", \"audience\": \"TEACHER\" }")!.FromAdmin);
+    }
+
+    [Fact]
     public void SpecExample_ParsesAsIs()
     {
         TeacherMessage? m = Parse("{ \"message\": \"Còn 5 phút nữa hết giờ, các em kiểm tra lại bài\", \"from\": \"Nguyễn Văn A\", \"durationSeconds\": 15 }");

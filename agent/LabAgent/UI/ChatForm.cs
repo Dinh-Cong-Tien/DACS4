@@ -40,8 +40,13 @@ internal sealed class ChatForm : Form
     private string? _notice;
     private bool _noticeIsWarning;
 
-    public ChatForm(ChatLog log, Func<string, string?, ChatSendResult> send, Func<bool, string?, ChatSendResult> setHand)
+    /// <summary>v1.22: the conversation with the administrator – no hand-raise row (giơ tay is for the teacher).</summary>
+    private readonly bool _admin;
+
+    /// <param name="admin">v1.22: true = separate conversation with the administrator.</param>
+    public ChatForm(ChatLog log, Func<string, string?, ChatSendResult> send, Func<bool, string?, ChatSendResult> setHand, bool admin = false)
     {
+        _admin = admin;
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _send = send ?? throw new ArgumentNullException(nameof(send));
         _setHand = setHand ?? throw new ArgumentNullException(nameof(setHand));
@@ -49,7 +54,7 @@ internal sealed class ChatForm : Form
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = $"Nhắn {Core.AgentTerms.Current.Manager} – Hybrid LabMaster";
+        Text = $"Nhắn {Who} – Hybrid LabMaster";
         FormBorderStyle = FormBorderStyle.Sizable;
         MaximizeBox = false;
         MinimizeBox = true;
@@ -193,8 +198,11 @@ internal sealed class ChatForm : Form
         root.Controls.Add(_replyStrip, 0, 1);
         root.Controls.Add(_input, 0, 2);
         root.Controls.Add(sendRow, 0, 3);
-        root.Controls.Add(Theme.MakeDivider(Theme.Border, Padding.Empty), 0, 4);
-        root.Controls.Add(handRow, 0, 5);
+        if (!_admin) // v1.22: giơ tay chỉ có trong hội thoại với giảng viên
+        {
+            root.Controls.Add(Theme.MakeDivider(Theme.Border, Padding.Empty), 0, 4);
+            root.Controls.Add(handRow, 0, 5);
+        }
         root.Controls.Add(_status, 0, 6);
         Controls.Add(root);
 
@@ -376,6 +384,9 @@ internal sealed class ChatForm : Form
 
     // ---- display ----
 
+    /// <summary>v1.22: the other side of this conversation.</summary>
+    private string Who => _admin ? Core.AgentTerms.AdminLabel : Core.AgentTerms.Current.Manager;
+
     private void ApplyEnabled()
     {
         _sendButton.Enabled = _connected;
@@ -397,7 +408,7 @@ internal sealed class ChatForm : Form
         {
             (text, color) = (_notice, _noticeIsWarning ? Theme.Warning : Theme.TextSecondary);
         }
-        else if (_hand.Raised)
+        else if (_hand.Raised && !_admin)
         {
             (text, color) = (HandState.BadgeText(_hand), Theme.Warning);
         }
@@ -425,7 +436,7 @@ internal sealed class ChatForm : Form
         _history.Clear();
         if (entries.Count == 0)
         {
-            Append($"Chưa có tin nhắn. Tin của {Core.AgentTerms.Current.Manager} và tin bạn gửi trong lần chạy này sẽ hiện ở đây.",
+            Append($"Chưa có tin nhắn. Tin của {Who} và tin bạn gửi trong lần chạy này sẽ hiện ở đây.",
                 Theme.Small, Theme.TextSecondary);
         }
 

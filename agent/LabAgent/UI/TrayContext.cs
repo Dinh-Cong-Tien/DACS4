@@ -24,6 +24,7 @@ internal sealed class TrayContext : ApplicationContext
     // v1.11 (docs/04 §16): "✋ Giơ tay" / "Hạ tay" + "Nhắn giảng viên…"
     private readonly ToolStripMenuItem _handItem = new() { Visible = false };
     private readonly ToolStripMenuItem _chatItem = new() { Visible = false };
+    private readonly ToolStripMenuItem _adminChatItem = new() { Visible = false }; // v1.22 "Nhắn quản trị viên…"
     private readonly ToolStripSeparator _chatSeparator = new() { Visible = false };
     private Chat.ChatTrayState? _chatState;
     private string _connectionStatus = "Đang kết nối tới máy chủ...";
@@ -41,8 +42,10 @@ internal sealed class TrayContext : ApplicationContext
         _menu.Items.Add(_studentSeparator);
         _handItem.Click += (_, _) => HandToggleRequested?.Invoke();
         _chatItem.Click += (_, _) => ChatRequested?.Invoke();
+        _adminChatItem.Click += (_, _) => AdminChatRequested?.Invoke();
         _menu.Items.Add(_handItem);
         _menu.Items.Add(_chatItem);
+        _menu.Items.Add(_adminChatItem);
         _menu.Items.Add(_chatSeparator);
         _menu.Items.Add("Thông tin", null, (_, _) => ShowAbout());
         if (settings.AppMode)
@@ -161,6 +164,9 @@ internal sealed class TrayContext : ApplicationContext
     /// <summary>v1.11: tray "Nhắn giảng viên…" clicked (UI thread).</summary>
     public event Action? ChatRequested;
 
+    /// <summary>v1.22: tray "Nhắn quản trị viên…" clicked (UI thread).</summary>
+    public event Action? AdminChatRequested;
+
     /// <summary>v1.11 items from <c>ChatTrayRules.Compute</c>. Idempotent (called on every refresh). UI thread only.</summary>
     public void SetChatItems(Chat.ChatTrayState state)
     {
@@ -170,8 +176,9 @@ internal sealed class TrayContext : ApplicationContext
         }
 
         _chatState = state;
-        _handItem.Visible = _chatItem.Visible = _chatSeparator.Visible = state.Visible;
-        _handItem.Enabled = _chatItem.Enabled = state.Enabled;
+        _handItem.Visible = _chatItem.Visible = _adminChatItem.Visible = _chatSeparator.Visible = state.Visible;
+        _handItem.Enabled = _chatItem.Enabled = _adminChatItem.Enabled = state.Enabled;
+        _adminChatItem.Text = state.AdminChatItemText.Replace("&", "&&", StringComparison.Ordinal);
         _handItem.Text = state.HandText.Replace("&", "&&", StringComparison.Ordinal);
         _chatItem.Text = state.ChatItemText.Replace("&", "&&", StringComparison.Ordinal);
     }

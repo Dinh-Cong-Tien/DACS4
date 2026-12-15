@@ -12,7 +12,8 @@ public sealed record StudentMessagePayload(
     [property: JsonPropertyName("text")] string Text,
     [property: JsonPropertyName("replyTo"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReplyTo,
     [property: JsonPropertyName("studentCode"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StudentCode,
-    [property: JsonPropertyName("studentName"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StudentName)
+    [property: JsonPropertyName("studentName"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? StudentName,
+    [property: JsonPropertyName("to"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? To = null)
 {
     public const int MaxTextLength = 500;
 
@@ -20,7 +21,8 @@ public sealed record StudentMessagePayload(
     /// Null when nothing is left to send (empty / whitespace text). Line breaks are kept, other control characters
     /// removed, over-long text cut to 500 (never inside a surrogate pair). An invalid <paramref name="replyTo"/> is dropped.
     /// </summary>
-    public static StudentMessagePayload? Create(string? text, string? replyTo, Core.StudentIdentity? student)
+    /// <param name="toAdmin">v1.22: message the administrator (<c>"to":"ADMIN"</c>) instead of the teacher (field omitted).</param>
+    public static StudentMessagePayload? Create(string? text, string? replyTo, Core.StudentIdentity? student, bool toAdmin = false)
     {
         string t = ChatText.Clean(text, MaxTextLength, keepLineBreaks: true);
         if (t.Length == 0)
@@ -30,7 +32,8 @@ public sealed record StudentMessagePayload(
 
         string? code = string.IsNullOrWhiteSpace(student?.Code) ? null : student!.Code.Trim();
         string? name = string.IsNullOrWhiteSpace(student?.Name) ? null : student!.Name.Trim();
-        return new StudentMessagePayload(t, TeacherMessage.CleanMessageId(replyTo), code, name);
+        return new StudentMessagePayload(t, TeacherMessage.CleanMessageId(replyTo), code, name,
+            toAdmin ? TeacherMessage.AdminAudience : null);
     }
 }
 

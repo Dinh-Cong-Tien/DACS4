@@ -138,7 +138,11 @@ public sealed class SendThrottle
 }
 
 /// <summary>Tray items "✋ Giơ tay" / "Hạ tay" and "Nhắn …".</summary>
-public sealed record ChatTrayState(bool Visible, bool Enabled, string HandText, string ChatItemText);
+public sealed record ChatTrayState(bool Visible, bool Enabled, string HandText, string ChatItemText)
+{
+    /// <summary>v1.22: second chat item – the conversation with the administrator (same visibility / enabled rules).</summary>
+    public string AdminChatItemText => ChatTrayRules.AdminChatMenuText;
+}
 
 /// <summary>
 /// v1.11 tray rules (docs/04 §16): hidden during a Kiosk exam, greyed out while not connected to the Server.
@@ -155,6 +159,9 @@ public static class ChatTrayRules
     }
 
     public static string ChatMenuText(AgentTerms t) => $"Nhắn {t.Manager}…";
+
+    /// <summary>v1.22: tray item opening the separate conversation with the administrator.</summary>
+    public static readonly string AdminChatMenuText = $"Nhắn {AgentTerms.AdminLabel}…";
 }
 
 /// <summary>Inline status texts of the chat window.</summary>

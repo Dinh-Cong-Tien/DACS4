@@ -2,7 +2,7 @@
 // Agent báo mỗi ~2 s: số khung/giây nhận được + % mất gói (MetricsEvent.broadcast). Đường truyền không chở kịp (Wi-Fi yếu,
 // Tailscale đi vòng máy chủ trung gian) → gói xếp hàng / rơi → hình trễ và giật. Bộ điều khiển kiểu AIMD:
 //   • có máy mất gói > 3 % hoặc nhận < 60 % số khung đã gửi → GIẢM ngân sách 40 % (rồi chờ 4 s cho số liệu mới);
-//   • mọi máy nhận tốt (mất < 1 %, nhận ≥ 85 %) → TĂNG 15 % tới trần;
+//   • mọi máy nhận tốt (mất < 1 %, nhận ≥ 85 %) → TĂNG 25 % tới trần (v1.22; trước 15 % – hồi lại chậm);
 //   • ngân sách thấp → hạ khung 1080p xuống 720p (khung nhẹ ~2,5 lần → vẫn ~10 khung/giây thay vì 2–3 khung giật).
 
 export interface RxSample {
@@ -26,8 +26,8 @@ export const RATIO_BAD = 0.6;
 export const RATIO_GOOD = 0.85;
 /** Số liệu cũ hơn → bỏ (máy vừa mất kết nối / chưa báo). */
 export const SAMPLE_MAX_AGE_MS = 5000;
-/** Dưới ngưỡng này phát 720p. */
-export const HD_MIN_BUDGET = 700 * 1024;
+/** Dưới ngưỡng này phát 720p (v1.22: 500 KB/s, trước 700 – giữ Full HD lâu hơn cho chữ nét). */
+export const HD_MIN_BUDGET = 500 * 1024;
 
 export function initialRate(max: number): RateState {
   return { budget: max, holdUntil: 0 };
@@ -48,7 +48,7 @@ export function nextRate(st: RateState, max: number, samples: RxSample[], sentFp
     return { budget: Math.max(RATE_MIN, Math.round(budget * 0.6)), holdUntil: now + 4000 };
   }
   const good = fresh.every((s) => s.lossPercent < LOSS_GOOD && (!ratioMeaningful || s.fps >= sentFps * RATIO_GOOD));
-  if (good && now >= st.holdUntil) return { budget: Math.min(max, Math.round(budget * 1.15)), holdUntil: st.holdUntil };
+  if (good && now >= st.holdUntil) return { budget: Math.min(max, Math.round(budget * 1.25)), holdUntil: st.holdUntil };
   return { budget, holdUntil: st.holdUntil };
 }
 

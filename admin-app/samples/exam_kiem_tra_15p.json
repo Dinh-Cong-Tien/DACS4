@@ -1,0 +1,80 @@
+{
+  "questions": [
+    {
+      "id": 1,
+      "type": "SINGLE",
+      "question": "Từ khóa nào dùng để kế thừa một lớp trong Java?",
+      "options": ["A. implements", "B. extends", "C. inherits", "D. super"],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "id": 2,
+      "type": "SINGLE",
+      "question": "Kiểu dữ liệu nào sau đây KHÔNG phải kiểu nguyên thủy trong Java?",
+      "options": ["A. int", "B. boolean", "C. String", "D. double"],
+      "correctAnswer": "C",
+      "points": 1
+    },
+    {
+      "id": 3,
+      "type": "SINGLE",
+      "question": "Giao thức nào hoạt động ở tầng Transport và không đảm bảo tin cậy?",
+      "options": ["A. TCP", "B. UDP", "C. HTTP", "D. FTP"],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "id": 4,
+      "type": "SINGLE",
+      "question": "Câu lệnh SQL nào dùng để lấy dữ liệu từ bảng?",
+      "options": ["A. GET", "B. SELECT", "C. FETCH", "D. READ"],
+      "correctAnswer": "B",
+      "points": 1
+    },
+    {
+      "id": 5,
+      "type": "MULTIPLE",
+      "question": "Chọn TẤT CẢ các tính chất của lập trình hướng đối tượng (chọn đúng và đủ mới được điểm).",
+      "options": ["A. Đóng gói", "B. Kế thừa", "C. Biên dịch", "D. Đa hình"],
+      "correctAnswer": "ABD",
+      "points": 2
+    },
+    {
+      "id": 6,
+      "type": "MULTIPLE",
+      "question": "Những cấu trúc dữ liệu nào sau đây hoạt động theo nguyên tắc FIFO hoặc LIFO?",
+      "options": ["A. Stack", "B. Queue", "C. Cây nhị phân", "D. Đồ thị"],
+      "correctAnswer": "AB",
+      "points": 2
+    },
+    {
+      "id": 7,
+      "type": "TRUE_FALSE",
+      "question": "Trong Java, một lớp có thể kế thừa trực tiếp từ nhiều lớp cha.",
+      "correctAnswer": "B",
+      "points": 0.5
+    },
+    {
+      "id": 8,
+      "type": "TRUE_FALSE",
+      "question": "Địa chỉ IPv4 có độ dài 32 bit.",
+      "correctAnswer": "A",
+      "points": 0.5
+    },
+    {
+      "id": 9,
+      "type": "SHORT",
+      "question": "Cổng mặc định của giao thức HTTP là bao nhiêu?",
+      "correctAnswer": ["80", "cổng 80"],
+      "points": 0.5
+    },
+    {
+      "id": 10,
+      "type": "SHORT",
+      "question": "Độ phức tạp thời gian của thuật toán tìm kiếm nhị phân là gì? (viết dạng O(...))",
+      "correctAnswer": ["O(log n)", "O(logn)", "log n"],
+      "points": 0.5
+    }
+  ]
+}

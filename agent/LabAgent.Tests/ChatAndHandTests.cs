@@ -44,6 +44,17 @@ public class ChatAndHandTests
     }
 
     [Fact]
+    public void StudentMessage_v122_ToAdmin_AddsTo_TeacherOmitsIt()
+    {
+        string toAdmin = Encoding.UTF8.GetString(ProtocolJson.Serialize(StudentMessagePayload.Create("Máy lỗi", null, null, toAdmin: true)!));
+        Assert.Equal("{\"text\":\"Máy lỗi\",\"to\":\"ADMIN\"}", toAdmin);
+        string toTeacher = Encoding.UTF8.GetString(ProtocolJson.Serialize(StudentMessagePayload.Create("Máy lỗi", null, null)!));
+        Assert.DoesNotContain("\"to\"", toTeacher);
+        Assert.Equal("Nhắn quản trị viên…", ChatTrayRules.AdminChatMenuText);
+        Assert.Equal("Nhắn quản trị viên…", ChatTrayRules.Compute(true, false, false).AdminChatItemText);
+    }
+
+    [Fact]
     public void StudentMessage_OptionalFieldsOmitted_WhenNull()
     {
         StudentMessagePayload? p = StudentMessagePayload.Create("Xin chào", null, null);

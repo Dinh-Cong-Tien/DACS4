@@ -46,15 +46,16 @@ class TeachingGuardTest {
             RosterController.class, Set.of("create", "update", "delete", "rotateActivationCode", "addStudent",
                     "importStudents", "deleteStudent", "resetPin", "rotateRoomCode", "admit", "reject"),
             ClassReportController.class, Set.of("editRosterAttendance"),
-            MessageController.class, Set.of("markRead", "send", "lower", "lowerAll"),
+            MessageController.class, Set.of("lower", "lowerAll"), // v1.22: markRead / send – ADMIN dùng hội thoại riêng của mình
             BroadcastController.class, Set.of("start"),
             RoomFeatureController.class, Set.of("startSession", "endSession", "editAttendance", "putPolicy", "putExceptions"),
             IntegrityController.class, Set.of("review", "verdict", "capture"), // v1.15
             GradingController.class, Set.of("putGrading", "runSolution", "regrade", "override", "analyze", "review")); // v1.16
 
-    /** Endpoint ghi ADMIN vẫn được gọi: dừng phát khẩn cấp; sơ đồ phòng là hạ tầng. */
+    /** Endpoint ghi ADMIN vẫn được gọi: dừng phát khẩn cấp; sơ đồ phòng là hạ tầng; v1.22: hội thoại riêng với quản trị viên. */
     static final Map<Class<?>, Set<String>> EXEMPT = Map.of(
             BroadcastController.class, Set.of("stop"),
+            MessageController.class, Set.of("markRead", "send"),
             RoomFeatureController.class, Set.of("putLayout"));
 
     // ------------------------------------------------------------------ helper
@@ -123,7 +124,7 @@ class TeachingGuardTest {
                 checked++;
             }
         }
-        assertThat(checked).isEqualTo(47);
+        assertThat(checked).isEqualTo(45); // v1.22: −2 (tin nhắn: ADMIN có hội thoại riêng)
     }
 
     @Test

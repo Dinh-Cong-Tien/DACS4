@@ -54,7 +54,7 @@ export class JpegEncoderPool {
   }
 
   /** Số worker hợp lý: 2–3 (chừa lõi cho giao diện + chụp màn hình). null = không dùng được worker. */
-  static create(size = Math.min(3, Math.max(2, (globalThis.navigator?.hardwareConcurrency ?? 4) - 1))): JpegEncoderPool | null {
+  static create(size = Math.min(4, Math.max(2, (globalThis.navigator?.hardwareConcurrency ?? 4) - 1))): JpegEncoderPool | null {
     try {
       if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') return null;
       const url = URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' }));

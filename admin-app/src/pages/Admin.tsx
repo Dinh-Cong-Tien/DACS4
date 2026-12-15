@@ -37,6 +37,9 @@ import { useComputers } from '../store/computerStore';
 import { validSubnet } from '../lib/subnet';
 import { getTerms, useTerms } from '../store/termsStore';
 import { matchesText } from '../lib/textSearch';
+import { presenceView, usePresenceFeed } from '../store/presenceStore';
+import { useNow } from '../hooks/useNow';
+import { StaffScreenModal } from '../components/StaffScreenModal';
 
 type Tab = 'users' | 'rooms' | 'computers' | 'matrix';
 const TABS: Tab[] = ['users', 'rooms', 'computers', 'matrix'];
@@ -66,9 +69,17 @@ export default function Admin() {
           onChange={setTab}
           items={[
             { key: 'users', label: 'Tài khoản', icon: <UserCog /> },
-            { key: 'matrix', label: 'Ma trận phân quyền', icon: <ShieldCheck /> },
+            {
+              key: 'matrix',
+              label: 'Ma trận phân quyền',
+              icon: <ShieldCheck />,
+            },
             { key: 'rooms', label: 'Phòng máy', icon: <Building2 /> },
-            { key: 'computers', label: 'Máy trạm toàn hệ thống', icon: <Monitor /> },
+            {
+              key: 'computers',
+              label: 'Máy trạm toàn hệ thống',
+              icon: <Monitor />,
+            },
           ]}
         />
         {tab === 'users' && <UsersTab />}
@@ -152,8 +163,14 @@ function UsersTab() {
   const me = useAuth((s) => s.user);
   const rooms = useComputers((s) => s.rooms);
   const { data, error, loading, load } = useLoader(api.users);
+  // v1.21: trạng thái trực tuyến của từng tài khoản (máy tính / điện thoại), cập nhật tức thời
+  const livePresence = usePresenceFeed(data, load);
+  const now = useNow(30_000);
+  const presenceOf = (u: AdminUser) => presenceView(u.presence === undefined ? undefined : (livePresence[u.id] ?? u.presence), u.lastLoginAt, now);
+  const onlineCount = (data ?? []).filter((u) => (livePresence[u.id] ?? u.presence)?.online).length;
   const [edit, setEdit] = useState<AdminUser | 'new' | null>(null);
   const [assign, setAssign] = useState<AdminUser | null>(null);
+  const [screenOf, setScreenOf] = useState<AdminUser | null>(null); // v1.22: xem màn hình máy giảng viên
   const [del, setDel] = useState<AdminUser | null>(null);
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState('');
@@ -197,7 +214,7 @@ function UsersTab() {
       <Toolbar
         count={
           data
-            ? `${visible.length !== data.length ? `${visible.length}/` : ''}${data.length} tài khoản (${stats.admins} quản trị · ${stats.teachers} ${tm.manager}${stats.unassigned ? ` · ${stats.unassigned} chưa gán phòng` : ''})`
+            ? `${visible.length !== data.length ? `${visible.length}/` : ''}${data.length} tài khoản (${stats.admins} QTV · ${stats.teachers} ${tm.manager}${stats.unassigned ? ` · ${stats.unassigned} chưa gán phòng` : ''})${data.some((u) => u.presence !== undefined) ? ` · ${onlineCount} trực tuyến` : ''}`
             : ''
         }
         onReload={load}
@@ -261,19 +278,19 @@ function UsersTab() {
             <div className="flex items-center gap-2 border-b border-warn/30 bg-warn/[0.08] px-4 py-2 text-xs text-warn" role="status">
               <KeyRound className="h-3.5 w-3.5 shrink-0" />
               <span>
-                <b className="num">{weakPw.length}</b> tài khoản còn dùng mật khẩu mặc định hoặc do quản trị viên cấp ({weakPw.map((u) => u.username).join(', ')}) – sẽ bị
-                buộc đổi mật khẩu ở lần đăng nhập tới.
+                <b className="num">{weakPw.length}</b> tài khoản còn dùng mật khẩu mặc định hoặc do quản trị viên cấp (
+                {weakPw.map((u) => u.username).join(', ')}) – sẽ bị buộc đổi mật khẩu ở lần đăng nhập tới.
               </span>
             </div>
           )}
           <table className="table-base min-w-[880px]">
             <thead>
               <tr>
-                <th className="w-48">Tên đăng nhập</th>
-                <th className="min-w-[150px]">Họ tên</th>
+                <th className="w-40">Tên đăng nhập</th>
+                <th className="min-w-[120px]">Họ tên</th>
                 <th className="w-32">Vai trò</th>
-                <th className="min-w-[140px]">Phòng phụ trách</th>
-                <th className="w-40">Đăng nhập gần nhất</th>
+                <th className="min-w-[100px]">Phòng phụ trách</th>
+                <th className="min-w-[170px]">Hoạt động</th>
                 <th className="w-[1%] whitespace-nowrap text-right">Thao tác</th>
               </tr>
             </thead>
@@ -282,7 +299,7 @@ function UsersTab() {
                 <tr key={u.id}>
                   <td>
                     <span className="flex items-center gap-2.5">
-                      <Avatar name={u.fullName} size={28} />
+                      <Avatar name={u.fullName} size={28} status={presenceOf(u)?.online ? 'ok' : undefined} />
                       <span className="text-sm font-medium">{u.username}</span>
                       {me?.username === u.username && (
                         <Badge size="sm" tone="accent" title="Tài khoản đang đăng nhập">
@@ -291,7 +308,10 @@ function UsersTab() {
                       )}
                     </span>
                     {u.mustChangePassword && (
-                      <span className="ml-[38px] mt-0.5 flex items-center gap-1 whitespace-nowrap text-xs text-warn" title="Còn dùng mật khẩu mặc định hoặc do quản trị viên cấp – sẽ bị buộc đổi ở lần đăng nhập tới">
+                      <span
+                        className="ml-[38px] mt-0.5 flex items-center gap-1 whitespace-nowrap text-xs text-warn"
+                        title="Còn dùng mật khẩu mặc định hoặc do quản trị viên cấp – sẽ bị buộc đổi ở lần đăng nhập tới"
+                      >
                         <KeyRound className="h-3 w-3" /> Mật khẩu mặc định
                       </span>
                     )}
@@ -305,20 +325,51 @@ function UsersTab() {
                   <td>
                     <RoomScopeCell user={u} rooms={rooms} />
                   </td>
-                  <td className="text-xs" title={u.createdAt ? `Tạo lúc ${fmtDateTime(u.createdAt)}` : undefined}>
-                    {u.lastLoginAt ? (
-                      <>
-                        <span className="block text-ink/85">{fmtAgo(u.lastLoginAt)}</span>
-                        <span className="num block text-muted">{fmtDateTime(u.lastLoginAt)}</span>
-                      </>
-                    ) : u.lastLoginAt === null ? (
-                      <span className="text-muted">Chưa đăng nhập</span>
-                    ) : (
-                      <span className="num text-muted">Tạo {u.createdAt ? fmtDateTime(u.createdAt) : '—'}</span>
-                    )}
+                  <td className="whitespace-nowrap text-xs" title={u.createdAt ? `Tạo lúc ${fmtDateTime(u.createdAt)}` : undefined}>
+                    {(() => {
+                      const pv = presenceOf(u);
+                      // Server cũ (không có presence) → chỉ có lần đăng nhập gần nhất
+                      if (!pv)
+                        return u.lastLoginAt ? (
+                          <>
+                            <span className="block text-ink/85">{fmtAgo(u.lastLoginAt)}</span>
+                            <span className="num block text-muted">{fmtDateTime(u.lastLoginAt)}</span>
+                          </>
+                        ) : u.lastLoginAt === null ? (
+                          <span className="text-muted">Chưa đăng nhập</span>
+                        ) : (
+                          <span className="num text-muted">Tạo {u.createdAt ? fmtDateTime(u.createdAt) : '—'}</span>
+                        );
+                      const never = !pv.online && u.lastLoginAt === null && !(livePresence[u.id] ?? u.presence)?.lastSeenAt;
+                      return (
+                        <>
+                          <span className={cx('flex items-center gap-1.5 font-medium', pv.online ? 'text-ok' : 'text-muted')}>
+                            <span className={cx('h-2 w-2 shrink-0 rounded-full', pv.online ? 'bg-ok' : 'bg-muted/50')} aria-hidden />
+                            {never ? 'Chưa đăng nhập' : pv.text}
+                          </span>
+                          {pv.devices ? (
+                            <span className="block pl-3.5 text-muted">{pv.devices}</span>
+                          ) : u.lastLoginAt ? (
+                            <span className="num block pl-3.5 text-muted">Đăng nhập {fmtDateTime(u.lastLoginAt)}</span>
+                          ) : null}
+                        </>
+                      );
+                    })()}
                   </td>
                   <td className="text-right">
                     <div className="inline-flex flex-nowrap gap-1">
+                      {u.role === 'ROLE_TEACHER' && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          icon={<Monitor className="h-3.5 w-3.5" />}
+                          onClick={() => setScreenOf(u)}
+                          aria-label={`Xem màn hình máy của ${u.username}`}
+                          title={`Xem màn hình máy của ${u.username} (app giảng viên gửi mỗi 5 giây khi đang đăng nhập trên máy tính)`}
+                        >
+                          <span className="hidden 2xl:inline">Màn hình</span>
+                        </Button>
+                      )}
                       {u.role === 'ROLE_TEACHER' && (
                         <Button
                           size="sm"
@@ -328,7 +379,8 @@ function UsersTab() {
                           aria-label={`Phân công phòng cho ${u.username}`}
                           title={`Phân công phòng cho ${u.username}`}
                         >
-                          Phân công
+                          {/* màn hình hẹp: chỉ biểu tượng (tooltip ghi rõ) để cột Xóa không bị đẩy khỏi bảng */}
+                          <span className="hidden 2xl:inline">Phân công</span>
                         </Button>
                       )}
                       <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEdit(u)}>
@@ -366,6 +418,7 @@ function UsersTab() {
           }}
         />
       )}
+      {screenOf && <StaffScreenModal user={screenOf} online={!!presenceOf(screenOf)?.online} onClose={() => setScreenOf(null)} />}
       {assign && (
         <AssignRoomsModal
           user={assign}
@@ -755,10 +808,7 @@ function AccessMatrixTab() {
     setLocalRooms(next);
   }, [data]);
 
-  const teachers = useMemo(
-    () => (data ?? []).filter((u) => u.role === 'ROLE_TEACHER').sort((a, b) => a.username.localeCompare(b.username, 'vi')),
-    [data],
-  );
+  const teachers = useMemo(() => (data ?? []).filter((u) => u.role === 'ROLE_TEACHER').sort((a, b) => a.username.localeCompare(b.username, 'vi')), [data]);
 
   const toggle = async (teacher: AdminUser, room: Room) => {
     if (busyUser[teacher.id]) return;
@@ -1148,8 +1198,14 @@ function ComputersTab() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [del, setDel] = useState<Computer | null>(null);
-  const [moving, setMoving] = useState<{ targets: Computer[]; targetRoom: Room } | null>(null);
-  const [bulkCmd, setBulkCmd] = useState<{ command: CommandType; targets: Computer[] } | null>(null);
+  const [moving, setMoving] = useState<{
+    targets: Computer[];
+    targetRoom: Room;
+  } | null>(null);
+  const [bulkCmd, setBulkCmd] = useState<{
+    command: CommandType;
+    targets: Computer[];
+  } | null>(null);
   const [waking, setWaking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState('');
@@ -1269,7 +1325,12 @@ function ComputersTab() {
         onReload={load}
         loading={loading}
       >
-        <select className="field w-56" value={roomFilter} onChange={(e) => setRoomFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))} aria-label="Lọc theo phòng máy">
+        <select
+          className="field w-56"
+          value={roomFilter}
+          onChange={(e) => setRoomFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
+          aria-label="Lọc theo phòng máy"
+        >
           <option value="ALL">Tất cả phòng máy ({rooms.length})</option>
           {rooms.map((r) => (
             <option key={r.id} value={r.id}>
@@ -1277,7 +1338,12 @@ function ComputersTab() {
             </option>
           ))}
         </select>
-        <select className="field w-40" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as 'ALL' | ComputerStatus)} aria-label="Lọc trạng thái">
+        <select
+          className="field w-40"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as 'ALL' | ComputerStatus)}
+          aria-label="Lọc trạng thái"
+        >
           <option value="ALL">Mọi trạng thái</option>
           <option value="ONLINE">Trực tuyến</option>
           <option value="OFFLINE">Ngoại tuyến</option>
@@ -1325,7 +1391,8 @@ function ComputersTab() {
               setWaking(false);
             }}
           >
-            Bật máy{selectedOffline.length ? ` (${selectedOffline.length})` : ''}
+            Bật máy
+            {selectedOffline.length ? ` (${selectedOffline.length})` : ''}
           </Button>
           <Button size="xs" icon={<Lock className="h-3.5 w-3.5" />} onClick={() => setBulkCmd({ command: 'LOCK_SCREEN', targets: selectedList })}>
             Khóa
@@ -1336,7 +1403,12 @@ function ComputersTab() {
           <Button size="xs" icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={() => setBulkCmd({ command: 'REBOOT', targets: selectedList })}>
             Khởi động lại
           </Button>
-          <Button size="xs" variant="danger-outline" icon={<Power className="h-3.5 w-3.5" />} onClick={() => setBulkCmd({ command: 'SHUTDOWN', targets: selectedList })}>
+          <Button
+            size="xs"
+            variant="danger-outline"
+            icon={<Power className="h-3.5 w-3.5" />}
+            onClick={() => setBulkCmd({ command: 'SHUTDOWN', targets: selectedList })}
+          >
             Tắt máy
           </Button>
           {canMove && (
@@ -1505,7 +1577,8 @@ function ComputersTab() {
         onConfirm={move}
       >
         Chuyển <b>{moving?.targets.length === 1 ? moving.targets[0].computerName : `${moving?.targets.length} máy đã chọn`}</b> sang{' '}
-        <b>{moving?.targetRoom.roomName}</b>. Máy đang thi hoặc đã thuộc phòng đích sẽ được bỏ qua; chỉ {tm.manager} phụ trách phòng mới thấy và điều khiển được.
+        <b>{moving?.targetRoom.roomName}</b>. Máy đang thi hoặc đã thuộc phòng đích sẽ được bỏ qua; chỉ {tm.manager} phụ trách phòng mới thấy và điều khiển
+        được.
       </ConfirmDialog>
       <ConfirmDialog open={!!del} danger title="Xóa máy trạm?" confirmText="Xóa" loading={busy} onCancel={() => setDel(null)} onConfirm={remove}>
         Xóa <b>{del?.computerName}</b>

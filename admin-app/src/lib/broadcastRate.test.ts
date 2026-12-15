@@ -18,7 +18,7 @@ describe('nextRate – trình chiếu tự điều tiết theo máy nhận', () 
   });
   it('mọi máy nhận tốt → tăng 15 % tới trần', () => {
     const low = { budget: 400 * 1024, holdUntil: 0 };
-    expect(nextRate(low, MAX, [s(17, 0.2)], 18, 10_000).budget).toBe(Math.round(400 * 1024 * 1.15));
+    expect(nextRate(low, MAX, [s(17, 0.2)], 18, 10_000).budget).toBe(Math.round(400 * 1024 * 1.25));
     expect(nextRate({ budget: MAX, holdUntil: 0 }, MAX, [s(18, 0)], 18, 10_000).budget).toBe(MAX);
   });
   it('màn hình đứng yên (gửi < 3 khung/giây) → không phạt vì fps thấp', () => {

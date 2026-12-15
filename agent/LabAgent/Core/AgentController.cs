@@ -96,10 +96,12 @@ internal sealed class AgentController : IDisposable
 
     // v1.11 "Nhắn giảng viên & Giơ tay" (docs/04 §16): UI thread only.
     private readonly ChatLog _chatLog = new();
+    private readonly ChatLog _adminChatLog = new(); // v1.22: separate conversation with the administrator
     private readonly HandState _hand = new();
     private readonly SendThrottle _messageThrottle = new();          // 1 message / 2 s (Server: same limit)
     private readonly SendThrottle _handThrottle = new(intervalMs: 1000);
     private ChatForm? _chatForm;
+    private ChatForm? _adminChatForm; // v1.22
     private HandBadgeForm? _handBadge;
 
     // --test-remote capture (encode only, not sent) currently running; START_REMOTE replaces it with the real sink.
@@ -167,6 +169,7 @@ internal sealed class AgentController : IDisposable
         _tray.LeaveSessionRequested += OnTrayLeave;
         _tray.HandToggleRequested += OnTrayHandToggle;
         _tray.ChatRequested += OnTrayChat;
+        _tray.AdminChatRequested += OnTrayAdminChat;
         AgentTerms.Changed += OnTermsChanged;
 
         // Synchronous on the network thread, before the reader loop starts: the APP_POLICY the Server sends right
@@ -249,9 +252,12 @@ internal sealed class AgentController : IDisposable
         _tray.LeaveSessionRequested -= OnTrayLeave;
         _tray.HandToggleRequested -= OnTrayHandToggle;
         _tray.ChatRequested -= OnTrayChat;
+        _tray.AdminChatRequested -= OnTrayAdminChat;
         AgentTerms.Changed -= OnTermsChanged;
         _chatForm?.Dispose();
         _chatForm = null;
+        _adminChatForm?.Dispose();
+        _adminChatForm = null;
         _handBadge?.Dispose();
         _handBadge = null;
         _remoteBadge?.Dispose();
@@ -634,7 +640,8 @@ internal sealed class AgentController : IDisposable
 
                 Post(() =>
                 {
-                    _chatLog.AddTeacher(message.Message, message.From, DateTimeOffset.Now, message.MessageId); // v1.11
+                    // v1.11; v1.22: the administrator's messages go to their own conversation
+                    (message.FromAdmin ? _adminChatLog : _chatLog).AddTeacher(message.Message, message.From, DateTimeOffset.Now, message.MessageId);
                     ShowTeacherMessage(message);
                 });
                 break;
@@ -1290,7 +1297,7 @@ internal sealed class AgentController : IDisposable
             // v1.7: "Đã hiểu" → MESSAGE_ACK {messageId} (write lock inside SendAsync; dropped when offline)
             _messagePopup = new MessagePopupForm(
                 id => _client.Post(Opcodes.MessageAck, ProtocolJson.Serialize(new MessageAckPayload(id))),
-                replyTo => OpenChat(replyTo),                    // v1.11 "Trả lời"
+                replyTo => OpenChat(replyTo, _adminChatLog.FindTeacher(replyTo) != null), // v1.11 "Trả lời" (v1.22: đúng hội thoại)
                 () => !_disposed && _connected && !IsChatBlocked);
         }
 
@@ -1645,10 +1652,16 @@ internal sealed class AgentController : IDisposable
             {
                 CloseChatForm();
             }
-            else if (_chatForm is { IsDisposed: false } form)
+            else
             {
-                form.SetConnected(connected);
-                form.SetHand(hand);
+                foreach (ChatForm? f in new[] { _chatForm, _adminChatForm })
+                {
+                    if (f is { IsDisposed: false } form)
+                    {
+                        form.SetConnected(connected);
+                        form.SetHand(hand);
+                    }
+                }
             }
 
             if (hand.Raised && connected && !blocked)
@@ -1681,17 +1694,23 @@ internal sealed class AgentController : IDisposable
         UpdateChatUi();
     }
 
-    /// <summary>Opens (or brings up) the single chat window; <paramref name="replyTo"/> = teacher messageId being answered.</summary>
-    private void OpenChat(string? replyTo)
+    /// <summary>
+    /// Opens (or brings up) the chat window; <paramref name="replyTo"/> = teacher messageId being answered.
+    /// v1.22: <paramref name="admin"/> = the separate conversation with the administrator (own window and log).
+    /// </summary>
+    private void OpenChat(string? replyTo, bool admin = false)
     {
         if (_disposed || IsChatBlocked)
         {
             return;
         }
 
-        if (_chatForm is not { IsDisposed: false } form)
+        ChatForm? current = admin ? _adminChatForm : _chatForm;
+        if (current is not { IsDisposed: false } form)
         {
-            form = new ChatForm(_chatLog, SendStudentMessage, SendHandRaise);
+            form = admin
+                ? new ChatForm(_adminChatLog, (text, reply) => SendStudentMessage(text, reply, toAdmin: true), SendHandRaise, admin: true)
+                : new ChatForm(_chatLog, (text, reply) => SendStudentMessage(text, reply), SendHandRaise);
             ChatForm created = form;
             created.FormClosed += (_, _) =>
             {
@@ -1699,9 +1718,20 @@ internal sealed class AgentController : IDisposable
                 {
                     _chatForm = null;
                 }
+                else if (ReferenceEquals(_adminChatForm, created))
+                {
+                    _adminChatForm = null;
+                }
                 // a modeless Form disposes itself after Close()
             };
-            _chatForm = created;
+            if (admin)
+            {
+                _adminChatForm = created;
+            }
+            else
+            {
+                _chatForm = created;
+            }
         }
 
         form.SetConnected(_connected);
@@ -1726,8 +1756,14 @@ internal sealed class AgentController : IDisposable
 
     private void CloseChatForm()
     {
-        ChatForm? form = _chatForm;
+        CloseChatForm(_chatForm);
         _chatForm = null;
+        CloseChatForm(_adminChatForm); // v1.22
+        _adminChatForm = null;
+    }
+
+    private static void CloseChatForm(ChatForm? form)
+    {
         if (form is { IsDisposed: false })
         {
             try
@@ -1743,7 +1779,7 @@ internal sealed class AgentController : IDisposable
     }
 
     /// <summary>Chat window "Gửi" → <c>STUDENT_MESSAGE</c> (write lock inside SendAsync).</summary>
-    private ChatSendResult SendStudentMessage(string text, string? replyTo)
+    private ChatSendResult SendStudentMessage(string text, string? replyTo, bool toAdmin = false)
     {
         if (IsChatBlocked)
         {
@@ -1755,7 +1791,7 @@ internal sealed class AgentController : IDisposable
             return ChatSendResult.Offline;
         }
 
-        StudentMessagePayload? payload = StudentMessagePayload.Create(text, replyTo, StudentStatus.KioskPrefill(_presence.Current));
+        StudentMessagePayload? payload = StudentMessagePayload.Create(text, replyTo, StudentStatus.KioskPrefill(_presence.Current), toAdmin);
         if (payload == null)
         {
             return ChatSendResult.Empty;
@@ -1767,8 +1803,8 @@ internal sealed class AgentController : IDisposable
         }
 
         _client.Post(Opcodes.StudentMessage, ProtocolJson.Serialize(payload));
-        _chatLog.AddOwn(payload.Text, DateTimeOffset.Now, payload.ReplyTo);
-        Log.Info($"STUDENT_MESSAGE sent ({payload.Text.Length} chars{(payload.ReplyTo != null ? ", reply to " + payload.ReplyTo : string.Empty)})");
+        (toAdmin ? _adminChatLog : _chatLog).AddOwn(payload.Text, DateTimeOffset.Now, payload.ReplyTo);
+        Log.Info($"STUDENT_MESSAGE sent{(toAdmin ? " to the administrator" : string.Empty)} ({payload.Text.Length} chars{(payload.ReplyTo != null ? ", reply to " + payload.ReplyTo : string.Empty)})");
         return ChatSendResult.Sent;
     }
 
@@ -1811,6 +1847,8 @@ internal sealed class AgentController : IDisposable
     }
 
     private void OnTrayChat() => OpenChat(null);
+
+    private void OnTrayAdminChat() => OpenChat(null, admin: true); // v1.22
 
     private void OnBadgeClicked()
     {

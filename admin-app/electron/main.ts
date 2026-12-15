@@ -308,6 +308,19 @@ ipcMain.handle('labmaster:get-screen-source', async () => {
   return primary.id;
 });
 
+/**
+ * v1.22 (docs/03 Mục 7.9): ảnh màn hình chính 1280×720 JPEG để app GIẢNG VIÊN gửi cho quản trị viên xem (không cần LabAgent).
+ * Trả { jpeg, host } – host = tên máy Windows.
+ */
+ipcMain.handle('labmaster:capture-staff-screen', async () => {
+  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1280, height: 720 } });
+  const primaryId = String(screen.getPrimaryDisplay().id);
+  const primary = sources.find((s) => s.display_id === primaryId) ?? sources[0];
+  if (!primary || primary.thumbnail.isEmpty()) return null;
+  const jpeg = primary.thumbnail.toJPEG(60);
+  return { jpeg: jpeg.buffer.slice(jpeg.byteOffset, jpeg.byteOffset + jpeg.byteLength), host: os.hostname() };
+});
+
 ipcMain.handle('labmaster:broadcast-start', (_e, nic: string, group: string, port: number, unicastTargets?: string[]) =>
   broadcaster.start(nic, group, port, unicastTargets ?? []),
 );

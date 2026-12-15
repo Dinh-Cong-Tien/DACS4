@@ -268,6 +268,7 @@ Payload có thể rỗng (N = 0) → Agent dùng thông báo mặc định.
   "messageId": "m-0a1b2c3d4e5f", "level": "WARNING" }
 ```
 - v1.7: `messageId` (≤ 40 ký tự ASCII in được, sai → bỏ) và `level` ∈ `INFO` (xanh, mặc định) / `WARNING` (vàng) / `URGENT` (đỏ, **không tự đóng, không có nút ×** – sinh viên phải bấm "Đã hiểu"). Có `messageId` → nút đổi thành **"Đã hiểu"**, bấm → Agent gửi `0x0036 MESSAGE_ACK {"messageId":"m-0a1b2c3d4e5f"}`; đóng bằng × hoặc tự hết giờ → không gửi. Server chỉ chấp nhận ACK của máy có trong danh sách nhận, 1 lần / máy, trong 24 h, và đẩy sự kiện `MESSAGE_READ` (`docs/03` Mục 6).
+- v1.22: `"audience":"ADMIN"` (chỉ có khi người gửi là quản trị viên) → Agent đưa tin vào hội thoại riêng với quản trị viên (khay "Nhắn quản trị viên…"), tiêu đề hộp "Thông báo từ quản trị viên"; thiếu / khác → hội thoại với giảng viên như cũ.
 - `message`: 1–500 ký tự (bắt buộc). `from`: họ tên giáo viên gửi. `durationSeconds`: 5–120 (mặc định 15). Server đã kiểm tra các giới hạn này; Agent vẫn phòng thủ: `message` rỗng → bỏ qua gói, dài hơn 500 → cắt còn 500, `from` rỗng → "Giáo viên", `durationSeconds` ngoài khoảng → kẹp về 5–120.
 - Agent hiện một hộp thông báo **không chặn** (không cướp focus bàn phím, không có hook), luôn nằm trên cùng – kể cả trên Kiosk thi và màn hình khóa – ở góc dưới phải màn hình chính, có nút Đóng, tự đóng sau `durationSeconds`. Tin mới đến khi tin cũ còn hiện → thay nội dung và đặt lại thời gian (không chồng nhiều hộp).
 - Không đổi trạng thái máy; không ảnh hưởng Fail-safe.
@@ -276,6 +277,7 @@ Payload có thể rỗng (N = 0) → Agent dùng thông báo mặc định.
 ```json
 { "text": "Thầy ơi em không chạy được file main.cpp", "replyTo": "m-0a1b2c3d4e5f", "studentCode": "2251220001", "studentName": "Nguyễn Văn An" }
 ```
+- v1.22: `"to":"ADMIN"` (tùy chọn) = nhắn **quản trị viên** (hội thoại riêng, `docs/03` Mục 16); thiếu / khác → nhắn giảng viên.
 - `text` 1–500 ký tự (trim; rỗng → Server bỏ qua). `replyTo` (tùy chọn) = `messageId` của tin giảng viên đang trả lời. `studentCode` / `studentName` tùy chọn (Agent điền từ `STUDENT_STATUS` nếu đã vào buổi); Server ưu tiên người đang ở máy trong buổi (`session_participants` ADMITTED, `left_at` NULL), không có thì dùng giá trị gửi lên, vẫn trống → tài khoản Windows của máy.
 - Chống spam: Server nhận tối đa **1 tin / 2 giây / máy** và 30 tin / 10 phút / máy; vượt → bỏ qua (log DEBUG).
 - Máy đang thi (`IN_EXAM`) → Server bỏ qua (Kiosk không có ô nhắn).

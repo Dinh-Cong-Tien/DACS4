@@ -435,6 +435,19 @@ export interface AdminUser {
   lastLoginAt?: string | null;
   /** v1.21: còn dùng mật khẩu mặc định / do quản trị viên cấp → sẽ bị buộc đổi ở lần đăng nhập tới. */
   mustChangePassword?: boolean;
+  /** v1.21: đang mở app hay không (undefined = Server cũ chưa hỗ trợ). */
+  presence?: UserPresence | null;
+}
+/** v1.21: payload của /users[].presence và /topic/presence (chỉ ADMIN). */
+export interface UserPresence {
+  userId: number;
+  online: boolean;
+  desktopSessions: number;
+  mobileSessions: number;
+  /** Kết nối sớm nhất còn mở. */
+  onlineSince: string | null;
+  /** Lúc kết nối cuối đóng (null = chưa thấy kể từ khi Server khởi động). */
+  lastSeenAt: string | null;
 }
 export interface UserRooms {
   userId: number;
@@ -927,6 +940,8 @@ export interface RoomMessage {
   /** TEACHER: lúc máy bấm "Đã hiểu"; STUDENT: lúc giảng viên đánh dấu đã đọc. */
   readAt: string | null;
   createdAt: string;
+  /** v1.22: hội thoại với giảng viên (TEACHER) hay quản trị viên (ADMIN). Server chỉ trả hội thoại của người đang đăng nhập. */
+  audience?: 'TEACHER' | 'ADMIN';
 }
 
 export type RoomMessageEvent =
