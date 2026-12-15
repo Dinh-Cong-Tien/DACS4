@@ -20,8 +20,16 @@ public static class ExamCaptureShield
     /// <summary>Đang có cửa sổ bài thi được bảo vệ (đọc từ luồng chụp màn hình).</summary>
     public static bool Active => _active;
 
+    /// <summary>v1.22: false – giảng viên xem được màn hình sinh viên làm bài (ảnh thu nhỏ, Điều khiển, bằng chứng).</summary>
+    public const bool Enabled = false;
+
     public static void Protect(IntPtr hwnd)
     {
+        if (!Enabled)
+        {
+            return;
+        }
+
         _active = true;
         if (hwnd == IntPtr.Zero)
         {

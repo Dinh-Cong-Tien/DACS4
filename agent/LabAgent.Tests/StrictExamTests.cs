@@ -53,7 +53,7 @@ public class StrictExamTests
         var hook = new FakeHook();
         var state = new AgentState(hook) { IsKioskModeActive = true };
         state.ApplyState();
-        Assert.True(hook.BlockInjected);
+        Assert.False(hook.BlockInjected); // v1.22: thi không chặn input "tiêm" (bộ gõ tiếng Việt)
         Assert.False(hook.BlockAllKeys); // màn hình nhập mã + họ tên
 
         state.ExamKeyboardLocked = true;   // sang màn hình câu hỏi
@@ -131,13 +131,15 @@ public class StrictExamTests
         => Assert.False(AppPolicyEnforcer.Decide(AppPolicyEnforcer.ExamLockdownPolicy, "LabAgent.exe", true, 4242, 4242, "LabAgent"));
 
     [Fact]
-    public void Placeholder_SaysExamWhenShieldActive()
+    public void Placeholder_v122_ShieldOff_ExamScreenIsNotHidden()
     {
+        Assert.False(ExamCaptureShield.Enabled); // v1.22: giảng viên xem được màn hình sinh viên làm bài
         Assert.Equal(PlaceholderRenderer.DarkMessage, PlaceholderRenderer.MessageFor(ScreenState.Dark));
-        ExamCaptureShield.Protect(IntPtr.Zero); // không có cửa sổ thật trong test – chỉ bật cờ
+        ExamCaptureShield.Protect(IntPtr.Zero);
         try
         {
-            Assert.Equal(PlaceholderRenderer.ExamMessage, PlaceholderRenderer.MessageFor(ScreenState.Dark));
+            Assert.False(ExamCaptureShield.Active);
+            Assert.Equal(PlaceholderRenderer.DarkMessage, PlaceholderRenderer.MessageFor(ScreenState.Dark));
         }
         finally
         {
