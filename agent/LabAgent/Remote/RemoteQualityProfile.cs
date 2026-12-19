@@ -48,11 +48,11 @@ public sealed class RemoteQualityProfile
 
     private static readonly RemoteQualityProfile[] Table =
     {
-        new(0, 1920, 1080, 70, 85, 80, 50, 20, 2560 * 1024),
-        new(1, 1600, 900, 65, 80, 75, 66, 15, 1600 * 1024),
-        new(2, 1280, 720, 60, 75, 70, 66, 15, 900 * 1024),
-        new(3, 1024, 576, 50, 65, 60, 83, 12, 450 * 1024),
-        new(4, 800, 450, 40, 55, 50, 100, 10, 220 * 1024),
+        new(0, 1920, 1080, 70, 85, 80, 33, 30, 4096 * 1024), // v1.22: 30 fps (trước 20), ngân sách 4 MB/s
+        new(1, 1600, 900, 65, 80, 75, 40, 25, 2560 * 1024),
+        new(2, 1280, 720, 60, 75, 70, 50, 20, 1536 * 1024),
+        new(3, 1024, 576, 50, 65, 60, 66, 15, 800 * 1024),
+        new(4, 800, 450, 40, 55, 50, 83, 12, 400 * 1024),
     };
 
     private RemoteQualityProfile(int level, int boxWidth, int boxHeight, int minQuality, int maxQuality, int startQuality,

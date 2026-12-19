@@ -142,7 +142,7 @@ export default function Settings() {
               )}
               {live && <p className="mt-2 text-xs text-warn">Đang trình chiếu – dừng trình chiếu để đổi card mạng.</p>}
               <p className="mt-3 text-xs text-muted">
-                Nhóm Multicast <span className="font-mono text-ink/85">239.255.42.99:5005</span> · TTL 2 · JPEG 1920×1080, tối đa 20 fps, ≤ 12 Mbps (màn hình đứng yên gần như không tốn).
+                Nhóm Multicast <span className="font-mono text-ink/85">239.255.42.99:5005</span> · TTL 2 · JPEG 1920×1080, tối đa 30 fps, ≤ 29 Mbps (màn hình đứng yên gần như không tốn).
               </p>
             </>
           )}

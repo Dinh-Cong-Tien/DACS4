@@ -24,7 +24,7 @@ public sealed class ScreenCapturer : IDisposable
 {
     public const int Width = 1920;
     public const int Height = 1080;
-    public const int FrameIntervalMs = 50;
+    public const int FrameIntervalMs = 33; // v1.22: 30 fps (trước 50 ms = 20 fps) – hình mượt hơn
     // v1.8.5: chữ phải đọc được – chất lượng JPEG 70–85 (trước 30–65 làm chữ nhòe ở 1080p). Màn hình nhiều chữ đổi liên
     // tục thì giảm fps (ngân sách byte) thay vì giảm độ nét; màn hình đứng yên gần như không tốn (bỏ khung trùng).
     public const int InitialQuality = 80;
@@ -34,7 +34,7 @@ public sealed class ScreenCapturer : IDisposable
     public const int LowWaterBytes = 180 * 1024;
 
     /// <summary>v1.8.5: byte budget per second (≈ 20 Mbps, was 12) – over it the loop waits for the next second.</summary>
-    public const int MaxBytesPerSecond = 2560 * 1024;
+    public const int MaxBytesPerSecond = 4096 * 1024; // v1.22: ≈ 33 Mbps cho 30 fps 1080p
 
     /// <summary>
     /// v1.8.5: the capture already has the output size → encode it directly (no resampling blur). Also true when the

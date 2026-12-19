@@ -12,11 +12,11 @@ public class RemoteQualityV118Tests
     // ---------- level table (contract §1) ----------
 
     [Theory]
-    [InlineData(0, 1920, 1080, 70, 85, 80, 50, 20, 2560)]
-    [InlineData(1, 1600, 900, 65, 80, 75, 66, 15, 1600)]
-    [InlineData(2, 1280, 720, 60, 75, 70, 66, 15, 900)]
-    [InlineData(3, 1024, 576, 50, 65, 60, 83, 12, 450)]
-    [InlineData(4, 800, 450, 40, 55, 50, 100, 10, 220)]
+    [InlineData(0, 1920, 1080, 70, 85, 80, 33, 30, 4096)]
+    [InlineData(1, 1600, 900, 65, 80, 75, 40, 25, 2560)]
+    [InlineData(2, 1280, 720, 60, 75, 70, 50, 20, 1536)]
+    [InlineData(3, 1024, 576, 50, 65, 60, 66, 15, 800)]
+    [InlineData(4, 800, 450, 40, 55, 50, 83, 12, 400)]
     public void Profile_Table(int level, int bw, int bh, int qmin, int qmax, int qstart, int interval, int fps, int kb)
     {
         RemoteQualityProfile p = RemoteQualityProfile.For(level);
@@ -107,9 +107,9 @@ public class RemoteQualityV118Tests
     }
 
     [Theory]
-    [InlineData(220 * 1024, 0, 300, 4, 700)]   // level 4 budget spent after 300 ms → wait 700 ms
-    [InlineData(220 * 1024 - 1, 0, 300, 4, 0)]
-    [InlineData(900 * 1024, 0, 500, 2, 500)]
+    [InlineData(400 * 1024, 0, 300, 4, 700)]   // level 4 budget spent after 300 ms → wait 700 ms
+    [InlineData(400 * 1024 - 1, 0, 300, 4, 0)]
+    [InlineData(1536 * 1024, 0, 500, 2, 500)]
     [InlineData(900 * 1024, 0, 500, 0, 0)]     // level 0: 2.5 MB/s, still under
     public void BudgetWaitMs_PerLevel(long bytes, long start, long now, int level, int expected)
         => Assert.Equal(expected, ScreenCapturer.BudgetWaitMs(bytes, start, now, RemoteQualityProfile.For(level).MaxBytesPerSecond));
@@ -449,7 +449,7 @@ public class RemoteQualityV118Tests
         Assert.Equal(3, j.GetProperty("localLevel").GetInt32());
         Assert.Equal(1024, j.GetProperty("width").GetInt32());
         Assert.Equal(576, j.GetProperty("height").GetInt32());
-        Assert.Equal(12, j.GetProperty("maxFps").GetInt32());
+        Assert.Equal(15, j.GetProperty("maxFps").GetInt32());
         Assert.Equal(0, doc.RootElement.GetProperty("current").GetInt32());
     }
 

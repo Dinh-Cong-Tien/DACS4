@@ -235,7 +235,7 @@ Mã không có trong bảng → bỏ qua. Mũi tên/Home/End/Delete/PageUp/PageD
 - Chụp `Screen.PrimaryScreen.Bounds` bằng `Graphics.CopyFromScreen` (yêu cầu DPI aware – Mục 0).
 - Scale về khung **tối đa 1920×1080 giữ đúng tỉ lệ màn hình** (v1.18: đây là **mức 0**; khung / JPEG / fps / ngân sách đổi theo mức chất lượng hiệu lực – Mục 5.3) (v1.8.3, trước là 1280×720; `ScreenCapturer.FitSize`: 1920×1080 giữ nguyên, 2560×1440 → 1920×1080, 1920×1200 → 1728×1080, 3840×1080 → 1920×540; màn hình nhỏ hơn khung không phóng to; kích thước chẵn), `InterpolationMode.Bilinear`, nén JPEG chất lượng **80, thích ứng 70–85** (v1.8.5 – trước 55 / 30–65 làm chữ nhòe ở 1080p; khung > 360 KB → −5, < 180 KB → +5). **Màn hình ≤ 1920×1080 được nén thẳng ảnh chụp** (`IsNativeSize`), không vẽ lại qua bộ lọc bilinear (vẽ cùng kích thước vẫn làm chữ nhòe nửa điểm ảnh). v1.19: màn hình kích thước lẻ (1365×767 → khung chẵn 1364×766) cũng đi đường nén thẳng – cắt ≤ 1 điểm ảnh ở mép phải/dưới thay vì vẽ lại cả khung (trước đây mọi khung bị bilinear, chữ nhòe); chỉ cấp bitmap cỡ màn hình khi thật sự thu nhỏ. Đổi độ phân giải → dựng lại bitmap và gửi khung mới ngay. Tọa độ chuột/phím vẫn chuẩn hóa 0–1 nên không đổi.
 - **Tái sử dụng** `Bitmap`/`Graphics`/`MemoryStream` giữa các frame (không `new` mỗi frame → tránh GC và rò rỉ GDI handle).
-- Nhịp **20 fps** (mỗi 50ms, v1.8.3 – trước 15 fps) và **ngân sách 2,5 MB/s** (`MaxBytesPerSecond`, ≈ 20 Mbps – v1.8.5, trước 1,5 MB/s): gửi hết ngân sách trong 1 giây → chờ sang giây kế (màn hình đổi liên tục trên mạng chậm giảm fps thay vì nghẽn). Nếu frame trước chưa gửi xong (khóa ghi socket đang bận) → **bỏ frame** hiện tại, không xếp hàng.
+- Nhịp **30 fps** (mỗi 33 ms, v1.22 – trước 20 fps / 50 ms) và **ngân sách 4 MB/s** (v1.22; trước 2,5 MB/s) (`MaxBytesPerSecond`, ≈ 20 Mbps – v1.8.5, trước 1,5 MB/s): gửi hết ngân sách trong 1 giây → chờ sang giây kế (màn hình đổi liên tục trên mạng chậm giảm fps thay vì nghẽn). Nếu frame trước chưa gửi xong (khóa ghi socket đang bận) → **bỏ frame** hiện tại, không xếp hàng.
 - Thích ứng (v1.18 – thay quy tắc cũ 80 KB / 40 KB): frame > ngưỡng cao → giảm quality 5, < ngưỡng thấp → tăng 5, trong khoảng [min, max] của mức hiện tại; ngưỡng 360 KB / 180 KB ở mức 0, các mức 1–4 nhân theo tỉ lệ diện tích khung thực tế / (1920×1080), tối thiểu 24 KB / 12 KB (Mục 5.3).
 - **Bỏ frame không đổi (`FrameChangeDetector`):**
   - Sau khi scale, lấy mẫu ảnh 1280×720 theo lưới **160×90** (mỗi 8 điểm ảnh lấy 1) rồi đổi sang luma nguyên `Y = (77R + 150G + 29B) >> 8`.
@@ -285,11 +285,13 @@ Mạng yếu (Wi-Fi kém, VPN/ZeroTier khác mạng) → vòng chụp tự giả
 
   | level | Khung tối đa | JPEG min–max (bắt đầu) | fps tối đa (chu kỳ) | Ngân sách byte/s |
   |---|---|---|---|---|
-  | 0 | 1920×1080 | 70–85 (80) | 20 (50 ms) | 2560 KB |
-  | 1 | 1600×900 | 65–80 (75) | 15 (66 ms) | 1600 KB |
-  | 2 | 1280×720 | 60–75 (70) | 15 (66 ms) | 900 KB |
-  | 3 | 1024×576 | 50–65 (60) | 12 (83 ms) | 450 KB |
-  | 4 | 800×450 | 40–55 (50) | 10 (100 ms) | 220 KB |
+  | 0 | 1920×1080 | 70–85 (80) | 30 (33 ms) | 4096 KB |
+  | 1 | 1600×900 | 65–80 (75) | 25 (40 ms) | 2560 KB |
+  | 2 | 1280×720 | 60–75 (70) | 20 (50 ms) | 1536 KB |
+  | 3 | 1024×576 | 50–65 (60) | 15 (66 ms) | 800 KB |
+  | 4 | 800×450 | 40–55 (50) | 12 (83 ms) | 400 KB |
+
+  v1.22: tăng fps + ngân sách mọi mức (trước: 20/15/15/12/10 fps, 2560/1600/900/450/220 KB) – xem / điều khiển mượt hơn; mức 0 = hằng số `ScreenCapturer` (33 ms, 4 MB/s).
 
   "Khung tối đa" là hộp chứa: `ScreenCapturer.FitSize(screen, box)` giữ tỉ lệ, không phóng to, kích thước chẵn; màn hình nhỏ hơn hộp → nén thẳng (native). **Mức 0 = đúng hành vi v1.17** (kể cả ngưỡng 360/180 KB không nhân diện tích).
 - **Mode (giảng viên chọn):** `AUTO` (mặc định) | `HIGH` | `BALANCED` | `LOW`. Mức hiệu lực: `AUTO` → `max(serverLevel, localLevel)`; mode cố định → đúng `level` Server gửi (localLevel vẫn tính nhưng không áp dụng).

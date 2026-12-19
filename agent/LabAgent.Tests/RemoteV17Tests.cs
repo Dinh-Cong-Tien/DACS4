@@ -39,8 +39,8 @@ public class RemoteV17Tests
 
     [Theory]
     [InlineData(0, 0, 100, 0)]                      // chưa gửi gì → không chờ
-    [InlineData(2560 * 1024, 0, 400, 600)]          // hết ngân sách sau 400 ms → chờ nốt 600 ms
-    [InlineData(2560 * 1024 - 1, 0, 400, 0)]        // còn ngân sách
+    [InlineData(4096 * 1024, 0, 400, 600)]          // hết ngân sách sau 400 ms → chờ nốt 600 ms
+    [InlineData(4096 * 1024 - 1, 0, 400, 0)]        // còn ngân sách
     [InlineData(5 * 1024 * 1024, 0, 1000, 0)]       // cửa sổ 1 s đã hết → không chờ thêm
     // (ngân sách v1.8.5 = 2,5 MB/s)
     public void BudgetWaitMs(long bytes, long startMs, long nowMs, int expected)

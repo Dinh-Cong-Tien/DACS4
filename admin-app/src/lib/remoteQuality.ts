@@ -19,11 +19,11 @@ export const MODE_HINT: Record<RemoteQualityMode, string> = {
 
 /** Bảng mức (contract §1) – chỉ để hiển thị; Agent là nơi áp dụng. */
 export const LEVELS = [
-  { label: 'Nét nhất', w: 1920, h: 1080, fps: 20 },
-  { label: 'Cao', w: 1600, h: 900, fps: 15 },
-  { label: 'Cân bằng', w: 1280, h: 720, fps: 15 },
-  { label: 'Tiết kiệm', w: 1024, h: 576, fps: 12 },
-  { label: 'Mạng rất yếu', w: 800, h: 450, fps: 10 },
+  { label: 'Nét nhất', w: 1920, h: 1080, fps: 30 },
+  { label: 'Cao', w: 1600, h: 900, fps: 25 },
+  { label: 'Cân bằng', w: 1280, h: 720, fps: 20 },
+  { label: 'Tiết kiệm', w: 1024, h: 576, fps: 15 },
+  { label: 'Mạng rất yếu', w: 800, h: 450, fps: 12 },
 ] as const;
 
 const STORAGE_KEY = 'labmaster.remote.quality';
