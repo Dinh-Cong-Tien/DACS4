@@ -516,7 +516,8 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
   return createPortal(
     <div className="fixed inset-0 z-50 flex flex-col bg-[#05080f] text-white" role="dialog" aria-modal="true" aria-label={`Điều khiển từ xa ${computer.computerName}`}>
       <ShowcaseDialog computer={showcaseAsk ? computer : null} onClose={() => setShowcaseAsk(false)} />
-      <div className="flex h-14 shrink-0 items-center gap-3 border-b border-white/10 bg-[#0f1523] px-4">
+      {/* v1.22: thanh công cụ tự xuống dòng khi cửa sổ hẹp – trước đây 1 hàng cố định đẩy nút Đóng ra ngoài màn hình */}
+      <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-white/10 bg-[#0f1523] px-4 py-2">
         <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#608bff]/15 text-[#7da2ff]"><MonitorPlay className="h-4 w-4" /></span>
         <span className="shrink-0 whitespace-nowrap text-sm font-medium">{computer.computerName}</span>
         <span className="hidden shrink-0 whitespace-nowrap font-mono text-xs text-white/50 2xl:inline">{computer.ipAddress}</span>
@@ -551,15 +552,15 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
           </span>
         )}
 
-        <div className="ml-auto flex items-center gap-1">
-          <div className="mr-2 flex gap-0.5 rounded-xl border border-white/10 bg-white/5 p-1 text-xs font-semibold">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+          <div className="mr-2 flex shrink-0 gap-0.5 rounded-xl border border-white/10 bg-white/5 p-1 text-xs font-semibold">
             <button
               onClick={() => setControl(true)}
               aria-pressed={control}
               title="Gửi chuột và bàn phím của bạn tới máy trạm"
               className={cx('flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 transition', control ? 'bg-[#608bff] text-white' : 'text-white/60 hover:text-white')}
             >
-              <MousePointer2 className="h-3.5 w-3.5" /> Điều khiển
+              <MousePointer2 className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Điều khiển</span>
             </button>
             <button
               onClick={() => setControl(false)}
@@ -567,7 +568,7 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
               title="Chỉ xem màn hình, không gửi thao tác"
               className={cx('flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 transition', !control ? 'bg-[#608bff] text-white' : 'text-white/60 hover:text-white')}
             >
-              <Eye className="h-3.5 w-3.5" /> Chỉ xem
+              <Eye className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Chỉ xem</span>
             </button>
           </div>
           {admin ? null : showcasing ? (
@@ -589,7 +590,7 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
               }
               className="mr-1 flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 px-2.5 text-xs font-medium text-white/85 transition hover:border-[#608bff]/60 hover:bg-[#608bff]/15 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
             >
-              <Presentation className="h-3.5 w-3.5" /> Trình chiếu màn hình máy này
+              <Presentation className="h-3.5 w-3.5" /> <span className="hidden xl:inline">Trình chiếu màn hình máy này</span><span className="xl:hidden">Trình chiếu</span>
             </button>
           )}
           {quality && (
@@ -662,7 +663,7 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
             }
           >
             {actual ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-            {actual ? 'Vừa khung' : '1:1 nét nhất'}
+            <span className="hidden lg:inline">{actual ? 'Vừa khung' : '1:1 nét nhất'}</span>
           </button>
           <button
             onClick={() => setTextOpen((v) => !v)}
@@ -686,7 +687,7 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
           >
             <Camera className="h-3.5 w-3.5" /> <span className="hidden 2xl:inline">Chụp màn hình</span>
           </button>
-          <button onClick={onClose} title="Đóng và kết thúc phiên xem màn hình (Esc)" className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 px-2.5 text-xs font-medium text-white/85 transition hover:border-[#fb7185]/50 hover:bg-[#fb7185]/15 hover:text-white">
+          <button onClick={onClose} aria-label="Đóng" title="Đóng và kết thúc phiên xem màn hình (Esc)" className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/10 px-2.5 text-xs font-medium text-white/85 transition hover:border-[#fb7185]/50 hover:bg-[#fb7185]/15 hover:text-white">
             <X className="h-4 w-4" /> Đóng
           </button>
         </div>

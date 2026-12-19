@@ -7,6 +7,8 @@ import { BroadcastButton, BroadcastSelectedButton, ShowcaseDialog } from '../com
 import { CommandDialog, MessageDialog, wakeComputers } from '../components/CommandDialogs';
 import { openLaunch, openSendFile } from '../components/ClassroomActionDialogs';
 import { AttentionQueue, revealComputer } from '../components/AttentionQueue';
+import { AppScanBar } from '../components/AppScanBar';
+import { groupByApp, loadWatchList, saveWatchList, watchHits } from '../lib/appWatch';
 import { OnboardingTour } from '../components/OnboardingTour';
 import { EmptyRoomGuide } from '../components/EmptyRoomGuide';
 import { ComputerCard, MenuItem, isLockOn } from '../components/ComputerCard';
@@ -130,14 +132,29 @@ export default function Dashboard() {
   const activityRow = useMemo(() => all.some((c) => c.status !== 'OFFLINE' && !!c.activeApp), [all]);
   const hot = useMemo(() => all.filter((c) => (c.latestMetrics?.cpuPercent ?? 0) > 85).length, [all]);
 
+  // v1.22 – Quét nhanh: ứng dụng cần để ý + gom máy theo ứng dụng đang dùng (lọc lưới theo 1 nhóm)
+  const [watchList, setWatchListState] = useState<string[]>(() => loadWatchList());
+  const setWatchList = useCallback((l: string[]) => {
+    setWatchListState(l);
+    saveWatchList(l);
+  }, []);
+  const appHits = useMemo(() => watchHits(all, watchList), [all, watchList]);
+  const appGroups = useMemo(() => groupByApp(all, appHits), [all, appHits]);
+  const [appFilter, setAppFilter] = useState<string | null>(null);
+  const appIds = useMemo(() => {
+    const g = appFilter ? appGroups.find((x) => x.label === appFilter) : undefined;
+    return g ? new Set(g.ids) : null;
+  }, [appFilter, appGroups]);
+
   const visible = useMemo(() => {
     // v1.12: tìm cả theo tên ứng dụng / tiêu đề cửa sổ đang dùng
     return all.filter(
       (c) =>
         (filter === 'ALL' || (filter === 'IDLE' ? idleMinutes(c) != null : c.status === filter)) &&
-        matchesComputerQuery(c, query),
+        matchesComputerQuery(c, query) &&
+        (!appFilter || (appIds?.has(c.id) ?? false)),
     );
-  }, [all, filter, query]);
+  }, [all, filter, query, appFilter, appIds]);
 
   // Đổi phòng → bỏ chọn (ID của phòng cũ không còn ý nghĩa). v1.5: phòng bị thu hồi → accessSync chuyển phòng
   // → đóng luôn Remote / tiến trình của máy phòng cũ.
@@ -147,6 +164,7 @@ export default function Dashboard() {
     setRemote(null);
     setProcOf(null);
     setShowcaseOf(null);
+    setAppFilter(null);
   }, [roomId]);
 
   // toggle ổn định (không phụ thuộc `visible`) để memo(ComputerCard) không re-render cả 50 thẻ mỗi khung hình
@@ -332,6 +350,7 @@ export default function Dashboard() {
       {/* FT-03: hàng đợi Cần chú ý – vi phạm, giơ tay, USB, máy rớt mạng khi đang thi/học, tài nguyên, tin chưa đọc */}
       <AttentionQueue
         admin={admin}
+        apps={appHits}
         onRemote={setRemote}
         onShowOffline={() => {
           setViewState('grid');
@@ -344,6 +363,7 @@ export default function Dashboard() {
           setViewState('grid');
           setFilterState('ALL');
           setQuery('');
+          setAppFilter(null);
           setTimeout(() => revealComputer(id), 80);
         }}
       />
@@ -421,12 +441,24 @@ export default function Dashboard() {
                 })
               }
             />
-            Chọn tất cả {filter !== 'ALL' || query ? 'đang hiển thị' : ''}
+            Chọn tất cả {filter !== 'ALL' || query || appFilter ? 'đang hiển thị' : ''}
           </label>
           <span className="num">
             {visible.length === all.length ? `${all.length} máy` : `${visible.length} / ${all.length} máy`}
           </span>
         </div>
+      )}
+
+      {/* v1.22 – Quét nhanh: máy đang dùng ứng dụng gì (bấm 1 nhóm để lọc lưới) + ứng dụng cần để ý */}
+      {loaded && view === 'grid' && activityRow && (
+        <AppScanBar
+          groups={appGroups}
+          active={appIds ? appFilter : null}
+          onPick={setAppFilter}
+          watchCount={appHits.size}
+          watchList={watchList}
+          onWatchChange={setWatchList}
+        />
       )}
 
       {/* Grid */}
@@ -465,6 +497,7 @@ export default function Dashboard() {
                 onClick={() => {
                   setFilter('ALL');
                   setQuery('');
+                  setAppFilter(null);
                 }}
               >
                 Hiện tất cả máy

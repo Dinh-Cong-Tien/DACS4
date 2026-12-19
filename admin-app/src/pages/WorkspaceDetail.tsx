@@ -1,4 +1,4 @@
-import { AlarmClockPlus, ArrowLeft, CheckCircle2, ClipboardCheck, Clock, Download, FileArchive, FolderDown, FolderKanban, Inbox, Monitor, Pencil, Play, RotateCcw, ScanSearch, Square, Trash2, XCircle } from 'lucide-react';
+import { AlarmClockPlus, ArrowLeft, CheckCircle2, ClipboardCheck, Clock, Download, FileArchive, FolderDown, FolderKanban, Inbox, Monitor, Pencil, Play, RotateCcw, Square, Trash2, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/endpoints';
@@ -7,7 +7,6 @@ import { realtime } from '../api/realtime';
 import type { WorkspaceDetail as Detail, WorkspaceDispatch, WorkspaceProgressEvent, WorkspaceRow } from '../api/types';
 import { Badge, Button, Callout, ConfirmDialog, Empty, ErrorState, Loading, Modal, Page, PageHeader, Segmented, StatCard, TONE_TEXT, Tabs, cx, toast } from '../components/ui';
 import { GradeStatusBadge, GradingTab, useWorkspaceGrading } from '../components/GradingPanel';
-import { SimilarityTab } from '../components/SimilarityPanel';
 import { cellGrade, fmtScoreOf, isGradePending, scoreTone } from '../lib/grading';
 import { OversightCallout, useOversight } from '../components/Oversight';
 import { useNow } from '../hooks/useNow';
@@ -39,7 +38,7 @@ type Confirm =
   | { kind: 'close' }
   | { kind: 'delete' };
 
-type DetailTab = 'machines' | 'grading' | 'similarity';
+type DetailTab = 'machines' | 'grading'; // v1.22: bỏ tab "Độ giống" theo yêu cầu người dùng
 
 const dispatchText = (r: WorkspaceDispatch, verb: string) =>
   `${verb} ${r.dispatched} máy` + (r.skippedOffline.length ? ` · ${r.skippedOffline.length} máy ngoại tuyến sẽ nhận khi kết nối lại` : '');
@@ -123,7 +122,7 @@ export default function WorkspaceDetail() {
   const now = useNow(1000, live);
   const dl = useMemo(() => (live ? deadlineInfo(ws?.deadlineAt, offset, now) : null), [live, ws?.deadlineAt, offset, now]);
   const counts = useMemo(() => rowCounts(rows), [rows]);
-  // v1.16 – chấm tự động + độ giống (Server cũ: 404 ở /grading → ẩn 2 tab).
+  // v1.16 – chấm tự động (Server cũ: 404 ở /grading → ẩn tab).
   const grading = useWorkspaceGrading(id, validId && ws != null, counts.submitted);
   const gradeById = useMemo(() => new Map((grading.grades?.rows ?? []).map((g) => [g.computerId, g])), [grading.grades]);
   const showGrading = grading.supported === true;
@@ -426,7 +425,6 @@ export default function WorkspaceDetail() {
                 icon: <ClipboardCheck />,
                 count: grading.info?.config ? grading.grades?.summary.graded : undefined,
               },
-              { key: 'similarity', label: 'Độ giống', icon: <ScanSearch /> },
             ]}
           />
         ) : (
@@ -437,8 +435,6 @@ export default function WorkspaceDetail() {
         )}
         {showGrading && tab === 'grading' ? (
           <GradingTab wsId={id} readOnly={readOnly} state={grading} submittedCount={counts.submitted} />
-        ) : showGrading && tab === 'similarity' ? (
-          <SimilarityTab wsId={id} readOnly={readOnly} simStamp={grading.simStamp} submittedCount={Math.max(counts.submitted, grading.grades?.rows.length ?? 0)} />
         ) : !rows.length ? (
           <Empty icon={<FolderKanban />} title="Phòng chưa có máy nào">
             Các máy của phòng sẽ hiện ở đây.

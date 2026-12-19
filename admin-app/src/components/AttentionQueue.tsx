@@ -1,5 +1,5 @@
 // FT-03 – hàng đợi "Cần chú ý" trên trang Giám sát: một danh sách thay cho việc dò 40–50 thẻ máy.
-import { AlertTriangle, Check, ChevronDown, ChevronUp, Cpu, Eye, Hand, MessageSquareText, MonitorPlay, Usb, WifiOff } from 'lucide-react';
+import { AlertTriangle, AppWindow, Check, ChevronDown, ChevronUp, Cpu, Eye, Hand, MessageSquareText, MonitorPlay, Usb, WifiOff } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import type { Computer } from '../api/types';
 import { useExamWatch } from '../hooks/useRoomFeed';
@@ -17,6 +17,7 @@ const ICON: Record<AttentionKind, ReactNode> = {
   violation: <AlertTriangle className="h-3.5 w-3.5" />,
   hand: <Hand className="h-3.5 w-3.5" />,
   usb: <Usb className="h-3.5 w-3.5" />,
+  app: <AppWindow className="h-3.5 w-3.5" />,
   offline: <WifiOff className="h-3.5 w-3.5" />,
   resource: <Cpu className="h-3.5 w-3.5" />,
   unread: <MessageSquareText className="h-3.5 w-3.5" />,
@@ -38,12 +39,15 @@ export function AttentionQueue({
   onRemote,
   onShowOffline,
   onReveal = revealComputer,
+  apps,
 }: {
   admin: boolean;
   onRemote: (c: Computer) => void;
   onShowOffline: () => void;
   /** Cuộn tới thẻ máy; trang Giám sát truyền vào để bỏ bộ lọc / chuyển về Lưới khi thẻ đang bị ẩn. */
   onReveal?: (id: number) => void;
+  /** v1.22: máy đang mở ứng dụng trong danh sách cần để ý (computerId → từ khóa khớp). */
+  apps?: ReadonlyMap<number, string>;
 }) {
   const computers = useComputers((s) => s.computers);
   const order = useComputers((s) => s.order);
@@ -72,8 +76,9 @@ export function AttentionQueue({
         unread: admin ? {} : unread,
         inSession: exam?.status === 'ACTIVE' || !!session,
         roomIds: new Set(order),
+        apps,
       }),
-    [admin, computers, order, flashing, history, hands, usbMarks, resource, unread, exam, session, now, snoozeUntil],
+    [admin, computers, order, flashing, history, hands, usbMarks, resource, unread, exam, session, now, snoozeUntil, apps],
   );
 
   if (!items.length) return null;
@@ -115,6 +120,15 @@ export function AttentionQueue({
           </>
         );
       }
+      case 'app':
+        return (
+          <>
+            {view}
+            <Button size="sm" variant="soft" icon={<MonitorPlay className="h-3.5 w-3.5" />} disabled={!c || c.status === 'OFFLINE'} onClick={() => c && onRemote(c)}>
+              Xem màn hình
+            </Button>
+          </>
+        );
       case 'unread':
         return (
           <Button size="sm" icon={<MessageSquareText className="h-3.5 w-3.5" />} onClick={() => openConversation(it.computerId)}>

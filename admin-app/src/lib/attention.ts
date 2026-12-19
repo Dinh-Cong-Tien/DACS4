@@ -3,7 +3,7 @@
 import type { AlertMetric, Computer, RaisedHand, ViolationType } from '../api/types';
 import { METRIC_LABEL, VIOLATION_LABEL } from './format';
 
-export type AttentionKind = 'violation' | 'hand' | 'usb' | 'offline' | 'resource' | 'unread';
+export type AttentionKind = 'violation' | 'hand' | 'usb' | 'app' | 'offline' | 'resource' | 'unread';
 export type AttentionTone = 'crit' | 'warn' | 'info';
 
 export interface AttentionItem {
@@ -32,10 +32,12 @@ export interface AttentionInput {
   inSession: boolean;
   /** Chỉ xét máy thuộc phòng đang xem. */
   roomIds: ReadonlySet<number>;
+  /** v1.22: computerId → từ khóa "ứng dụng cần để ý" khớp ứng dụng đang dùng (lib/appWatch). */
+  apps?: ReadonlyMap<number, string>;
 }
 
 const TONE_RANK: Record<AttentionTone, number> = { crit: 0, warn: 1, info: 2 };
-const KIND_RANK: Record<AttentionKind, number> = { violation: 0, hand: 1, usb: 2, offline: 3, resource: 4, unread: 5 };
+const KIND_RANK: Record<AttentionKind, number> = { violation: 0, hand: 1, usb: 2, app: 3, offline: 4, resource: 5, unread: 6 };
 
 const t = (iso: string) => {
   const v = new Date(iso).getTime();
@@ -85,6 +87,12 @@ export function buildAttention(i: AttentionInput): AttentionItem[] {
       detail: `Cắm thiết bị USB: ${mark.label}`,
       at: mark.at,
     });
+  }
+  for (const [id, word] of i.apps ?? []) {
+    if (!inRoom(id)) continue;
+    const app = i.computers[id]?.activeApp;
+    const title = app?.title ? ` – ${app.title.length > 60 ? app.title.slice(0, 59) + '…' : app.title}` : '';
+    out.push({ key: `a:${id}`, kind: 'app', tone: 'warn', computerId: id, title: name(id), detail: `Đang mở ${word}${title}`, at: 0 });
   }
   if (i.inSession) {
     const off = [...i.roomIds].filter((id) => i.computers[id]?.status === 'OFFLINE');
