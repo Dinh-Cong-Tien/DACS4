@@ -12,7 +12,7 @@ import vn.edu.vku.labmaster.tcp.PacketHandler;
 
 import java.util.Set;
 
-/** METRICS_REPORT (0x0003): {"cpu","ram","disk"} – % đã dùng; v1.7 broadcast; v1.12 activeApp, idleSeconds. */
+/** METRICS_REPORT (0x0003): {"cpu","ram","disk"} – % đã dùng; v1.7 broadcast; v1.12 activeApp, idleSeconds; v1.22 openApps. */
 @Component
 public class MetricHandler implements PacketHandler {
 
@@ -33,6 +33,7 @@ public class MetricHandler implements PacketHandler {
         metrics.record(session, m.path("cpu").asDouble(0), m.path("ram").asDouble(0), m.path("disk").asDouble(0),
                 MetricService.parseBroadcast(m.get("broadcast")), // v1.7: chất lượng nhận trình chiếu (có thể null)
                 ActivityTracker.parseActiveApp(m.get("activeApp")),    // v1.12: cửa sổ phía trước (null = không có / Agent cũ)
-                ActivityTracker.parseIdleSeconds(m.get("idleSeconds"))); // v1.12: giây rảnh (null = không biết)
+                ActivityTracker.parseIdleSeconds(m.get("idleSeconds")),  // v1.12: giây rảnh (null = không biết)
+                ActivityTracker.parseOpenApps(m.get("openApps")));       // v1.22: mọi cửa sổ đang mở (null = Agent cũ)
     }
 }

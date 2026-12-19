@@ -21,6 +21,15 @@ public interface IActivityPlatform
     uint? GetLastInputTick();
 
     long TickCount64 { get; }
+
+    /// <summary>
+    /// v1.22: top-level app windows the user can switch to (visible, unowned, not cloaked / tool windows, with a title –
+    /// what the taskbar shows, minimised ones included), in Z-order. Default: none (old fakes).
+    /// </summary>
+    IReadOnlyList<IntPtr> AppWindows() => Array.Empty<IntPtr>();
+
+    /// <summary>v1.22: the agent's own process id – its windows are left out of <c>openApps</c>.</summary>
+    uint OwnProcessId => (uint)Environment.ProcessId;
 }
 
 /// <summary>
@@ -86,6 +95,74 @@ public sealed class ActivityProbe
         return ActiveAppDto.Create(name, _platform.GetWindowTitle(hwnd));
     }
 
+    /// <summary>v1.22: max windows in <c>METRICS_REPORT.openApps</c> (docs/01 §3 0x0003).</summary>
+    public const int MaxOpenApps = 20;
+
+    private readonly Dictionary<uint, string?> _names = new();
+
+    /// <summary>
+    /// v1.22 <c>openApps</c>: every app window open on the screen (not only the foreground one), foreground first, then
+    /// Z-order; same process + title once; ≤ <see cref="MaxOpenApps"/>. Never throws: failure → empty list.
+    /// </summary>
+    public List<ActiveAppDto> OpenApps()
+    {
+        var result = new List<ActiveAppDto>();
+        try
+        {
+            IntPtr fg = _platform.GetForegroundWindow();
+            IReadOnlyList<IntPtr> windows = _platform.AppWindows();
+            var ordered = new List<IntPtr>(windows.Count + 1);
+            if (fg != IntPtr.Zero && windows.Contains(fg))
+            {
+                ordered.Add(fg);
+            }
+
+            ordered.AddRange(windows.Where(w => w != fg));
+            uint own = _platform.OwnProcessId;
+            var seen = new HashSet<(string?, string)>();
+            var alive = new HashSet<uint>();
+            foreach (IntPtr hwnd in ordered)
+            {
+                if (result.Count >= MaxOpenApps)
+                {
+                    break;
+                }
+
+                uint pid = _platform.GetWindowProcessId(hwnd);
+                if (pid == 0 || pid == own)
+                {
+                    continue;
+                }
+
+                alive.Add(pid);
+                if (!_names.TryGetValue(pid, out string? name))
+                {
+                    name = _platform.GetProcessName(pid);
+                    _names[pid] = name;
+                }
+
+                ActiveAppDto app = ActiveAppDto.Create(name, _platform.GetWindowTitle(hwnd));
+                if (app.Title.Length == 0 || !seen.Add((app.Process?.ToLowerInvariant(), app.Title)))
+                {
+                    continue;
+                }
+
+                result.Add(app);
+            }
+
+            foreach (uint gone in _names.Keys.Where(k => !alive.Contains(k)).ToList())
+            {
+                _names.Remove(gone); // pid reuse: forget processes whose windows are gone
+            }
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or ArgumentException or ExternalException)
+        {
+            Logging.Log.Debug("Open windows probe failed: " + ex.Message);
+        }
+
+        return result;
+    }
+
     /// <summary>
     /// Pure: whole seconds between <c>dwTime</c> (32-bit <c>GetTickCount</c>) and now. The difference is taken on the low
     /// 32 bits of <see cref="Environment.TickCount64"/> with unsigned wrap-around, so it stays right across the
@@ -140,6 +217,75 @@ internal sealed class Win32ActivityPlatform : IActivityPlatform
             CloseHandle(h);
         }
     }
+
+    public IReadOnlyList<IntPtr> AppWindows()
+    {
+        var result = new List<IntPtr>();
+        var cls = new StringBuilder(64);
+        EnumWindowsProc callback = (hWnd, _) =>
+        {
+            if (!IsWindowVisible(hWnd) || GetWindow(hWnd, GW_OWNER) != IntPtr.Zero || IsCloaked(hWnd)
+                || (GetWindowLongW(hWnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0 || GetWindowTextLengthW(hWnd) == 0)
+            {
+                return true;
+            }
+
+            cls.Clear();
+            _ = GetClassNameW(hWnd, cls, cls.Capacity);
+            string c = cls.ToString();
+            if (c is not ("Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"))
+            {
+                result.Add(hWnd);
+            }
+
+            return true;
+        };
+        _ = EnumWindows(callback, IntPtr.Zero);
+        GC.KeepAlive(callback);
+        return result;
+    }
+
+    private static bool IsCloaked(IntPtr hWnd)
+    {
+        try
+        {
+            return DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
+        }
+        catch (DllNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    private const uint GW_OWNER = 4;
+    private const int GWL_EXSTYLE = -20;
+    private const int WS_EX_TOOLWINDOW = 0x80;
+    private const int DWMWA_CLOAKED = 14;
+
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLongW(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowTextLengthW(IntPtr hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassNameW(IntPtr hWnd, StringBuilder name, int maxCount);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
 
     public uint? GetLastInputTick()
     {

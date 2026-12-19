@@ -71,6 +71,8 @@ export interface Computer {
   broadcastRx?: (BroadcastRx & { at: number }) | null;
   /** v1.12 (docs/03 Mục 17.1): ứng dụng đang ở phía trước (null khi offline / Agent cũ; Server cũ: không có). */
   activeApp?: ActiveApp | null;
+  /** v1.22: mọi cửa sổ ứng dụng đang mở trên màn hình (phía trước đầu tiên; null / thiếu = Agent hoặc Server cũ). */
+  openApps?: ActiveApp[] | null;
   /** v1.12: số giây không thao tác bàn phím / chuột (null khi offline / Agent cũ). */
   idleSeconds?: number | null;
 }
@@ -556,6 +558,8 @@ export interface MetricsEvent extends Metrics {
   /** v1.12 (docs/03 Mục 17.1): Server cũ không gửi → giữ giá trị trước. */
   activeApp?: ActiveApp | null;
   idleSeconds?: number | null;
+  /** v1.22: thiếu = Agent / Server cũ → giữ giá trị trước. */
+  openApps?: ActiveApp[] | null;
 }
 
 /** v1.7: chất lượng nhận trình chiếu Multicast của 1 máy (METRICS_REPORT.broadcast). */

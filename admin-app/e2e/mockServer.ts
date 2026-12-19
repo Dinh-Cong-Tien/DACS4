@@ -30,6 +30,7 @@ export function makeComputers(n = 16) {
       windowsUser: on ? `sv${id}` : null,
       lockRequested: false,
       activeApp: on ? { process: id % 2 ? 'code.exe' : 'chrome.exe', title: id % 2 ? 'main.c – Visual Studio Code' : 'Tài liệu môn học' } : null,
+      openApps: on ? [{ process: id % 2 ? 'code.exe' : 'chrome.exe', title: id % 2 ? 'main.c – Visual Studio Code' : 'Tài liệu môn học' }, { process: 'explorer.exe', title: 'Bai tap' }, ...(id % 2 ? [{ process: 'chrome.exe', title: 'Tài liệu môn học' }] : [])] : null,
       idleSeconds: on ? (id === 9 ? 600 : 5) : null,
     };
   });

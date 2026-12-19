@@ -87,19 +87,55 @@ export function activeAppLine(app: { process: string; title?: string | null } | 
 }
 
 /**
+ * v1.22: các ứng dụng đang mở của máy – `openApps` (Agent mới: mọi cửa sổ trên màn hình) nếu có, không thì chỉ cửa sổ
+ * phía trước (Agent cũ). Máy ngoại tuyến → rỗng.
+ */
+export function appsOf(c: {
+  status?: string;
+  activeApp?: { process: string; title?: string | null } | null;
+  openApps?: { process: string; title?: string | null }[] | null;
+}): { process: string; title?: string | null }[] {
+  if (c.status === 'OFFLINE') return [];
+  if (c.openApps?.length) return c.openApps.filter((a) => !!a?.process);
+  return c.activeApp?.process ? [c.activeApp] : [];
+}
+
+/** v1.22: tên thân thiện các ứng dụng đang mở (mỗi tên 1 lần, theo thứ tự), trừ ứng dụng phía trước nếu `skipActive`. */
+export function openAppNames(
+  c: Parameters<typeof appsOf>[0],
+  skipActive = false,
+): string[] {
+  const skip = skipActive && c.activeApp?.process ? friendlyAppName(c.activeApp.process) : null;
+  const out: string[] = [];
+  for (const a of appsOf(c)) {
+    const n = friendlyAppName(a.process);
+    if (n !== skip && !out.includes(n)) out.push(n);
+  }
+  return out;
+}
+
+/**
  * Ô tìm kiếm lưới máy: khớp tên máy, IP, tên ứng dụng (cả tên tiến trình) và tiêu đề cửa sổ.
  * v1.19: không phân biệt dấu tiếng Việt – "coc coc" ra Cốc Cốc, "bai tap" ra cửa sổ "Bài tập.docx".
  */
 export function matchesComputerQuery(
-  c: { computerName: string; ipAddress: string; activeApp?: { process: string; title?: string | null } | null },
+  c: {
+    computerName: string;
+    ipAddress: string;
+    status?: string;
+    activeApp?: { process: string; title?: string | null } | null;
+    openApps?: { process: string; title?: string | null }[] | null;
+  },
   query: string,
 ): boolean {
   const q = fold(query.trim());
   if (!q) return true;
   if (fold(c.computerName).includes(q) || c.ipAddress.includes(q)) return true;
-  const a = c.activeApp;
-  if (!a) return false;
-  return fold(friendlyAppName(a.process)).includes(q) || fold(a.process).includes(q) || fold(a.title ?? '').includes(q);
+  // v1.22: tìm trong mọi ứng dụng đang mở (không chỉ cửa sổ phía trước)
+  const apps = c.openApps?.length ? c.openApps : c.activeApp ? [c.activeApp] : [];
+  return apps.some(
+    (a) => !!a?.process && (fold(friendlyAppName(a.process)).includes(q) || fold(a.process).includes(q) || fold(a.title ?? '').includes(q)),
+  );
 }
 
 /** Ngưỡng "đang rảnh" (giây) – thẻ máy hiện "Rảnh N phút", bộ lọc "Đang rảnh". */

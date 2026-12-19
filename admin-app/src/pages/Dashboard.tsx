@@ -8,7 +8,7 @@ import { CommandDialog, MessageDialog, wakeComputers } from '../components/Comma
 import { openLaunch, openSendFile } from '../components/ClassroomActionDialogs';
 import { AttentionQueue, revealComputer } from '../components/AttentionQueue';
 import { AppScanBar } from '../components/AppScanBar';
-import { groupByApp, loadWatchList, saveWatchList, watchHits } from '../lib/appWatch';
+import { groupByApp, useWatchList, watchHits } from '../lib/appWatch';
 import { OnboardingTour } from '../components/OnboardingTour';
 import { EmptyRoomGuide } from '../components/EmptyRoomGuide';
 import { ComputerCard, MenuItem, isLockOn } from '../components/ComputerCard';
@@ -133,13 +133,10 @@ export default function Dashboard() {
   const hot = useMemo(() => all.filter((c) => (c.latestMetrics?.cpuPercent ?? 0) > 85).length, [all]);
 
   // v1.22 – Quét nhanh: ứng dụng cần để ý + gom máy theo ứng dụng đang dùng (lọc lưới theo 1 nhóm)
-  const [watchList, setWatchListState] = useState<string[]>(() => loadWatchList());
-  const setWatchList = useCallback((l: string[]) => {
-    setWatchListState(l);
-    saveWatchList(l);
-  }, []);
+  const watchList = useWatchList((s) => s.list);
+  const setWatchList = useWatchList((s) => s.set);
   const appHits = useMemo(() => watchHits(all, watchList), [all, watchList]);
-  const appGroups = useMemo(() => groupByApp(all, appHits), [all, appHits]);
+  const appGroups = useMemo(() => groupByApp(all, watchList), [all, watchList]);
   const [appFilter, setAppFilter] = useState<string | null>(null);
   const appIds = useMemo(() => {
     const g = appFilter ? appGroups.find((x) => x.label === appFilter) : undefined;

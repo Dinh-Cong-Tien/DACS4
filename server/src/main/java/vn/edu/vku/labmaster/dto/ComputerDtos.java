@@ -26,7 +26,18 @@ public final class ComputerDtos {
                               ComputerStatus status, JsonNode specs, String agentVersion, LocalDateTime lastHeartbeat,
                               MetricsDto latestMetrics, Integer seatRow, Integer seatCol, String windowsUser,
                               LocalDateTime autoUnlockAt, PendingPowerDto pendingPower, Boolean lockRequested,
-                              ActivityDtos.ActiveAppDto activeApp, Integer idleSeconds) {
+                              ActivityDtos.ActiveAppDto activeApp, Integer idleSeconds,
+                              @JsonInclude(JsonInclude.Include.NON_NULL) List<ActivityDtos.ActiveAppDto> openApps) {
+        /** v1.12 (chưa có openApps – v1.22: mọi cửa sổ đang mở). */
+        public ComputerDto(Integer id, Integer roomId, String computerName, String ipAddress, String macAddress,
+                           ComputerStatus status, JsonNode specs, String agentVersion, LocalDateTime lastHeartbeat,
+                           MetricsDto latestMetrics, Integer seatRow, Integer seatCol, String windowsUser,
+                           LocalDateTime autoUnlockAt, PendingPowerDto pendingPower, Boolean lockRequested,
+                           ActivityDtos.ActiveAppDto activeApp, Integer idleSeconds) {
+            this(id, roomId, computerName, ipAddress, macAddress, status, specs, agentVersion, lastHeartbeat, latestMetrics,
+                    seatRow, seatCol, windowsUser, autoUnlockAt, pendingPower, lockRequested, activeApp, idleSeconds, null);
+        }
+
         /** v1.8.4 (chưa có activeApp / idleSeconds – v1.12, docs/03 Mục 17.1). */
         public ComputerDto(Integer id, Integer roomId, String computerName, String ipAddress, String macAddress,
                            ComputerStatus status, JsonNode specs, String agentVersion, LocalDateTime lastHeartbeat,

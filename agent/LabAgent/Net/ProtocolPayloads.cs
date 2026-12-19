@@ -85,7 +85,8 @@ public sealed record MetricsReport(
     [property: JsonPropertyName("disk")] double Disk,
     [property: JsonPropertyName("broadcast"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Broadcast.BroadcastRxDto? Broadcast = null,
     [property: JsonPropertyName("activeApp"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ActiveAppField? ActiveApp = null,
-    [property: JsonPropertyName("idleSeconds"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? IdleSeconds = null);
+    [property: JsonPropertyName("idleSeconds"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? IdleSeconds = null,
+    [property: JsonPropertyName("openApps"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ActiveAppDto>? OpenApps = null);
 
 /// <summary>
 /// <c>0x0021 EXAM_VIOLATION</c>. v1.15: <c>eventId</c> ("e-" + 8 hex, links the <c>VIOLATION_EVIDENCE</c> screenshot) and

@@ -32,7 +32,7 @@ export function AppScanBar({
   return (
     <div className="card mb-4 flex flex-wrap items-center gap-2 px-3 py-2.5" aria-label="Ứng dụng đang dùng trên các máy">
       <span className="flex shrink-0 items-center gap-1.5 text-xs font-semibold text-ink">
-        <Eye className="h-3.5 w-3.5 text-accent" /> Đang dùng
+        <Eye className="h-3.5 w-3.5 text-accent" /> Đang mở
       </span>
       {shown.map((g) => {
         const on = active === g.label;

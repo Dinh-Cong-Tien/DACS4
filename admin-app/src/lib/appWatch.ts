@@ -3,8 +3,9 @@
 //     từ khóa của giảng viên → máy khớp lên hàng "Cần chú ý" (không tắt ứng dụng, chỉ báo).
 //  2) Gom máy theo ứng dụng đang mở: "VS Code · 20 máy, Chrome · 4 máy, Zalo · 1 máy" – máy khác số đông lộ ra ngay;
 //     bấm 1 nhóm → lưới chỉ còn các máy đó.
+import { create } from 'zustand';
 import type { ActiveApp, Computer } from '../api/types';
-import { friendlyAppName } from './appNames';
+import { appsOf, friendlyAppName } from './appNames';
 import { fold } from './roomSearch';
 
 /** Từ khóa mặc định: mạng xã hội / chat, AI, điều khiển từ xa, giải trí. Khớp tên tiến trình HOẶC tiêu đề cửa sổ (tab trình duyệt). */
@@ -53,7 +54,7 @@ export function saveWatchList(list: string[], storage: Pick<Storage, 'setItem'> 
 }
 
 /** Từ khóa đầu tiên khớp ứng dụng đang dùng (tên tiến trình bỏ `.exe`, tên thân thiện hoặc tiêu đề cửa sổ); null = không khớp. */
-export function watchHit(app: ActiveApp | null | undefined, list: readonly string[]): string | null {
+export function watchHit(app: { process: string; title?: string | null } | null | undefined, list: readonly string[]): string | null {
   if (!app?.process || !list.length) return null;
   const proc = fold(app.process.replace(/\.exe$/i, ''));
   const friendly = fold(friendlyAppName(app.process));
@@ -66,16 +67,33 @@ export function watchHit(app: ActiveApp | null | undefined, list: readonly strin
   return null;
 }
 
-/** computerId → từ khóa khớp, chỉ máy đang bật (không ngoại tuyến). */
+/** v1.22: ứng dụng đang mở đầu tiên (phía trước trước) khớp danh sách; null = không có. */
+export function watchMatch(c: Computer, list: readonly string[]): { word: string; app: ActiveApp } | null {
+  for (const a of appsOf(c)) {
+    const word = watchHit(a, list);
+    if (word) return { word, app: a as ActiveApp };
+  }
+  return null;
+}
+
+/** computerId → từ khóa khớp (xét MỌI ứng dụng đang mở – v1.22), chỉ máy đang bật (không ngoại tuyến). */
 export function watchHits(computers: readonly Computer[], list: readonly string[]): Map<number, string> {
   const out = new Map<number, string>();
   for (const c of computers) {
-    if (c.status === 'OFFLINE') continue;
-    const w = watchHit(c.activeApp, list);
-    if (w) out.set(c.id, w);
+    const m = watchMatch(c, list);
+    if (m) out.set(c.id, m.word);
   }
   return out;
 }
+
+/** Danh sách cần để ý dùng chung (Dashboard sửa, thẻ máy tô đỏ ứng dụng khớp). */
+export const useWatchList = create<{ list: string[]; set: (l: string[]) => void }>((set) => ({
+  list: loadWatchList(),
+  set: (l) => {
+    saveWatchList(l);
+    set({ list: l });
+  },
+}));
 
 export interface AppGroup {
   /** Tên thân thiện (khóa nhóm); "Không rõ" = máy chưa báo ứng dụng (Agent cũ / màn hình khóa). */
@@ -83,23 +101,36 @@ export interface AppGroup {
   ids: number[];
   /** Khác số đông: nhóm nhỏ (≤ 10% số máy, tối thiểu 1) khi có nhóm khác đông hơn hẳn (≥ 3 máy). */
   rare: boolean;
-  /** Có máy trong nhóm khớp danh sách cần để ý. */
+  /** Ứng dụng của nhóm khớp danh sách cần để ý. */
   watched: boolean;
 }
 
 export const UNKNOWN_APP = 'Không rõ';
 
-/** Gom máy đang bật theo ứng dụng đang dùng; nhóm khớp danh sách → đầu, rồi nhóm hiếm, rồi đông → ít, cùng số theo tên. */
-export function groupByApp(computers: readonly Computer[], watched: ReadonlyMap<number, string> = new Map()): AppGroup[] {
+/**
+ * Gom máy đang bật theo ứng dụng đang MỞ (v1.22: mọi cửa sổ trên màn hình – 1 máy có thể ở nhiều nhóm); nhóm khớp danh
+ * sách → đầu, rồi nhóm hiếm, rồi đông → ít, cùng số theo tên.
+ */
+export function groupByApp(computers: readonly Computer[], list: readonly string[] = []): AppGroup[] {
   const map = new Map<string, number[]>();
+  const hot = new Set<string>();
   let online = 0;
   for (const c of computers) {
     if (c.status === 'OFFLINE') continue;
     online++;
-    const label = c.activeApp?.process ? friendlyAppName(c.activeApp.process) : UNKNOWN_APP;
-    const arr = map.get(label);
-    if (arr) arr.push(c.id);
-    else map.set(label, [c.id]);
+    const apps = appsOf(c);
+    const labels = new Set<string>();
+    for (const a of apps) {
+      const label = friendlyAppName(a.process);
+      labels.add(label);
+      if (watchHit(a, list)) hot.add(label);
+    }
+    if (!labels.size) labels.add(UNKNOWN_APP);
+    for (const label of labels) {
+      const arr = map.get(label);
+      if (arr) arr.push(c.id);
+      else map.set(label, [c.id]);
+    }
   }
   const biggest = Math.max(0, ...[...map.values()].map((v) => v.length));
   const rareMax = Math.max(1, Math.floor(online * 0.1));
@@ -107,7 +138,7 @@ export function groupByApp(computers: readonly Computer[], watched: ReadonlyMap<
     label,
     ids,
     rare: label !== UNKNOWN_APP && biggest >= 3 && ids.length < biggest && ids.length <= rareMax,
-    watched: ids.some((id) => watched.has(id)),
+    watched: hot.has(label),
   }));
   const rank = (g: AppGroup) => (g.watched ? 0 : g.rare ? 1 : 2);
   return groups.sort((a, b) => rank(a) - rank(b) || b.ids.length - a.ids.length || a.label.localeCompare(b.label, 'vi'));

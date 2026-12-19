@@ -664,6 +664,7 @@ Như `SEND_MESSAGE` cho đúng 1 máy (1–500 ký tự; máy offline → 409 `C
 ### 17.1 Ứng dụng đang dùng & thời gian rảnh (realtime)
 - `ComputerDto` (Mục 2) thêm `activeApp: {process, title} | null` và `idleSeconds: number | null` (giá trị mới nhất trong bộ nhớ Server, `null` khi máy offline hoặc Agent cũ).
 - Sự kiện `/topic/computers/metrics` thêm 2 trường trên (2 s/lần).
+- **v1.22:** `ComputerDto` + sự kiện metrics thêm `openApps: [{process, title}]` (≤ 20, mọi cửa sổ ứng dụng đang mở trên màn hình, phía trước đầu tiên – `docs/01` 0x0003). Thiếu trường (Agent / Server cũ) = không biết → Admin dùng `activeApp`. Chỉ giữ trong bộ nhớ, không ghi DB.
 
 ### 17.2 Dòng thời gian 1 máy — `GET /api/v1/computers/{id}/timeline?from=&to=&sessionId=`
 Mặc định hôm nay (00:00 → bây giờ); có `sessionId` → khoảng thời gian của buổi đó. Khoảng tối đa 7 ngày.

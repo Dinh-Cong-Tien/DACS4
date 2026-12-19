@@ -621,7 +621,7 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
               <select
                 value={currentMonitor}
                 onChange={(e) => pickMonitor(Number(e.target.value))}
-                className="h-7 max-w-[13rem] cursor-pointer bg-transparent text-xs text-white outline-none [&>option]:bg-[#0f1523]"
+                className="h-7 max-w-[8rem] cursor-pointer bg-transparent text-xs text-white outline-none lg:max-w-[13rem] [&>option]:bg-[#0f1523]"
               >
                 {monitors.map((m) => (
                   <option key={m.index} value={m.index}>
@@ -755,13 +755,13 @@ export function RemoteDesktopModal({ computer, onClose }: { computer: Computer; 
         </div>
       </div>
 
-      <div className="flex h-8 shrink-0 items-center gap-4 border-t border-white/10 bg-[#0f1523] px-4 text-2xs text-white/50">
+      <div className="flex min-h-8 shrink-0 items-center gap-4 border-t border-white/10 bg-[#0f1523] px-4 py-1 text-2xs text-white/50">
         {control ? (
           <>
-            <span>
+            <span className="min-w-0 truncate">
               {focused ? 'Bàn phím và chuột đang được gửi tới máy trạm – nhấp ra ngoài màn hình rồi nhấn Esc để đóng.' : 'Nhấp vào màn hình để bắt đầu điều khiển · Esc để đóng.'}
             </span>
-            <span className="ml-auto">Ctrl+Alt+Del và phím Windows không gửi được từ xa.</span>
+            <span className="ml-auto hidden shrink-0 lg:inline">Ctrl+Alt+Del và phím Windows không gửi được từ xa.</span>
           </>
         ) : (
           <>

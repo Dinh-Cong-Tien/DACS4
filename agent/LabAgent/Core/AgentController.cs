@@ -1102,7 +1102,8 @@ internal sealed class AgentController : IDisposable
         BroadcastRxDto? rx = _reception.Sample(active, Environment.TickCount64, Interlocked.Read(ref _bcFramesTotal),
             _multicast.DroppedFrames, Interlocked.Read(ref _bcLastFrameMs));
         (ActiveAppDto? app, long idle) = _activity.Sample(); // v1.12 activeApp + idleSeconds
-        return m with { Broadcast = rx, ActiveApp = new ActiveAppField(app), IdleSeconds = idle };
+        List<ActiveAppDto> open = _activity.OpenApps(); // v1.22: every app window on the screen, foreground first
+        return m with { Broadcast = rx, ActiveApp = new ActiveAppField(app), IdleSeconds = idle, OpenApps = open };
     }
 
     // =====================================================================

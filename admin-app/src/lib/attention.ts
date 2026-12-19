@@ -2,6 +2,8 @@
 // Gộp mọi tín hiệu cần giảng viên xử lý vào một danh sách, sắp theo mức độ, để không phải dò từng thẻ máy.
 import type { AlertMetric, Computer, RaisedHand, ViolationType } from '../api/types';
 import { METRIC_LABEL, VIOLATION_LABEL } from './format';
+import { appsOf } from './appNames';
+import { watchHit } from './appWatch';
 
 export type AttentionKind = 'violation' | 'hand' | 'usb' | 'app' | 'offline' | 'resource' | 'unread';
 export type AttentionTone = 'crit' | 'warn' | 'info';
@@ -90,7 +92,8 @@ export function buildAttention(i: AttentionInput): AttentionItem[] {
   }
   for (const [id, word] of i.apps ?? []) {
     if (!inRoom(id)) continue;
-    const app = i.computers[id]?.activeApp;
+    const c = i.computers[id];
+    const app = c ? (appsOf(c).find((a) => watchHit(a, [word])) ?? c.activeApp) : null;
     const title = app?.title ? ` – ${app.title.length > 60 ? app.title.slice(0, 59) + '…' : app.title}` : '';
     out.push({ key: `a:${id}`, kind: 'app', tone: 'warn', computerId: id, title: name(id), detail: `Đang mở ${word}${title}`, at: 0 });
   }

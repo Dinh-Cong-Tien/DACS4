@@ -158,7 +158,8 @@ public class ComputerService {
                         .map(p -> new vn.edu.vku.labmaster.dto.ComputerDtos.PendingPowerDto(p.action(), p.executeAtLocal()))
                         .orElse(null),
                 c.isLockRequested(), // v1.8.4: ý định khóa (máy ngoại tuyến → "Sẽ khóa khi bật")
-                act == null ? null : act.activeApp(), act == null ? null : act.idleSeconds());
+                act == null ? null : act.activeApp(), act == null ? null : act.idleSeconds(),
+                act == null ? null : act.openApps()); // v1.22
     }
 
     // ------------------------------------------------------------------ TCP

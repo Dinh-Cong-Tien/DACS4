@@ -212,6 +212,29 @@ class V112ActivityTest {
     }
 
     @Test
+    void openApps_v122_parsedKeptAndClearedOnDisconnect() throws Exception {
+        JsonNode n = new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+                "[{\"process\":\"Zalo.exe\",\"title\":\"Zalo\"},{\"process\":\"\"},7,{\"process\":\"chrome.exe\",\"title\":\"ChatGPT\"}]");
+        java.util.List<ActiveAppDto> apps = ActivityTracker.parseOpenApps(n);
+        assertThat(apps).containsExactly(new ActiveAppDto("Zalo.exe", "Zalo"), new ActiveAppDto("chrome.exe", "ChatGPT"));
+        assertThat(ActivityTracker.parseOpenApps(null)).isNull();
+        assertThat(ActivityTracker.parseOpenApps(new com.fasterxml.jackson.databind.ObjectMapper().readTree("{}"))).isNull();
+
+        StringBuilder many = new StringBuilder("[");
+        for (int i = 0; i < 30; i++) many.append(i == 0 ? "" : ",").append("{\"process\":\"p").append(i).append(".exe\"}");
+        assertThat(ActivityTracker.parseOpenApps(new com.fasterxml.jackson.databind.ObjectMapper().readTree(many + "]")))
+                .hasSize(ActivityTracker.MAX_OPEN_APPS);
+
+        tracker.onOpenApps(12, apps); // chưa có mẫu → bỏ qua
+        assertThat(tracker.latest(12)).isNull();
+        sample(0, "Code.exe", "t", 3);
+        tracker.onOpenApps(12, apps);
+        assertThat(tracker.latest(12).openApps()).isEqualTo(apps);
+        tracker.onDisconnect(12, 1);
+        assertThat(tracker.latest(12)).isNull();
+    }
+
+    @Test
     void parse_activeApp_andIdle() {
         assertThat(ActivityTracker.parseActiveApp(j("{\"process\":\" Code.exe \",\"title\":\"main.cpp\"}")))
                 .isEqualTo(new ActiveAppDto("Code.exe", "main.cpp"));

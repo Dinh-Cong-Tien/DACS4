@@ -71,13 +71,23 @@ public class MetricService {
      */
     public void record(ClientSession session, double cpu, double ram, double disk, Map<String, Object> broadcast,
                        vn.edu.vku.labmaster.dto.ActivityDtos.ActiveAppDto activeApp, Integer idleSeconds) {
+        record(session, cpu, ram, disk, broadcast, activeApp, idleSeconds, null);
+    }
+
+    /** v1.22: thêm {@code openApps} – mọi cửa sổ đang mở trên màn hình (null = Agent cũ, không gửi trong sự kiện). */
+    public void record(ClientSession session, double cpu, double ram, double disk, Map<String, Object> broadcast,
+                       vn.edu.vku.labmaster.dto.ActivityDtos.ActiveAppDto activeApp, Integer idleSeconds,
+                       java.util.List<vn.edu.vku.labmaster.dto.ActivityDtos.ActiveAppDto> openApps) {
         Integer id = session.computerId();
         // Gói đến "trễ" của phiên đã bị dọn (OfflineScanner / bị phiên mới thay thế): bỏ qua, nếu không sẽ ghi lại
         // latest (vừa forget) và có thể mở cảnh báo cho máy đã OFFLINE.
         if (id == null || session.isClosed()) return;
         Latest m = new Latest(clamp(cpu), clamp(ram), clamp(disk));
         latest.put(id, m);
-        if (activity != null) activity.onSample(id, session.roomId(), activeApp, idleSeconds);
+        if (activity != null) {
+            activity.onSample(id, session.roomId(), activeApp, idleSeconds);
+            activity.onOpenApps(id, openApps);
+        }
 
         Map<String, Object> ev = new LinkedHashMap<>();
         ev.put("computerId", id);
@@ -87,6 +97,7 @@ public class MetricService {
         if (broadcast != null) ev.put("broadcast", broadcast);
         ev.put("activeApp", activeApp);     // v1.12 (null = không biết / không có cửa sổ)
         ev.put("idleSeconds", idleSeconds); // v1.12
+        if (openApps != null) ev.put("openApps", openApps); // v1.22
         ev.put("timestamp", LocalDateTime.now());
         publisher.send("/topic/computers/metrics", session.roomId(), ev);
         // v1.3: cảnh báo vượt ngưỡng; kiểm tra phiên còn sống lần nữa TRONG khóa của AlertService (đua với onDisconnect)

@@ -103,6 +103,7 @@ export function applyStatus(computers: Record<number, Computer>, order: number[]
     lastHeartbeat: e.status === 'OFFLINE' ? prev.lastHeartbeat : e.timestamp,
     // v1.12: máy ngoại tuyến không còn ứng dụng đang dùng / thời gian rảnh
     activeApp: e.status === 'OFFLINE' ? null : prev.activeApp,
+    openApps: e.status === 'OFFLINE' ? null : prev.openApps,
     idleSeconds: e.status === 'OFFLINE' ? null : prev.idleSeconds,
   };
   return order;
@@ -132,6 +133,7 @@ export function mergeMetrics(c: Computer, e: MetricsEvent, now = Date.now()): Co
     // v1.7: chỉ có khi máy đang nhận trình chiếu; không có → bỏ số đo cũ
     broadcastRx: e.broadcast ? { ...e.broadcast, at: now } : null,
     activeApp: e.activeApp !== undefined ? e.activeApp : c.activeApp,
+    openApps: e.openApps !== undefined ? e.openApps : c.openApps, // v1.22
     idleSeconds: e.idleSeconds !== undefined ? e.idleSeconds : c.idleSeconds,
   };
 }

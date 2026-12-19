@@ -43,7 +43,14 @@ public class ActivityTracker {
                               Integer roomId, Integer sessionId) {}
 
     /** Giá trị mới nhất (17.1). */
-    public record Latest(ActiveAppDto activeApp, Integer idleSeconds) {}
+    public record Latest(ActiveAppDto activeApp, Integer idleSeconds, java.util.List<ActiveAppDto> openApps) {
+        public Latest(ActiveAppDto activeApp, Integer idleSeconds) {
+            this(activeApp, idleSeconds, null);
+        }
+    }
+
+    /** v1.22: tối đa số cửa sổ đang mở giữ lại mỗi máy (Agent gửi ≤ 20). */
+    public static final int MAX_OPEN_APPS = 20;
 
     private static final class Segment {
         String process;
@@ -57,6 +64,7 @@ public class ActivityTracker {
     private static final class State {
         ActiveAppDto app;
         Integer idle;
+        java.util.List<ActiveAppDto> openApps;
         LocalDateTime lastSampleAt;
         Segment seg;
         boolean idleOpen;
@@ -81,6 +89,31 @@ public class ActivityTracker {
         JsonNode t = n.get("title");
         String title = t != null && t.isTextual() ? clean(t.asText(), MAX_TITLE) : null;
         return new ActiveAppDto(process, title);
+    }
+
+    /**
+     * v1.22 {@code openApps}: mảng {process, title} các cửa sổ đang mở trên màn hình (không chỉ cửa sổ phía trước).
+     * Thiếu / sai kiểu → null (Agent cũ: không biết); phần tử hỏng bị bỏ; tối đa {@link #MAX_OPEN_APPS}.
+     */
+    public static java.util.List<ActiveAppDto> parseOpenApps(JsonNode n) {
+        if (n == null || !n.isArray()) return null;
+        java.util.List<ActiveAppDto> out = new java.util.ArrayList<>();
+        for (JsonNode e : n) {
+            if (out.size() >= MAX_OPEN_APPS) break;
+            ActiveAppDto a = parseActiveApp(e);
+            if (a != null) out.add(a);
+        }
+        return java.util.List.copyOf(out);
+    }
+
+    /** v1.22: lưu danh sách cửa sổ đang mở của mẫu vừa nhận (gọi sau {@link #onSample}). */
+    public void onOpenApps(Integer computerId, java.util.List<ActiveAppDto> openApps) {
+        if (computerId == null) return;
+        State st = states.get(computerId);
+        if (st == null) return;
+        synchronized (st) {
+            st.openApps = openApps;
+        }
     }
 
     /** {@code idleSeconds}: số nguyên ≥ 0 (kẹp ≤ 30 ngày); thiếu / sai kiểu → null (không biết). */
@@ -207,7 +240,7 @@ public class ActivityTracker {
         State st = computerId == null ? null : states.get(computerId);
         if (st == null) return null;
         synchronized (st) {
-            return new Latest(st.app, st.idle);
+            return new Latest(st.app, st.idle, st.openApps);
         }
     }
 

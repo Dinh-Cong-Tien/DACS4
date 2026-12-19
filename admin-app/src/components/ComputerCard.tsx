@@ -5,7 +5,8 @@ import { api } from '../api/endpoints';
 import { errorMessage } from '../api/http';
 import type { CommandType, Computer } from '../api/types';
 import { fmtClock } from '../lib/commandSummary';
-import { activeAppLine, friendlyAppName, idleMinutes } from '../lib/appNames';
+import { activeAppLine, appsOf, friendlyAppName, idleMinutes } from '../lib/appNames';
+import { useWatchList, watchHit } from '../lib/appWatch';
 import { fmtAgo, fmtTime, powerText } from '../lib/format';
 import { openLaunch, openSendFile } from './ClassroomActionDialogs';
 import type { UsbMark } from '../lib/usb';
@@ -423,6 +424,9 @@ export const ComputerCard = memo(function ComputerCard({
   const m = c.latestMetrics;
   const idle = idleMinutes(c);
   const appLine = offline ? null : activeAppLine(c.activeApp);
+  // v1.22: các ứng dụng khác đang mở trên màn hình (không chỉ cửa sổ phía trước); khớp danh sách cần để ý → tô đỏ
+  const watchList = useWatchList((s) => s.list);
+  const others = offline ? [] : otherApps(c, watchList);
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const closeMenu = useCallback(() => setMenu(false), []);
@@ -501,6 +505,27 @@ export const ComputerCard = memo(function ComputerCard({
           {appLine ? (
             <div className="truncate text-2xs text-ink/75" title={`${friendlyAppName(c.activeApp!.process)} (${c.activeApp!.process})${c.activeApp!.title ? ` – ${c.activeApp!.title}` : ''}`}>
               <span className="text-accent">▶</span> {appLine}
+            </div>
+          ) : (
+            activityRow && <div className="h-4" aria-hidden />
+          )}
+          {others.length ? (
+            <div
+              className="flex min-w-0 items-center gap-1 whitespace-nowrap text-2xs text-muted"
+              title={`Đang mở trên màn hình:\n${appsOf(c)
+                .map((a) => `• ${friendlyAppName(a.process)}${a.title ? ` – ${a.title}` : ''}`)
+                .join('\n')}`}
+            >
+              <AppWindow className="h-3 w-3 shrink-0" aria-label="Đang mở" />
+              <span className="min-w-0 truncate">
+                {others.map((o, i) => (
+                  <span key={o.name}>
+                    {i > 0 && ' · '}
+                    <span className={o.hot ? 'font-semibold text-crit' : 'text-ink/70'}>{o.name}</span>
+                  </span>
+                ))}
+              </span>
+              {others.length > 1 && <span className="num shrink-0">({others.length})</span>}
             </div>
           ) : (
             activityRow && <div className="h-4" aria-hidden />
@@ -657,3 +682,17 @@ export const ComputerCard = memo(function ComputerCard({
     </div>
   );
 });
+
+/** v1.22: tên các ứng dụng đang mở TRỪ ứng dụng phía trước (đã hiện ở dòng ▶), ứng dụng cần để ý lên trước. */
+function otherApps(c: Computer, list: readonly string[]): { name: string; hot: boolean }[] {
+  const fg = c.activeApp?.process ? friendlyAppName(c.activeApp.process) : null;
+  const out: { name: string; hot: boolean }[] = [];
+  for (const a of appsOf(c)) {
+    const name = friendlyAppName(a.process);
+    const hot = !!watchHit(a, list);
+    const prev = out.find((o) => o.name === name);
+    if (prev) prev.hot ||= hot;
+    else if (name !== fg || hot) out.push({ name, hot });
+  }
+  return out.filter((o) => o.name !== fg || o.hot).sort((x, y) => Number(y.hot) - Number(x.hot));
+}
