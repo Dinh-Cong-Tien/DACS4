@@ -1,0 +1,20 @@
+HYBRID LABMASTER - CAI DAT MAY GIANG VIEN (ADMIN APP)
+=====================================================
+
+1. Bam dup AdminApp-Setup.exe, chon thu muc cai (hoac de mac dinh) -> Install.
+   Windows co the hien "Windows protected your PC" (file chua ky so): bam More info -> Run anyway.
+2. Dat dia chi May chu (Server) - lam 1 lan khi trien khai, nguoi dung khong sua duoc trong app:
+   - Cach khuyen dung (khong bi mat khi cai ban moi, can quyen quan tri Windows):
+     tao file C:\ProgramData\LabMaster\labmaster.env voi noi dung
+         LABMASTER_SERVER_URL=http://192.168.1.10:8080
+     (thay bang IP may chay start_server.bat).
+   - Hoac sua file labmaster.env trong thu muc cai dat (bi ghi de khi cai lai).
+   - Hoac dat bien moi truong LABMASTER_SERVER_URL.
+   Khong dat gi -> app dung http://localhost:8080 (Server chay cung may).
+   Dia chi dang dung xem o: Cai dat -> Thong tin -> May chu.
+3. Mo "LabMaster Admin" tren Desktop / Start, dang nhap bang tai khoan quan tri vien hoac giang vien.
+   Tai khoan con dung mat khau mac dinh se phai dat mat khau moi ngay lan dang nhap dau.
+4. Phat bai giang (trinh chieu): Cai dat -> chon card mang LAN (nen dung mang day).
+   Lan dau Windows hoi tuong lua cho "LabMaster Admin" -> chon Private networks -> Allow.
+
+De thi mau (JSON) nam trong thu muc cai dat: resources\samples\.

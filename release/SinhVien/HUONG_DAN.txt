@@ -1,0 +1,16 @@
+HYBRID LABMASTER - FILE CAI CHO SINH VIEN
+=========================================
+
+1. Bam dup HybridLabMaster-SinhVien-Setup.exe (KHONG can quyen Administrator, KHONG can cai .NET).
+2. Trang "Ket noi may chu":
+     - Cung mang LAN / wifi voi may chu  -> DE TRONG o dia chi (tu tim may chu).
+     - Khac mang (qua Tailscale)          -> bat Tailscale, nhap IP 100.x.x.x giang vien dua.
+     - Ma phong may: giang vien cho biet (mac dinh 1).
+3. Cai xong: bam bieu tuong "LabMaster Sinh vien" tren Desktop de ket noi.
+   Muon tat: chuot phai bieu tuong o khay he thong (goc phai duoi) -> Thoat.
+   (Dang bi khoa / dang thi / dang xem trinh chieu thi khong Thoat duoc.)
+
+Doi may chu / doi phong: chay lai file cai, nhap dia chi moi.
+Go cai dat: Settings -> Apps -> "LabMaster Sinh vien" -> Uninstall.
+
+Giang vien / quan tri vien KHONG dung file nay - cai release\AdminApp\AdminApp-Setup.exe.
