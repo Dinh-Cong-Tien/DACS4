@@ -1,14 +1,6 @@
 // Chia 1 frame JPEG thành các datagram UDP theo docs/01 Mục 7.
 // Header 12 byte, Big-Endian:
 // [Magic 0x4C42: 2B][FrameId: 4B][ChunkIndex: 2B][ChunkCount: 2B][Reserved: 2B][payload ≤ 1200B]
-//
-// FEC – mã sửa lỗi XOR parity (docs/01 Mục 7.1):
-//   Mỗi nhóm FEC_GROUP mảnh dữ liệu liên tiếp có thêm 1 mảnh parity = XOR của các mảnh trong nhóm
-//   (mảnh ngắn hơn được coi như đệm 0 tới độ dài lớn nhất của nhóm). Mất ĐÚNG 1 mảnh trong nhóm →
-//   bên nhận khôi phục: missing = parity ⊕ (các mảnh còn lại). Chi phí băng thông +1/FEC_GROUP (12,5%).
-//   Mảnh parity của nhóm g có ChunkIndex = ChunkCount + g và Reserved = độ dài mảnh dữ liệu CUỐI của frame
-//   (để khôi phục đúng độ dài nếu chính mảnh cuối bị mất). Receiver đời cũ thấy ChunkIndex ≥ ChunkCount
-//   nên tự bỏ qua → tương thích ngược.
 
 export const CHUNK_MAGIC = 0x4c42;
 export const CHUNK_HEADER_BYTES = 12;

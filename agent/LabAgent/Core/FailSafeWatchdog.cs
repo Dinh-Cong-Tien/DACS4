@@ -3,22 +3,9 @@ using LabAgent.Logging;
 
 namespace LabAgent.Core;
 
-/// <summary>
-/// 15-second Fail-safe watchdog (docs/07 §1, task 1.5). A <see cref="System.Timers.Timer"/> (ThreadPool) ticks every
-/// second; while input-locked (locked, Kiosk or broadcast-locked, <see cref="AgentState.IsInputLocked"/>) and ≥ 15 s
-/// since the last server packet it (1) lowers the hook's Blocking flag and restores the DisableTaskMgr policy
-/// immediately from the timer thread and (2) POSTS (never Invoke) the state reset to the UI thread, which re-checks
-/// the time first (a reconnect may have just delivered a new LOCK / START_EXAM).
-/// </summary>
 public sealed class FailSafeWatchdog : IDisposable
 {
     public const double ThresholdSeconds = 15.0;
-
-    /// <summary>
-    /// v1.7: while input-locked the LL keyboard hook is replaced every 30 s. Windows silently drops a LL hook whose
-    /// callback once exceeded LowLevelHooksTimeout without clearing our handle (<see cref="IKeyboardHook.ReinstallHook"/>),
-    /// so a long exam / lock could otherwise lose Alt+Tab blocking until the next state change.
-    /// </summary>
     public const long HookRefreshIntervalMs = 30_000;
 
     private readonly System.Timers.Timer _timer = new(1000) { AutoReset = true };
@@ -60,11 +47,6 @@ public sealed class FailSafeWatchdog : IDisposable
         _timer.Dispose();
     }
 
-    /// <summary>
-    /// Pure rule (unit-tested): act only while input-locked (locked / Kiosk / broadcast) and ≥ 15.0 s of silence.
-    /// Times are monotonic milliseconds (<see cref="Environment.TickCount64"/>), never wall-clock, so clock steps
-    /// cannot skew the check.
-    /// </summary>
     public static bool ShouldTrigger(bool isInputLocked, long lastServerPacketMs, long nowMs)
         => isInputLocked && ElapsedSeconds(lastServerPacketMs, nowMs) >= ThresholdSeconds;
 

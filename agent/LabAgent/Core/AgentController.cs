@@ -861,22 +861,15 @@ internal sealed class AgentController : IDisposable
         _state.ApplyState();
     }
 
-    /// <summary>
-    /// Fail-safe on the UI thread (time already re-checked by the watchdog). Every step is isolated: a throwing Form
-    /// close must never leave the screen locked, and the hook removal (ApplyState) always runs. If ApplyState itself
-    /// throws, the hook is removed directly.
-    /// </summary>
     private void FailSafeUnlock()
     {
-        // v1.7 (docs/07 §1c): remember what was unlocked and why, BEFORE the state is cleared; the report reaches the
-        // server in the next HANDSHAKE_REQ and the student is told why the screen opened.
         IReadOnlyList<string> states = FailSafeJournal.DescribeStates(_state.IsScreenLocked, _state.IsKioskModeActive,
             _state.BroadcastRequested != null);
         double silence = FailSafeWatchdog.ElapsedSeconds(_client.LastServerPacketMs, Environment.TickCount64);
         _failSafeJournal.Record(DateTimeOffset.Now, silence, states);
 
-        _state.ClearForFailSafe(); // also forgets the broadcast: StateRestorer re-sends BROADCAST_START on reconnect
-        _frozenNotified = false;   // v1.8.4: the fail-safe balloon explains the unlock – no extra "đã mở khóa" balloon
+        _state.ClearForFailSafe(); //xóa trạng thái khóa
+        _frozenNotified = false;   
         try
         {
             _multicast.Stop();
